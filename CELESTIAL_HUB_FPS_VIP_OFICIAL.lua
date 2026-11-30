@@ -38278,7 +38278,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
         keyboardWindow.Size = UDim2.new(0, 846, 0, 418)
         keyboardWindow.AnchorPoint = Vector2.new(0.5, 0.5)
         keyboardWindow.Position = UDim2.new(0.5, 0, 0.5, 0)
-        keyboardWindow.BackgroundColor3 = Color3.fromRGB(39, 39, 40)
+        keyboardWindow.BackgroundColor3 = Color3.fromRGB(18, 17, 25)
         keyboardWindow.BorderSizePixel = 0
         keyboardWindow.Visible = false
         keyboardWindow.Active = true
@@ -38300,7 +38300,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
 
         local keyboardTitleBar = Instance.new("Frame", keyboardWindow)
         keyboardTitleBar.Size = UDim2.new(1, 0, 0, 42)
-        keyboardTitleBar.BackgroundColor3 = Color3.fromRGB(39, 39, 40)
+        keyboardTitleBar.BackgroundColor3 = Color3.fromRGB(25, 23, 34)
         keyboardTitleBar.BorderSizePixel = 0
         keyboardTitleBar.ZIndex = 201
         keyboardTitleBar.Active = true
@@ -38351,72 +38351,36 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
 
         local keyboardTitle = Instance.new("TextLabel", keyboardTitleBar)
         keyboardTitle.BackgroundTransparency = 1
-        keyboardTitle.Position = UDim2.new(0, 19, 0, 5)
-        keyboardTitle.Size = UDim2.new(1, -250, 0, 42)
+        keyboardTitle.Position = UDim2.new(0, 16, 0, 0)
+        keyboardTitle.Size = UDim2.new(1, -62, 1, 0)
         keyboardTitle.Font = FONTE_TITULO
         keyboardTitle.Text = "Celestial Hub - Keyboard"
         keyboardTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
-        keyboardTitle.TextSize = 18
+        keyboardTitle.TextSize = 16
         keyboardTitle.TextXAlignment = Enum.TextXAlignment.Left
         keyboardTitle.ZIndex = 202
 
-        -- Conversão das medidas da referência (foto) para a escala do teclado.
-        local function rx(sx) return math.floor((sx - 541) / 1.5567 + 0.5) end
-        local function ry(sy) return math.floor((sy - 293) / 1.5567 + 0.5) end
-
-        local function criarAreaTopo(sxc, syc)
-            local btn = Instance.new("TextButton", keyboardTitleBar)
-            btn.AnchorPoint = Vector2.new(0.5, 0.5)
-            btn.Position = UDim2.new(0, rx(sxc), 0, ry(syc))
-            btn.Size = UDim2.new(0, 38, 0, 34)
-            btn.BackgroundTransparency = 1
-            btn.Text = ""
-            btn.AutoButtonColor = false
-            btn.ZIndex = 203
-            return btn
+        local function criarBotaoTopo(texto, x, largura)
+            local b = Instance.new("TextButton", keyboardTitleBar)
+            b.Size = UDim2.new(0, largura, 0, 30)
+            b.Position = UDim2.new(1, x, 0, 6)
+            b.BackgroundColor3 = Color3.fromRGB(42, 40, 52)
+            b.BorderSizePixel = 0
+            b.Text = texto
+            b.TextColor3 = Color3.fromRGB(255, 255, 255)
+            b.Font = FONTE_TEXTO
+            b.TextSize = 16
+            b.ZIndex = 203
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+            return b
         end
-        -- Minimizar: traço curto.
-        local keyboardMin = criarAreaTopo(1599, 339)
-        do
-        local traco = Instance.new("Frame", keyboardMin)
-        traco.AnchorPoint = Vector2.new(0.5, 0.5)
-        traco.Position = UDim2.new(0.5, 0, 0.5, 0)
-        traco.Size = UDim2.new(0, 13, 0, 4)
-        traco.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-        traco.BorderSizePixel = 0
-        traco.ZIndex = 204
-        Instance.new("UICorner", traco).CornerRadius = UDim.new(0, 2)
-        -- Maximizar: quadrado vazado.
-        local keyboardMax = criarAreaTopo(1692, 334)
-        local quadrado = Instance.new("Frame", keyboardMax)
-        quadrado.AnchorPoint = Vector2.new(0.5, 0.5)
-        quadrado.Position = UDim2.new(0.5, 0, 0.5, 0)
-        quadrado.Size = UDim2.new(0, 19, 0, 19)
-        quadrado.BackgroundTransparency = 1
-        quadrado.BorderSizePixel = 0
-        quadrado.ZIndex = 204
-        Instance.new("UICorner", quadrado).CornerRadius = UDim.new(0, 3)
-        local quadradoBorda = Instance.new("UIStroke", quadrado)
-        quadradoBorda.Color = Color3.fromRGB(255, 255, 255)
-        quadradoBorda.Thickness = 2.5
-        end
-        -- Fechar: X formado por dois traços cruzados.
-        local keyboardClose = criarAreaTopo(1791, 332)
-        for _, ang in ipairs({45, -45}) do
-            local barra = Instance.new("Frame", keyboardClose)
-            barra.AnchorPoint = Vector2.new(0.5, 0.5)
-            barra.Position = UDim2.new(0.5, 0, 0.5, 0)
-            barra.Size = UDim2.new(0, 22, 0, 3)
-            barra.Rotation = ang
-            barra.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-            barra.BorderSizePixel = 0
-            barra.ZIndex = 204
-        end
+        -- Único botão da barra superior: fechar.
+        local keyboardClose = criarBotaoTopo("X", -42, 30)
 
         local keyboardBody = Instance.new("Frame", keyboardWindow)
         keyboardBody.BackgroundTransparency = 1
-        keyboardBody.Position = UDim2.new(0, 0, 0, 0)
-        keyboardBody.Size = UDim2.new(1, 0, 1, 0)
+        keyboardBody.Position = UDim2.new(0, 8, 0, 48)
+        keyboardBody.Size = UDim2.new(1, -16, 1, -56)
         keyboardBody.ZIndex = 201
 
         local vimService
@@ -38433,7 +38397,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             ["Tab"] = "Tab", ["Enter"] = "Return", ["Esc"] = "Escape",
             ["Ctrl"] = "LeftControl", ["Alt"] = "LeftAlt", ["Shift"] = "LeftShift",
             ["Space"] = "Space", ["Up"] = "Up", ["Down"] = "Down",
-            ["Left"] = "Left", ["Right"] = "Right", ["<"] = "Left", [">"] = "Right"
+            ["Left"] = "Left", ["Right"] = "Right"
         }
 
         local function resolverKeyCode(label)
@@ -38462,152 +38426,215 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             end
         end
 
-        -- Layout copiado da referência (Delta Mobile): posição e tamanho exatos de cada tecla.
-        local COR_TECLA = Color3.fromRGB(24, 24, 25)
-        local COR_TECLA_PRESSIONADA = Color3.fromRGB(65, 57, 28)
+        -- Layout seguindo a referência do Delta Mobile, tecla por tecla:
+        -- 1) Esc/F1-F12/Del; 2) `/1-0/-/=/Backspace;
+        -- 3) Tab/QWERTY/[ ]/\\; 4) Caps/ASDF/; '/Enter;
+        -- 5) Shift/ZXCV/,.//Shift; 6) Ctrl/Alt/Space/Alt/Ctrl + setas.
+        -- As fileiras usam a mesma altura, espaçamento e ordem da imagem.
+        local KEY_ROW_HEIGHT = 47
+        local KEY_ROW_STEP = 56
+        local KEY_GAP = 6
+        local KEY_ROW_WIDTH = 824
 
-        local function criarTecla(id, texto, sx0, sy0, sx1, sy1, tamanho, pilula)
-            local keyButton = Instance.new("TextButton", keyboardBody)
-            keyButton.Name = "Key_" .. (id:gsub("%W", "")) .. "_" .. sx0 .. "_" .. sy0
-            keyButton.Position = UDim2.new(0, rx(sx0), 0, ry(sy0))
-            keyButton.Size = UDim2.new(0, rx(sx1) - rx(sx0), 0, ry(sy1) - ry(sy0))
-            keyButton.BackgroundColor3 = COR_TECLA
-            keyButton.BorderSizePixel = 0
-            keyButton.AutoButtonColor = false
-            keyButton.Text = texto
-            keyButton.TextColor3 = Color3.fromRGB(245, 245, 245)
-            keyButton.Font = FONTE_TEXTO
-            keyButton.TextSize = tamanho
-            keyButton.ZIndex = 203
-            Instance.new("UICorner", keyButton).CornerRadius = pilula and UDim.new(1, 0) or UDim.new(0, 10)
-            local outline = Instance.new("UIStroke", keyButton)
-            outline.Color = Color3.fromRGB(235, 190, 35)
-            outline.Thickness = 1.5
-            table.insert(keyboardRGBStrokes, outline)
-
-            keyButton.MouseButton1Down:Connect(function()
-                if id == "Shift" then
-                    if not shiftAtivo then
-                        shiftAtivo = true
-                        enviarTecla("Shift", true)
-                    end
-                elseif id == "Caps Lock" then
-                    enviarTecla(id, true)
-                    task.delay(0.05, function() enviarTecla(id, false) end)
-                else
-                    keysPressionadas[id] = true
-                    enviarTecla(id, true)
-                end
-                keyButton.BackgroundColor3 = COR_TECLA_PRESSIONADA
-            end)
-            keyButton.MouseButton1Up:Connect(function()
-                if id ~= "Shift" and id ~= "Caps Lock" then
-                    enviarTecla(id, false)
-                    keysPressionadas[id] = nil
-                end
-                keyButton.BackgroundColor3 = COR_TECLA
-            end)
-            keyButton.MouseLeave:Connect(function()
-                if keysPressionadas[id] then
-                    enviarTecla(id, false)
-                    keysPressionadas[id] = nil
-                end
-                keyButton.BackgroundColor3 = COR_TECLA
-            end)
-            return keyButton
-        end
-
-        -- {id, texto, x0, x1, tamanhoDaLetra}; cada fileira tem seu y0/y1 (em pixels da referência).
-        do
-        local G, M, P = 26, 24, 16 -- grande, médio, pequeno
-        local fileiras = {
-            { y0 = 372, y1 = 447, teclas = {
-                {"Esc","Esc",559,634,18},{"F1","F1",647,722,G},{"F2","F2",735,810,G},{"F3","F3",826,901,G},
-                {"F4","F4",911,986,G},{"F5","F5",999,1074,G},{"F6","F6",1087,1162,G},{"F7","F7",1175,1250,G},
-                {"F8","F8",1266,1338,G},{"F9","F9",1351,1426,G},{"F10","F10",1439,1511,18},{"F11","F11",1524,1596,18},
-                {"F12","F12",1610,1682,18},{"Del","Del",1703,1830,M} } },
-            { y0 = 460, y1 = 535, teclas = {
-                {"`","`",559,634,G},{"1","1",647,722,G},{"2","2",735,810,G},{"3","3",826,901,G},
-                {"4","4",911,986,G},{"5","5",999,1074,G},{"6","6",1087,1162,G},{"7","7",1175,1250,G},
-                {"8","8",1266,1338,G},{"9","9",1351,1423,G},{"0","0",1439,1511,G},{"-","-",1524,1596,G},
-                {"=","=",1610,1682,G},{"Backspace","Backspace",1700,1836,P} } },
-            { y0 = 548, y1 = 623, teclas = {
-                {"Tab","Tab",559,675,M+2},{"Q","Q",688,763,G},{"W","W",779,854,G},{"E","E",870,945,G},
-                {"R","R",958,1033,G},{"T","T",1046,1121,G},{"Y","Y",1134,1209,G},{"U","U",1225,1299,G},
-                {"I","I",1310,1385,G},{"O","O",1398,1473,G},{"P","P",1486,1561,G},{"[","[",1579,1654,G},
-                {"]","]",1667,1742,G},{"\\","\\",1755,1830,G} } },
-            { y0 = 636, y1 = 711, teclas = {
-                {"Caps Lock","Caps Lock",559,703,P},{"A","A",716,791,G},{"S","S",807,881,G},{"D","D",897,972,G},
-                {"F","F",985,1060,G},{"G","G",1073,1148,G},{"H","H",1161,1236,G},{"J","J",1249,1324,G},
-                {"K","K",1337,1412,G},{"L","L",1425,1500,G},{";",";",1513,1588,G},{"'","'",1601,1676,G},
-                {"Enter","Enter",1689,1836,M} } },
-            { y0 = 724, y1 = 799, teclas = {
-                {"Shift","Shift",559,744,M+2},{"Z","Z",760,835,G},{"X","X",848,923,G},{"C","C",939,1013,G},
-                {"V","V",1027,1101,G},{"B","B",1115,1189,G},{"N","N",1203,1277,G},{"M","M",1291,1365,G},
-                {",",",",1379,1453,G},{".",".",1469,1544,G},{"/","/",1563,1638,G},{"Shift","Shift",1654,1836,M+2} } },
-            { y0 = 815, y1 = 890, teclas = {
-                {"Ctrl","Ctrl",559,722,M+2},{"Alt","Alt",741,901,M+2},{"Space","",917,1360,M},
-                {"Alt","Alt",1379,1453,M},{"Ctrl","Ctrl",1467,1541,P} } },
+        local rows = {
+            {
+                {"Esc",0.9},{"F1",0.9},{"F2",0.9},{"F3",0.9},{"F4",0.9},
+                {"F5",0.9},{"F6",0.9},{"F7",0.9},{"F8",0.9},{"F9",0.9},
+                {"F10",0.9},{"F11",0.9},{"F12",0.9},{"Del",1.5}
+            },
+            {
+                {"`",0.9},{"1",0.9},{"2",0.9},{"3",0.9},{"4",0.9},{"5",0.9},
+                {"6",0.9},{"7",0.9},{"8",0.9},{"9",0.9},{"0",0.9},{"-",0.9},
+                {"=",0.9},{"Backspace",1.5}
+            },
+            {
+                {"Tab",1.35},{"Q",0.9},{"W",0.9},{"E",0.9},{"R",0.9},{"T",0.9},
+                {"Y",0.9},{"U",0.9},{"I",0.9},{"O",0.9},{"P",0.9},{"[",0.9},
+                {"]",0.9},{"\\",1.2}
+            },
+            {
+                {"Caps Lock",1.75},{"A",0.9},{"S",0.9},{"D",0.9},{"F",0.9},
+                {"G",0.9},{"H",0.9},{"J",0.9},{"K",0.9},{"L",0.9},
+                {";",0.9},{"'",0.9},{"Enter",1.75}
+            },
+            {
+                {"Shift",2.05},{"Z",0.9},{"X",0.9},{"C",0.9},{"V",0.9},
+                {"B",0.9},{"N",0.9},{"M",0.9},{",",0.9},{".",0.9},
+                {"/",0.9},{"Shift",2.05}
+            }
         }
-        for _, fileira in ipairs(fileiras) do
-            for _, t in ipairs(fileira.teclas) do
-                criarTecla(t[1], t[2], t[3], fileira.y0, t[4], fileira.y1, t[5], false)
+
+        local function criarLinhaTeclas(row, rowIndex)
+            local rowFrame = Instance.new("Frame", keyboardBody)
+            rowFrame.Name = "LinhaTeclas" .. rowIndex
+            rowFrame.BackgroundTransparency = 1
+            rowFrame.Position = UDim2.new(0, 0, 0, (rowIndex - 1) * KEY_ROW_STEP)
+            rowFrame.Size = UDim2.new(1, 0, 0, KEY_ROW_HEIGHT)
+            rowFrame.ZIndex = 202
+
+            local gap = KEY_GAP
+            local totalWeight = 0
+            for _, item in ipairs(row) do totalWeight = totalWeight + item[2] end
+            local usableWidth = KEY_ROW_WIDTH - gap * (#row - 1)
+            local x = 0
+            for _, keyData in ipairs(row) do
+                local label, weight = keyData[1], keyData[2]
+                local keyWidth = math.floor(usableWidth * weight / totalWeight)
+                local keyButton = Instance.new("TextButton", rowFrame)
+                keyButton.Name = "Key_" .. label:gsub("%W", "")
+                keyButton.Position = UDim2.new(0, x, 0, 0)
+                keyButton.Size = UDim2.new(0, keyWidth, 0, KEY_ROW_HEIGHT)
+                keyButton.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+                keyButton.BorderSizePixel = 0
+                keyButton.Text = label
+                keyButton.TextColor3 = Color3.fromRGB(245, 245, 245)
+                keyButton.Font = FONTE_TEXTO
+                keyButton.TextSize = 15
+                keyButton.TextWrapped = true
+                keyButton.ZIndex = 203
+                Instance.new("UICorner", keyButton).CornerRadius = UDim.new(0, 7)
+                local outline = Instance.new("UIStroke", keyButton)
+                outline.Color = Color3.fromRGB(235, 190, 35)
+                outline.Thickness = 1.0
+                table.insert(keyboardRGBStrokes, outline)
+
+                keyButton.MouseButton1Down:Connect(function()
+                    if label == "Shift" then
+                        if not shiftAtivo then
+                            shiftAtivo = true
+                            enviarTecla("Shift", true)
+                        end
+                    elseif label == "Caps Lock" then
+                        enviarTecla(label, true)
+                        task.delay(0.05, function() enviarTecla(label, false) end)
+                    else
+                        keysPressionadas[label] = true
+                        enviarTecla(label, true)
+                    end
+                    keyButton.BackgroundColor3 = Color3.fromRGB(65, 57, 28)
+                end)
+                keyButton.MouseButton1Up:Connect(function()
+                    if label ~= "Shift" and label ~= "Caps Lock" then
+                        enviarTecla(label, false)
+                        keysPressionadas[label] = nil
+                    end
+                    keyButton.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+                end)
+                keyButton.MouseLeave:Connect(function()
+                    if keysPressionadas[label] then
+                        enviarTecla(label, false)
+                        keysPressionadas[label] = nil
+                    end
+                    keyButton.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+                end)
+                x = x + keyWidth + gap
             end
         end
-        -- Setas: Up em cima, depois < Down > na linha de baixo (formato pílula).
-        criarTecla("Up", "Up", 1641, 815, 1735, 850, P, true)
-        criarTecla("<", "<", 1546, 853, 1634, 887, 14, true)
-        criarTecla("Down", "Down", 1640, 853, 1735, 887, P, true)
-        criarTecla(">", ">", 1740, 853, 1835, 887, 14, true)
+
+        for rowIndex, row in ipairs(rows) do
+            criarLinhaTeclas(row, rowIndex)
         end
+
+        -- Linha inferior: Ctrl / Alt / espaço / Alt / Ctrl e setas em cruz.
+        local bottomRow = Instance.new("Frame", keyboardBody)
+        bottomRow.Name = "LinhaInferior"
+        bottomRow.BackgroundTransparency = 1
+        bottomRow.Position = UDim2.new(0, 0, 0, 282)
+        bottomRow.Size = UDim2.new(1, 0, 0, 48)
+        bottomRow.ZIndex = 202
+
+        local function criarTeclaInferior(label, x, y, width, height)
+            local b = Instance.new("TextButton", bottomRow)
+            b.Name = "KeyBottom_" .. label:gsub("%W", "") .. tostring(math.floor(x * 1000))
+            b.Position = UDim2.new(0, x, 0, y)
+            b.Size = UDim2.new(0, width, 0, height)
+            b.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+            b.BorderSizePixel = 0
+            b.Text = label
+            b.TextColor3 = Color3.fromRGB(245, 245, 245)
+            b.Font = FONTE_TEXTO
+            b.TextSize = 14
+            b.ZIndex = 203
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+            local stroke = Instance.new("UIStroke", b)
+            stroke.Color = Color3.fromRGB(235, 190, 35)
+            stroke.Thickness = 1.0
+            table.insert(keyboardRGBStrokes, stroke)
+            b.MouseButton1Down:Connect(function()
+                keysPressionadas[label] = true
+                enviarTecla(label, true)
+                b.BackgroundColor3 = Color3.fromRGB(65, 57, 28)
+            end)
+            b.MouseButton1Up:Connect(function()
+                enviarTecla(label, false)
+                keysPressionadas[label] = nil
+                b.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+            end)
+            b.MouseLeave:Connect(function()
+                if keysPressionadas[label] then
+                    enviarTecla(label, false)
+                    keysPressionadas[label] = nil
+                end
+                b.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+            end)
+            return b
+        end
+        criarTeclaInferior("Ctrl", 0, 0, 104, 43)
+        criarTeclaInferior("Alt", 116, 0, 94, 43)
+        criarTeclaInferior("Space", 222, 0, 280, 43)
+        criarTeclaInferior("Alt", 514, 0, 46, 43)
+        criarTeclaInferior("Ctrl", 570, 0, 42, 43)
+        criarTeclaInferior("Up", 690, 0, 72, 20)
+        criarTeclaInferior("Left", 646, 23, 72, 20)
+        criarTeclaInferior("Down", 721, 23, 72, 20)
+        criarTeclaInferior("Right", 796, 23, 28, 20)
 
         local keyboardStatus = Instance.new("TextLabel", keyboardBody)
         keyboardStatus.BackgroundTransparency = 1
-        keyboardStatus.Position = UDim2.new(0, rx(553), 0, ry(906))
-        keyboardStatus.Size = UDim2.new(0, 100, 0, 24)
+        keyboardStatus.Position = UDim2.new(0, 0, 1, -20)
+        keyboardStatus.Size = UDim2.new(0, 100, 0, 18)
         keyboardStatus.Text = "a +"
         keyboardStatus.TextColor3 = Color3.fromRGB(235, 235, 245)
-        keyboardStatus.TextSize = 15
+        keyboardStatus.TextSize = 12
         keyboardStatus.Font = FONTE_TEXTO
         keyboardStatus.TextXAlignment = Enum.TextXAlignment.Left
         keyboardStatus.ZIndex = 203
 
         local shiftToggle = Instance.new("TextButton", keyboardBody)
         shiftToggle.Name = "EnableShift"
-        shiftToggle.Size = UDim2.new(0, rx(1800) - rx(1586), 0, ry(937) - ry(899))
-        shiftToggle.Position = UDim2.new(0, rx(1586), 0, ry(899))
-        shiftToggle.BackgroundColor3 = Color3.fromRGB(18, 231, 19)
+        shiftToggle.Size = UDim2.new(0, 145, 0, 30)
+        shiftToggle.Position = UDim2.new(1, -150, 1, -31)
+        shiftToggle.BackgroundColor3 = Color3.fromRGB(35, 210, 65)
         shiftToggle.BorderSizePixel = 0
         shiftToggle.Text = "Enable Shift"
-        shiftToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
-        shiftToggle.TextStrokeTransparency = 0.5
+        shiftToggle.TextColor3 = Color3.fromRGB(10, 20, 10)
         shiftToggle.Font = FONTE_TEXTO
-        shiftToggle.TextSize = 20
+        shiftToggle.TextSize = 12
         shiftToggle.ZIndex = 203
         Instance.new("UICorner", shiftToggle).CornerRadius = UDim.new(0, 7)
         shiftToggle.MouseButton1Click:Connect(function()
             shiftAtivo = not shiftAtivo
             enviarTecla("Shift", shiftAtivo)
-            shiftToggle.BackgroundColor3 = shiftAtivo and Color3.fromRGB(18, 231, 19) or Color3.fromRGB(70, 70, 80)
+            shiftToggle.BackgroundColor3 = shiftAtivo and Color3.fromRGB(35, 210, 65) or Color3.fromRGB(70, 70, 80)
             shiftToggle.Text = shiftAtivo and "Shift: ON" or "Enable Shift"
         end)
 
         -- Alça circular discreta no canto inferior direito para redimensionar o teclado.
         local keyboardResize = Instance.new("TextButton", keyboardWindow)
         keyboardResize.Name = "ResizeHandle"
-        keyboardResize.AnchorPoint = Vector2.new(0, 0)
-        keyboardResize.Position = UDim2.new(0, rx(1811), 0, ry(899))
-        keyboardResize.Size = UDim2.new(0, rx(1850) - rx(1811), 0, ry(937) - ry(899))
-        keyboardResize.BackgroundColor3 = Color3.fromRGB(18, 231, 19)
-        keyboardResize.BackgroundTransparency = 0
+        keyboardResize.AnchorPoint = Vector2.new(1, 1)
+        keyboardResize.Position = UDim2.new(1, -7, 1, -7)
+        keyboardResize.Size = UDim2.new(0, 24, 0, 24)
+        keyboardResize.BackgroundColor3 = Color3.fromRGB(32, 23, 45)
+        keyboardResize.BackgroundTransparency = 0.05
         keyboardResize.BorderSizePixel = 0
         keyboardResize.Text = ""
         keyboardResize.AutoButtonColor = true
         keyboardResize.ZIndex = 210
-        Instance.new("UICorner", keyboardResize).CornerRadius = UDim.new(0, 8)
+        Instance.new("UICorner", keyboardResize).CornerRadius = UDim.new(1, 0)
         local resizeStroke = Instance.new("UIStroke", keyboardResize)
-        resizeStroke.Color = Color3.fromRGB(18, 231, 19)
-        resizeStroke.Thickness = 0
+        resizeStroke.Color = Color3.fromRGB(170, 65, 255)
+        resizeStroke.Thickness = 2
         table.insert(keyboardRGBStrokes, resizeStroke)
 
         local resizeDot = Instance.new("Frame", keyboardResize)
@@ -38616,7 +38643,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
         resizeDot.Position = UDim2.new(0.5, 0, 0.5, 0)
         resizeDot.Size = UDim2.new(0, 8, 0, 8)
         resizeDot.BackgroundColor3 = Color3.fromRGB(225, 195, 255)
-        resizeDot.BackgroundTransparency = 1
         resizeDot.BorderSizePixel = 0
         resizeDot.ZIndex = 211
         Instance.new("UICorner", resizeDot).CornerRadius = UDim.new(1, 0)
@@ -38673,27 +38699,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     local hue = (keyboardRGBHue + (index - 1) / math.max(count, 1) * 0.22) % 1
                     stroke.Color = Color3.fromHSV(hue, 0.9, 1)
                 end
-            end
-        end)
-
-        -- Minimizar: recolhe a janela só na barra do título; clicar de novo restaura.
-        local tecladoMinimizado = false
-        keyboardMin.MouseButton1Click:Connect(function()
-            tecladoMinimizado = not tecladoMinimizado
-            for _, filho in ipairs(keyboardBody:GetChildren()) do
-                if filho:IsA("GuiObject") then filho.Visible = not tecladoMinimizado end
-            end
-            keyboardResize.Visible = not tecladoMinimizado
-            keyboardWindow.Size = UDim2.new(0, 846, 0, tecladoMinimizado and 46 or 418)
-        end)
-        -- Maximizar: alterna entre o tamanho atual e o tamanho cheio.
-        local escalaAntesMax = nil
-        keyboardMax.MouseButton1Click:Connect(function()
-            if keyboardScale.Scale < 0.99 then
-                escalaAntesMax = keyboardScale.Scale
-                keyboardScale.Scale = 1
-            else
-                keyboardScale.Scale = escalaAntesMax or 0.55
             end
         end)
 
