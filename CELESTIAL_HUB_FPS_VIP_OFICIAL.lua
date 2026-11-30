@@ -4473,7 +4473,7 @@ do
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
-        local molduraComprar = criarMoldura(containerMar, 0, 140, "Auto Comprar Barco")
+        local molduraComprar = criarMoldura(containerMar, 0, 172, "Auto Comprar Barco")
 
         -- r = nomes do remote (ambos os times); rp/rm = Pirata/Marinha.
         -- Cada nome é tentado em ordem até o barco aparecer.
@@ -4506,9 +4506,21 @@ do
         Instance.new("UICorner", comprarSelBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(comprarSelBtn)
 
+        local comprarAtualizarBtn = Instance.new("TextButton", molduraComprar)
+        comprarAtualizarBtn.Size = UDim2.new(1, -20, 0, 28)
+        comprarAtualizarBtn.Position = UDim2.new(0, 10, 0, 72)
+        comprarAtualizarBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        comprarAtualizarBtn.Text = "Atualizar"
+        comprarAtualizarBtn.TextColor3 = COR_TEXTO
+        comprarAtualizarBtn.Font = FONTE_TEXTO
+        comprarAtualizarBtn.TextSize = 15
+        comprarAtualizarBtn.ZIndex = 3
+        Instance.new("UICorner", comprarAtualizarBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(comprarAtualizarBtn)
+
         local comprarBarcoBtn = Instance.new("TextButton", molduraComprar)
         comprarBarcoBtn.Size = UDim2.new(1, -20, 0, 28)
-        comprarBarcoBtn.Position = UDim2.new(0, 10, 0, 72)
+        comprarBarcoBtn.Position = UDim2.new(0, 10, 0, 104)
         comprarBarcoBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         comprarBarcoBtn.Text = "Comprar"
         comprarBarcoBtn.TextColor3 = COR_TEXTO
@@ -4520,7 +4532,7 @@ do
 
         local comprarStatus = Instance.new("TextLabel", molduraComprar)
         comprarStatus.Size = UDim2.new(1, -20, 0, 32)
-        comprarStatus.Position = UDim2.new(0, 10, 0, 104)
+        comprarStatus.Position = UDim2.new(0, 10, 0, 136)
         comprarStatus.BackgroundTransparency = 1
         comprarStatus.Text = ""
         comprarStatus.TextColor3 = COR_TEXTO_SUB
@@ -4654,6 +4666,18 @@ do
             end
             return nil
         end
+
+        -- Atualizar: limpa o barco mostrado para poder selecionar outro.
+        comprarAtualizarBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            if comprando then return end
+            barcoSel = nil
+            comprarSelBtn.Text = "Selecionar barco ▼"
+            comprarSelBtn.TextColor3 = COR_TEXTO
+            fecharDropdownComprar()
+            comprarStatus.TextColor3 = COR_TEXTO_SUB
+            comprarStatus.Text = "Atualizado. Selecione outro barco."
+        end)
 
         comprarBarcoBtn.MouseButton1Click:Connect(function()
             vibrar()
@@ -4985,6 +5009,12 @@ do
         end
     end
 
+    -- Resposta vinda do Spy (diálogo ou cobrança de fragmentos) durante a verificação.
+    function cooldownSpy.definirPeloSpy(estado)
+        cooldownSpy.respondeu = true
+        cooldownSpy.definir(estado)
+    end
+
     -- Spy (Tiki Outpost): "I don't know anything yet" = em cooldown.
     local function textoIndicaCooldown(txt)
         local t = string.lower(tostring(txt or ""))
@@ -5006,7 +5036,7 @@ do
         if not dentroDeDialogo(obj, playerGui) then return end
         local function checar()
             if obj.Visible and textoIndicaCooldown(obj.Text) then
-                cooldownSpy.definir(true)
+                cooldownSpy.definirPeloSpy(true)
             end
         end
         obj:GetPropertyChangedSignal("Text"):Connect(checar)
@@ -5046,11 +5076,44 @@ do
             novo = tonumber(novo) or anterior
             local gasto = anterior - novo
             anterior = novo
-            if gasto == 1500 and pertoDoSpy() then
-                cooldownSpy.definir(false)
+            if gasto == 1500 and (cooldownSpy.verificando or pertoDoSpy()) then
+                cooldownSpy.definirPeloSpy(false)
             end
         end)
     end)
+
+    -- Botão ATUALIZAR: pergunta ao Spy (Clues) se o cooldown já saiu.
+    -- "Não sei de nada por enquanto" = em cooldown; se ele cobrar os fragmentos = sem cooldown.
+    function cooldownSpy.verificar()
+        if cooldownSpy.verificando then return end
+        cooldownSpy.verificando = true
+        cooldownSpy.respondeu = false
+        local anterior = cooldownSpy.emCooldown
+        cooldownSpy.label.Text = "Verificando com o Spy..."
+        cooldownSpy.label.TextColor3 = Color3.fromRGB(255, 210, 90)
+        task.spawn(function()
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if commF then
+                task.spawn(function()
+                    local ok, res = pcall(function() return commF:InvokeServer("InfoLeviathan", "1") end)
+                    if ok and type(res) == "string" and textoIndicaCooldown(res) then
+                        cooldownSpy.definirPeloSpy(true)
+                    end
+                end)
+            end
+            local limite = os.clock() + 3
+            while not cooldownSpy.respondeu and os.clock() < limite do
+                task.wait(0.2)
+            end
+            if not cooldownSpy.respondeu then
+                cooldownSpy.definir(anterior)
+                cooldownSpy.label.Text = "Spy não respondeu (chegue perto dele)"
+                cooldownSpy.label.TextColor3 = Color3.fromRGB(255, 210, 90)
+            end
+            cooldownSpy.verificando = false
+        end)
+    end
 
     local function nomeEhEventoMaritimo(nome)
         local n = string.lower(tostring(nome or "")):gsub("[%s_%-<>]", "")
@@ -5239,6 +5302,7 @@ do
     atualizarEventosBtn.MouseButton1Click:Connect(function()
         vibrar()
         atualizarTextoEventos()
+        cooldownSpy.verificar()
         atualizarEventosBtn.Text = "ATUALIZADO"
         task.delay(1, function()
             if atualizarEventosBtn and atualizarEventosBtn.Parent then
@@ -5673,7 +5737,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1289)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1321)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
