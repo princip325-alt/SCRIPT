@@ -3135,6 +3135,10 @@ do
             TweenService:Create(spawnBox, TweenInfo.new(0.15), {BackgroundColor3 = spawnAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
             if spawnCircle then TweenService:Create(spawnCircle, TweenInfo.new(0.15), {Position = spawnAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
         end)
+        -- ESP Player (normal) já vem ativado de fábrica.
+        ativarSpawn()
+        spawnBox.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
+        if spawnCircle then spawnCircle.Position = UDim2.new(0, 25, 0.5, -10) end
 
         -- ESP Player New: identificação avançada no estilo da referência.
         -- Mostra foto, nome, nível, distância, PV/EN, ilha, equipe, PvP e Ken de cada jogador.
@@ -4766,8 +4770,9 @@ do
         end)
 
         -- Auto Pagar Leviatã: liga/desliga; enquanto ligado paga o Spy (Leviatã) sozinho, sem precisar ir até ele.
-        local pagarLeviata = { ativo = false, id = 0, pagos = 0 }
+        local pagarLeviata = { ativo = false, id = 0, pagos = 0, pago = false }
         function pagarLeviata.definirPago(pago)
+            pagarLeviata.pago = pago
             if pago then
                 pagarLeviataMsg.Text = "Leviatã pago"
                 pagarLeviataMsg.TextColor3 = Color3.fromRGB(70, 230, 120)
@@ -4837,6 +4842,15 @@ do
         end)
         pagarLeviataBtn.MouseButton1Click:Connect(function()
             vibrar()
+            -- Leviatã já pago: não liga e não gasta Fragmentos, só avisa o erro.
+            if not pagarLeviata.ativo and pagarLeviata.pago then
+                pagarLeviataMsg.Text = "Erro: o Leviatã já está pago"
+                pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
+                task.delay(3, function()
+                    if pagarLeviata.pago then pagarLeviata.definirPago(true) end
+                end)
+                return
+            end
             pagarLeviata.ativo = not pagarLeviata.ativo
             pagarLeviata.id = pagarLeviata.id + 1
             local meuId = pagarLeviata.id
@@ -4845,6 +4859,10 @@ do
                 pagarLeviataBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 70)
                 task.spawn(function()
                     while pagarLeviata.ativo and pagarLeviata.id == meuId do
+                        if pagarLeviata.pago then
+                            pagarLeviata.parar()
+                            break
+                        end
                         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
                         local commF = remotes and remotes:FindFirstChild("CommF_")
                         if commF then
