@@ -4475,7 +4475,7 @@ do
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
-        local molduraComprar = criarMoldura(containerMar, 0, 246, "Auto Comprar Barco")
+        local molduraComprar = criarMoldura(containerMar, 0, 290, "Auto Comprar Barco")
 
         -- r = nomes do remote (ambos os times); rp/rm = Pirata/Marinha.
         -- Cada nome é tentado em ordem até o barco aparecer.
@@ -4554,9 +4554,21 @@ do
         pagarLeviataMsg.TextSize = 12
         pagarLeviataMsg.TextXAlignment = Enum.TextXAlignment.Left
 
+        local pagarLeviataVerBtn = Instance.new("TextButton", molduraComprar)
+        pagarLeviataVerBtn.Size = UDim2.new(1, -20, 0, 28)
+        pagarLeviataVerBtn.Position = UDim2.new(0, 10, 0, 216)
+        pagarLeviataVerBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        pagarLeviataVerBtn.Text = "Verificar Leviatã"
+        pagarLeviataVerBtn.TextColor3 = COR_TEXTO
+        pagarLeviataVerBtn.Font = FONTE_TEXTO
+        pagarLeviataVerBtn.TextSize = 15
+        pagarLeviataVerBtn.ZIndex = 3
+        Instance.new("UICorner", pagarLeviataVerBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(pagarLeviataVerBtn)
+
         local comprarStatus = Instance.new("TextLabel", molduraComprar)
         comprarStatus.Size = UDim2.new(1, -20, 0, 32)
-        comprarStatus.Position = UDim2.new(0, 10, 0, 210)
+        comprarStatus.Position = UDim2.new(0, 10, 0, 254)
         comprarStatus.BackgroundTransparency = 1
         comprarStatus.Text = ""
         comprarStatus.TextColor3 = COR_TEXTO_SUB
@@ -4754,7 +4766,7 @@ do
         end)
 
         -- Auto Pagar Leviatã: liga/desliga; enquanto ligado paga o Spy (Leviatã) sozinho, sem precisar ir até ele.
-        local pagarLeviata = { ativo = false, id = 0 }
+        local pagarLeviata = { ativo = false, id = 0, pagos = 0 }
         function pagarLeviata.definirPago(pago)
             if pago then
                 pagarLeviataMsg.Text = "Leviatã pago"
@@ -4764,7 +4776,41 @@ do
                 pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
             end
         end
-        -- Gastou 1.500 Fragmentos pagando o Spy = Leviatã pago.
+        -- Pergunta ao Spy (de qualquer lugar do mapa) se o Leviatã está pago.
+        function pagarLeviata.verificar()
+            pagarLeviataMsg.Text = "Verificando com o Spy..."
+            pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 210, 90)
+            task.spawn(function()
+                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                local commF = remotes and remotes:FindFirstChild("CommF_")
+                local ok, res = false, nil
+                if commF then
+                    ok, res = pcall(function() return commF:InvokeServer("InfoLeviathan", "1") end)
+                end
+                print("[Celestial Hub] Spy (Leviatã pago?):", ok, res)
+                if not ok or res == nil or res == false then
+                    pagarLeviataMsg.Text = "Spy não respondeu"
+                    pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 210, 90)
+                    return
+                end
+                local naoPago = false
+                if type(res) == "string" then
+                    local t = string.lower(res)
+                    if string.find(t, "know anything", 1, true) or string.find(t, "sei de nada", 1, true) then
+                        naoPago = true
+                    end
+                end
+                pagarLeviata.definirPago(not naoPago)
+            end)
+        end
+        -- Desliga o Auto Pagar (usado quando os 4 pagamentos de 1.500 = 6.000 Fragmentos terminam).
+        function pagarLeviata.parar()
+            pagarLeviata.ativo = false
+            pagarLeviata.id = pagarLeviata.id + 1
+            pagarLeviataBtn.Text = "Auto Pagar Leviatã"
+            pagarLeviataBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        end
+        -- Cada 1.500 Fragmentos gastos pagando o Spy conta 1 pagamento; com 4 (6.000) está pago e para sozinho.
         task.spawn(function()
             local dados = player:WaitForChild("Data", 30)
             local frag = dados and dados:WaitForChild("Fragments", 30)
@@ -4775,9 +4821,19 @@ do
                 local gasto = anterior - novo
                 anterior = novo
                 if gasto == 1500 and pagarLeviata.ativo then
-                    pagarLeviata.definirPago(true)
+                    pagarLeviata.pagos = pagarLeviata.pagos + 1
+                    if pagarLeviata.pagos >= 4 then
+                        pagarLeviata.pagos = 0
+                        pagarLeviata.parar()
+                        pagarLeviata.definirPago(true)
+                        task.delay(2, pagarLeviata.verificar)
+                    end
                 end
             end)
+        end)
+        pagarLeviataVerBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            pagarLeviata.verificar()
         end)
         pagarLeviataBtn.MouseButton1Click:Connect(function()
             vibrar()
@@ -5829,7 +5885,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1399)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1443)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
