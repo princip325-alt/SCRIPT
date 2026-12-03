@@ -4479,7 +4479,7 @@ do
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
-        local molduraComprar = criarMoldura(containerMar, 0, 290, "Auto Comprar Barco")
+        local molduraComprar = criarMoldura(containerMar, 0, 172, "Auto Comprar Barco")
 
         -- r = nomes do remote (ambos os times); rp/rm = Pirata/Marinha.
         -- Cada nome é tentado em ordem até o barco aparecer.
@@ -4536,9 +4536,12 @@ do
         Instance.new("UICorner", comprarBarcoBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(comprarBarcoBtn)
 
-        local pagarLeviataBtn = Instance.new("TextButton", molduraComprar)
+        -- Caixinha separada: Leviatã Info (Auto Pagar, Verificar e a mensagem embaixo).
+        local molduraLeviata = criarMoldura(containerMar, 0, 140, "Leviatã Info")
+
+        local pagarLeviataBtn = Instance.new("TextButton", molduraLeviata)
         pagarLeviataBtn.Size = UDim2.new(1, -20, 0, 28)
-        pagarLeviataBtn.Position = UDim2.new(0, 10, 0, 152)
+        pagarLeviataBtn.Position = UDim2.new(0, 10, 0, 36)
         pagarLeviataBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         pagarLeviataBtn.Text = "Auto Pagar Leviatã"
         pagarLeviataBtn.TextColor3 = COR_TEXTO
@@ -4548,19 +4551,9 @@ do
         Instance.new("UICorner", pagarLeviataBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(pagarLeviataBtn)
 
-        local pagarLeviataMsg = Instance.new("TextLabel", molduraComprar)
-        pagarLeviataMsg.Size = UDim2.new(1, -20, 0, 20)
-        pagarLeviataMsg.Position = UDim2.new(0, 10, 0, 186)
-        pagarLeviataMsg.BackgroundTransparency = 1
-        pagarLeviataMsg.Text = "Leviatã não pago"
-        pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
-        pagarLeviataMsg.Font = FONTE_TITULO
-        pagarLeviataMsg.TextSize = 12
-        pagarLeviataMsg.TextXAlignment = Enum.TextXAlignment.Left
-
-        local pagarLeviataVerBtn = Instance.new("TextButton", molduraComprar)
+        local pagarLeviataVerBtn = Instance.new("TextButton", molduraLeviata)
         pagarLeviataVerBtn.Size = UDim2.new(1, -20, 0, 28)
-        pagarLeviataVerBtn.Position = UDim2.new(0, 10, 0, 216)
+        pagarLeviataVerBtn.Position = UDim2.new(0, 10, 0, 74)
         pagarLeviataVerBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         pagarLeviataVerBtn.Text = "Verificar Leviatã"
         pagarLeviataVerBtn.TextColor3 = COR_TEXTO
@@ -4570,9 +4563,19 @@ do
         Instance.new("UICorner", pagarLeviataVerBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(pagarLeviataVerBtn)
 
+        local pagarLeviataMsg = Instance.new("TextLabel", molduraLeviata)
+        pagarLeviataMsg.Size = UDim2.new(1, -20, 0, 20)
+        pagarLeviataMsg.Position = UDim2.new(0, 10, 0, 112)
+        pagarLeviataMsg.BackgroundTransparency = 1
+        pagarLeviataMsg.Text = "Leviatã não pago"
+        pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
+        pagarLeviataMsg.Font = FONTE_TITULO
+        pagarLeviataMsg.TextSize = 12
+        pagarLeviataMsg.TextXAlignment = Enum.TextXAlignment.Left
+
         local comprarStatus = Instance.new("TextLabel", molduraComprar)
         comprarStatus.Size = UDim2.new(1, -20, 0, 32)
-        comprarStatus.Position = UDim2.new(0, 10, 0, 254)
+        comprarStatus.Position = UDim2.new(0, 10, 0, 136)
         comprarStatus.BackgroundTransparency = 1
         comprarStatus.Text = ""
         comprarStatus.TextColor3 = COR_TEXTO_SUB
@@ -5903,7 +5906,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1443)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1475)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
