@@ -4475,7 +4475,7 @@ do
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
-        local molduraComprar = criarMoldura(containerMar, 0, 226, "Auto Comprar Barco")
+        local molduraComprar = criarMoldura(containerMar, 0, 246, "Auto Comprar Barco")
 
         -- r = nomes do remote (ambos os times); rp/rm = Pirata/Marinha.
         -- Cada nome é tentado em ordem até o barco aparecer.
@@ -4544,9 +4544,19 @@ do
         Instance.new("UICorner", pagarLeviataBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(pagarLeviataBtn)
 
+        local pagarLeviataMsg = Instance.new("TextLabel", molduraComprar)
+        pagarLeviataMsg.Size = UDim2.new(1, -20, 0, 20)
+        pagarLeviataMsg.Position = UDim2.new(0, 10, 0, 186)
+        pagarLeviataMsg.BackgroundTransparency = 1
+        pagarLeviataMsg.Text = "Leviatã não pago"
+        pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
+        pagarLeviataMsg.Font = FONTE_TITULO
+        pagarLeviataMsg.TextSize = 12
+        pagarLeviataMsg.TextXAlignment = Enum.TextXAlignment.Left
+
         local comprarStatus = Instance.new("TextLabel", molduraComprar)
         comprarStatus.Size = UDim2.new(1, -20, 0, 32)
-        comprarStatus.Position = UDim2.new(0, 10, 0, 190)
+        comprarStatus.Position = UDim2.new(0, 10, 0, 210)
         comprarStatus.BackgroundTransparency = 1
         comprarStatus.Text = ""
         comprarStatus.TextColor3 = COR_TEXTO_SUB
@@ -4745,6 +4755,30 @@ do
 
         -- Auto Pagar Leviatã: liga/desliga; enquanto ligado paga o Spy (Leviatã) sozinho, sem precisar ir até ele.
         local pagarLeviata = { ativo = false, id = 0 }
+        function pagarLeviata.definirPago(pago)
+            if pago then
+                pagarLeviataMsg.Text = "Leviatã pago"
+                pagarLeviataMsg.TextColor3 = Color3.fromRGB(70, 230, 120)
+            else
+                pagarLeviataMsg.Text = "Leviatã não pago"
+                pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
+            end
+        end
+        -- Gastou 1.500 Fragmentos pagando o Spy = Leviatã pago.
+        task.spawn(function()
+            local dados = player:WaitForChild("Data", 30)
+            local frag = dados and dados:WaitForChild("Fragments", 30)
+            if not frag then return end
+            local anterior = tonumber(frag.Value) or 0
+            frag.Changed:Connect(function(novo)
+                novo = tonumber(novo) or anterior
+                local gasto = anterior - novo
+                anterior = novo
+                if gasto == 1500 and pagarLeviata.ativo then
+                    pagarLeviata.definirPago(true)
+                end
+            end)
+        end)
         pagarLeviataBtn.MouseButton1Click:Connect(function()
             vibrar()
             pagarLeviata.ativo = not pagarLeviata.ativo
@@ -4758,7 +4792,14 @@ do
                         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
                         local commF = remotes and remotes:FindFirstChild("CommF_")
                         if commF then
-                            pcall(function() commF:InvokeServer("InfoLeviathan", "2") end)
+                            local okPag, resPag = pcall(function() return commF:InvokeServer("InfoLeviathan", "2") end)
+                            -- Spy respondendo "não sei de nada" = não foi pago (cooldown).
+                            if okPag and type(resPag) == "string" then
+                                local tPag = string.lower(resPag)
+                                if string.find(tPag, "know anything", 1, true) or string.find(tPag, "sei de nada", 1, true) then
+                                    pagarLeviata.definirPago(false)
+                                end
+                            end
                         end
                         task.wait(3)
                     end
@@ -5207,6 +5248,10 @@ do
             eventosMaritimosConcluidos = eventosMaritimosConcluidos + 1
             eventosMaritimosRestantes = math.max(0, EVENTOS_MARITIMOS_META - eventosMaritimosConcluidos)
             atualizarTextoEventos()
+            -- Chegou em 0: confere sozinho no Spy se o cooldown já saiu.
+            if eventosMaritimosRestantes == 0 then
+                cooldownSpy.verificar()
+            end
         end)
     end
 
@@ -5784,7 +5829,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1379)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1399)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
