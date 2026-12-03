@@ -4079,7 +4079,7 @@ do
         seat.AssemblyAngularVelocity = angVel
     end
 
- local molduraDono = criarMoldura(containerMar, 40, 112, "Dono do Barco")
+ local molduraDono = criarMoldura(containerMar, 40, 116, "Dono do Barco")
     -- Compartilha a seleção com o toggle Bring Boat, que fica fora do bloco do seletor.
     local Dono = { sel = nil }
     local donoBtn
@@ -4133,7 +4133,7 @@ do
 
         local refreshDonoBtn = Instance.new("TextButton", molduraDono)
         refreshDonoBtn.Size = UDim2.new(1, -20, 0, 26)
-        refreshDonoBtn.Position = UDim2.new(0, 10, 0, 72)
+        refreshDonoBtn.Position = UDim2.new(0, 10, 0, 76)
         refreshDonoBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         refreshDonoBtn.Text = "Atualizar jogadores"
         refreshDonoBtn.TextColor3 = COR_TEXTO
@@ -4473,7 +4473,7 @@ do
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
-        local molduraComprar = criarMoldura(containerMar, 0, 172, "Auto Comprar Barco")
+        local molduraComprar = criarMoldura(containerMar, 0, 226, "Auto Comprar Barco")
 
         -- r = nomes do remote (ambos os times); rp/rm = Pirata/Marinha.
         -- Cada nome é tentado em ordem até o barco aparecer.
@@ -4508,7 +4508,7 @@ do
 
         local comprarAtualizarBtn = Instance.new("TextButton", molduraComprar)
         comprarAtualizarBtn.Size = UDim2.new(1, -20, 0, 28)
-        comprarAtualizarBtn.Position = UDim2.new(0, 10, 0, 72)
+        comprarAtualizarBtn.Position = UDim2.new(0, 10, 0, 76)
         comprarAtualizarBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         comprarAtualizarBtn.Text = "Atualizar"
         comprarAtualizarBtn.TextColor3 = COR_TEXTO
@@ -4520,7 +4520,7 @@ do
 
         local comprarBarcoBtn = Instance.new("TextButton", molduraComprar)
         comprarBarcoBtn.Size = UDim2.new(1, -20, 0, 28)
-        comprarBarcoBtn.Position = UDim2.new(0, 10, 0, 104)
+        comprarBarcoBtn.Position = UDim2.new(0, 10, 0, 114)
         comprarBarcoBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         comprarBarcoBtn.Text = "Comprar"
         comprarBarcoBtn.TextColor3 = COR_TEXTO
@@ -4530,9 +4530,21 @@ do
         Instance.new("UICorner", comprarBarcoBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(comprarBarcoBtn)
 
+        local pagarLeviataBtn = Instance.new("TextButton", molduraComprar)
+        pagarLeviataBtn.Size = UDim2.new(1, -20, 0, 28)
+        pagarLeviataBtn.Position = UDim2.new(0, 10, 0, 152)
+        pagarLeviataBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        pagarLeviataBtn.Text = "Auto Pagar Leviatã"
+        pagarLeviataBtn.TextColor3 = COR_TEXTO
+        pagarLeviataBtn.Font = FONTE_TEXTO
+        pagarLeviataBtn.TextSize = 15
+        pagarLeviataBtn.ZIndex = 3
+        Instance.new("UICorner", pagarLeviataBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(pagarLeviataBtn)
+
         local comprarStatus = Instance.new("TextLabel", molduraComprar)
         comprarStatus.Size = UDim2.new(1, -20, 0, 32)
-        comprarStatus.Position = UDim2.new(0, 10, 0, 136)
+        comprarStatus.Position = UDim2.new(0, 10, 0, 190)
         comprarStatus.BackgroundTransparency = 1
         comprarStatus.Text = ""
         comprarStatus.TextColor3 = COR_TEXTO_SUB
@@ -4727,6 +4739,32 @@ do
                 comprarBarcoBtn.Text = "Comprar"
                 comprando = false
             end)
+        end)
+
+        -- Auto Pagar Leviatã: liga/desliga; enquanto ligado paga o Spy (Leviatã) sozinho, sem precisar ir até ele.
+        local pagarLeviata = { ativo = false, id = 0 }
+        pagarLeviataBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            pagarLeviata.ativo = not pagarLeviata.ativo
+            pagarLeviata.id = pagarLeviata.id + 1
+            local meuId = pagarLeviata.id
+            if pagarLeviata.ativo then
+                pagarLeviataBtn.Text = "Auto Pagar Leviatã: ON"
+                pagarLeviataBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 70)
+                task.spawn(function()
+                    while pagarLeviata.ativo and pagarLeviata.id == meuId do
+                        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                        local commF = remotes and remotes:FindFirstChild("CommF_")
+                        if commF then
+                            pcall(function() commF:InvokeServer("InfoLeviathan", "2") end)
+                        end
+                        task.wait(3)
+                    end
+                end)
+            else
+                pagarLeviataBtn.Text = "Auto Pagar Leviatã"
+                pagarLeviataBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+            end
         end)
     end
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
@@ -5737,7 +5775,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1321)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1379)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
@@ -6106,7 +6144,7 @@ do
     end)
 
     -- AUTO EQUIPAR ARMA (SELETOR COM O MESMO PADRÃO VISUAL DE IDIOMAS)
-    local molduraArma = criarMoldura(contMulti, 0, 112, "Auto Equipar Arma")
+    local molduraArma = criarMoldura(contMulti, 0, 117, "Auto Equipar Arma")
     local armasList = {"Melee", "Sword", "Blox Fruit", "Gun"}
     _G.TipoArma = "Melee"
 
@@ -6272,7 +6310,7 @@ do
 
     local resetArmaBtn = Instance.new("TextButton", molduraArma)
     resetArmaBtn.Size = UDim2.new(1, -20, 0, 32)
-    resetArmaBtn.Position = UDim2.new(0, 10, 0, 72)
+    resetArmaBtn.Position = UDim2.new(0, 10, 0, 77)
     resetArmaBtn.BackgroundTransparency = 1
     resetArmaBtn.BorderSizePixel = 0
     resetArmaBtn.Text = "RESETAR SELEÇÃO"
@@ -6415,7 +6453,7 @@ do
         end
     end)
 
-    contMulti.CanvasSize = UDim2.new(0, 0, 0, 1100)
+    contMulti.CanvasSize = UDim2.new(0, 0, 0, 1105)
 
     -- FLY LOGIC (adaptado do Infinite Yield; mantém o botão original)
     local flyConnection = nil
@@ -6763,7 +6801,7 @@ do
     }
     local raidSelecionada = nil
 
-    local molduraMicrochip = criarMoldura(contRaid, 40, 195, "Auto Comprar Microchip")
+    local molduraMicrochip = criarMoldura(contRaid, 40, 202, "Auto Comprar Microchip")
 
     -- Seletor com pesquisa, seguindo o mesmo estilo do Auto Equipar Arma.
     local raidBtn = Instance.new("TextButton", molduraMicrochip)
@@ -6890,7 +6928,7 @@ do
     -- Botão para limpar a seleção atual e escolher outra raid.
     local atualizarRaidBtn = Instance.new("TextButton", molduraMicrochip)
     atualizarRaidBtn.Size = UDim2.new(1, -20, 0, 32)
-    atualizarRaidBtn.Position = UDim2.new(0, 10, 0, 74)
+    atualizarRaidBtn.Position = UDim2.new(0, 10, 0, 77)
     atualizarRaidBtn.BackgroundColor3 = COR_CARD
     atualizarRaidBtn.Text = "Atualizar"
     atualizarRaidBtn.TextColor3 = COR_TEXTO
@@ -6902,7 +6940,7 @@ do
     -- Botão de compra manual: uma única solicitação por clique.
     local comprarMicrochipBtn = Instance.new("TextButton", molduraMicrochip)
     comprarMicrochipBtn.Size = UDim2.new(1, -20, 0, 36)
-    comprarMicrochipBtn.Position = UDim2.new(0, 10, 0, 112)
+    comprarMicrochipBtn.Position = UDim2.new(0, 10, 0, 119)
     comprarMicrochipBtn.BackgroundColor3 = COR_BOTAO_ATIVO
     comprarMicrochipBtn.Text = "Comprar Microchip"
     comprarMicrochipBtn.TextColor3 = COR_TEXTO
@@ -6913,7 +6951,7 @@ do
 
     local microchipStatus = Instance.new("TextLabel", molduraMicrochip)
     microchipStatus.Size = UDim2.new(1, -20, 0, 32)
-    microchipStatus.Position = UDim2.new(0, 10, 0, 152)
+    microchipStatus.Position = UDim2.new(0, 10, 0, 159)
     microchipStatus.BackgroundTransparency = 1
     microchipStatus.Text = "Selecione a raid e clique para comprar."
     microchipStatus.TextColor3 = COR_TEXTO_SUB
@@ -7097,14 +7135,14 @@ do
     end)
     -- ===================== FIM AUTO COMPRAR MICROCHIP =====================
 
-    contRaid.CanvasSize = UDim2.new(0, 0, 0, 390)
+    contRaid.CanvasSize = UDim2.new(0, 0, 0, 397)
 end
 -- ===================== FIM AUTO RAID =====================
 -- ===================== PVP (TELEPORT PLAYER) =====================
 do
     local contPvp = frame:FindFirstChild("ContainerAba_pvp")
     if contPvp then
-        local molduraTPPlayer = criarMoldura(contPvp, 40, 155, "Teleport Player")
+        local molduraTPPlayer = criarMoldura(contPvp, 40, 157, "Teleport Player")
 
         local tpPlayerSelecionado = nil
 
@@ -7193,7 +7231,7 @@ do
 
         local tpTeleportarBtn = Instance.new("TextButton", molduraTPPlayer)
         tpTeleportarBtn.Size = UDim2.new(1, -20, 0, 32)
-        tpTeleportarBtn.Position = UDim2.new(0, 10, 0, 110)
+        tpTeleportarBtn.Position = UDim2.new(0, 10, 0, 112)
         tpTeleportarBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         tpTeleportarBtn.Text = "TELEPORTAR"
         tpTeleportarBtn.TextColor3 = COR_TEXTO
@@ -7346,7 +7384,7 @@ do
 
         -- ===================== OBSERVAR PLAYER =====================
         -- O seletor segue o mesmo visual e funcionamento do Teleport Player.
-        local molduraObservar = criarMoldura(contPvp, 40, 155, "Observar Player")
+        local molduraObservar = criarMoldura(contPvp, 40, 157, "Observar Player")
         local observarSelecionado = nil
         local observarCharacterConn = nil
         local observandoPlayer = false
@@ -7432,7 +7470,7 @@ do
 
         local observarAcaoBtn = Instance.new("TextButton", molduraObservar)
         observarAcaoBtn.Size = UDim2.new(1, -20, 0, 32)
-        observarAcaoBtn.Position = UDim2.new(0, 10, 0, 110)
+        observarAcaoBtn.Position = UDim2.new(0, 10, 0, 112)
         observarAcaoBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         observarAcaoBtn.Text = "OBSERVAR PLAYER"
         observarAcaoBtn.TextColor3 = COR_TEXTO
@@ -7646,7 +7684,7 @@ do
         end)
         -- ===================== FIM OBSERVAR PLAYER =====================
 
-        contPvp.CanvasSize = UDim2.new(0, 0, 0, 490)
+        contPvp.CanvasSize = UDim2.new(0, 0, 0, 494)
     end
 end
 -- ===================== MAIN (RECURSOS MANTIDOS) =====================
@@ -7875,7 +7913,7 @@ do
     local baitSelecionada = nil
     local compraBaitEmAndamento = false
 
-    local molduraBait = criarMoldura(contShop, 40, 195, "Auto Buy Bait")
+    local molduraBait = criarMoldura(contShop, 40, 203, "Auto Buy Bait")
 
     local baitSelectBtn = Instance.new("TextButton", molduraBait)
     baitSelectBtn.Size = UDim2.new(1, -20, 0, 34)
@@ -7891,7 +7929,7 @@ do
 
     local atualizarBaitBtn = Instance.new("TextButton", molduraBait)
     atualizarBaitBtn.Size = UDim2.new(1, -20, 0, 30)
-    atualizarBaitBtn.Position = UDim2.new(0, 10, 0, 72)
+    atualizarBaitBtn.Position = UDim2.new(0, 10, 0, 76)
     atualizarBaitBtn.BackgroundColor3 = COR_BOTAO_ATIVO
     atualizarBaitBtn.Text = "ATUALIZAR"
     atualizarBaitBtn.TextColor3 = COR_TEXTO
@@ -7903,7 +7941,7 @@ do
 
     local comprarBaitBtn = Instance.new("TextButton", molduraBait)
     comprarBaitBtn.Size = UDim2.new(1, -20, 0, 34)
-    comprarBaitBtn.Position = UDim2.new(0, 10, 0, 108)
+    comprarBaitBtn.Position = UDim2.new(0, 10, 0, 116)
     comprarBaitBtn.BackgroundColor3 = COR_BOTAO_ATIVO
     comprarBaitBtn.Text = "COMPRAR 10x"
     comprarBaitBtn.TextColor3 = COR_TEXTO
@@ -7915,7 +7953,7 @@ do
 
     local baitStatus = Instance.new("TextLabel", molduraBait)
     baitStatus.Size = UDim2.new(1, -20, 0, 34)
-    baitStatus.Position = UDim2.new(0, 10, 0, 146)
+    baitStatus.Position = UDim2.new(0, 10, 0, 154)
     baitStatus.BackgroundTransparency = 1
     baitStatus.Text = "Atualize e selecione uma isca."
     baitStatus.TextColor3 = COR_TEXTO_SUB
@@ -8330,7 +8368,7 @@ do
         frutasStatus.ZIndex = 10001
 
         local frutasVoltarBtn = Instance.new("TextButton", frutasPopup)
-        frutasVoltarBtn.Size = UDim2.new(0.5, -9, 0, 28)
+        frutasVoltarBtn.Size = UDim2.new(0.5, -11, 0, 28)
         frutasVoltarBtn.Position = UDim2.new(0, 6, 0, 64)
         frutasVoltarBtn.BackgroundColor3 = COR_CARD
         frutasVoltarBtn.Text = "‹ Voltar"
@@ -8342,8 +8380,8 @@ do
         addWhiteStroke(frutasVoltarBtn)
 
         local frutasAtualizarBtn = Instance.new("TextButton", frutasPopup)
-        frutasAtualizarBtn.Size = UDim2.new(0.5, -9, 0, 28)
-        frutasAtualizarBtn.Position = UDim2.new(0.5, 3, 0, 64)
+        frutasAtualizarBtn.Size = UDim2.new(0.5, -11, 0, 28)
+        frutasAtualizarBtn.Position = UDim2.new(0.5, 5, 0, 64)
         frutasAtualizarBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         frutasAtualizarBtn.Text = "Atualizar"
         frutasAtualizarBtn.TextColor3 = COR_TEXTO
@@ -8492,7 +8530,7 @@ do
         end)
     end
 
-    contShop.CanvasSize = UDim2.new(0, 0, 0, 335)
+    contShop.CanvasSize = UDim2.new(0, 0, 0, 343)
 end
 -- ===================== FIM AUTO BUY BAIT =====================
 
