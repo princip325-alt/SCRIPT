@@ -5137,8 +5137,15 @@ do
             if commF then
                 task.spawn(function()
                     local ok, res = pcall(function() return commF:InvokeServer("InfoLeviathan", "1") end)
-                    if ok and type(res) == "string" and textoIndicaCooldown(res) then
-                        cooldownSpy.definirPeloSpy(true)
+                    print("[Celestial Hub] Resposta do Spy:", ok, res)
+                    if ok and res ~= nil and res ~= false then
+                        -- Qualquer resposta do Spy conta, em qualquer lugar do mapa.
+                        -- Texto "não sei de nada" = em cooldown; outra resposta = sem cooldown.
+                        if type(res) == "string" and textoIndicaCooldown(res) then
+                            cooldownSpy.definirPeloSpy(true)
+                        else
+                            cooldownSpy.definirPeloSpy(false)
+                        end
                     end
                 end)
             end
@@ -5148,7 +5155,7 @@ do
             end
             if not cooldownSpy.respondeu then
                 cooldownSpy.definir(anterior)
-                cooldownSpy.label.Text = "Spy não respondeu (chegue perto dele)"
+                cooldownSpy.label.Text = "Spy não respondeu"
                 cooldownSpy.label.TextColor3 = Color3.fromRGB(255, 210, 90)
             end
             cooldownSpy.verificando = false
