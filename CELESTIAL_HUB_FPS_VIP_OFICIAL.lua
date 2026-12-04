@@ -4479,7 +4479,7 @@ do
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
-        local molduraComprar = criarMoldura(containerMar, 0, 172, "Auto Comprar Barco")
+        local molduraComprar = criarMoldura(containerMar, 0, 188, "Auto Comprar Barco")
 
         -- r = nomes do remote (ambos os times); rp/rm = Pirata/Marinha.
         -- Cada nome é tentado em ordem até o barco aparecer.
@@ -4575,7 +4575,7 @@ do
 
         local comprarStatus = Instance.new("TextLabel", molduraComprar)
         comprarStatus.Size = UDim2.new(1, -20, 0, 32)
-        comprarStatus.Position = UDim2.new(0, 10, 0, 136)
+        comprarStatus.Position = UDim2.new(0, 10, 0, 152)
         comprarStatus.BackgroundTransparency = 1
         comprarStatus.Text = ""
         comprarStatus.TextColor3 = COR_TEXTO_SUB
@@ -4801,14 +4801,20 @@ do
                     pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 210, 90)
                     return
                 end
-                local naoPago = false
-                if type(res) == "string" then
-                    local t = string.lower(res)
-                    if string.find(t, "know anything", 1, true) or string.find(t, "sei de nada", 1, true) then
-                        naoPago = true
-                    end
+                -- O Spy responde um texto com um número: 5 = Leviatã já pago/saiu; 0 ou "não sei de nada" = não pago;
+                -- outro número = ainda falta pagar.
+                local texto = type(res) == "string" and string.lower(res) or ""
+                local numero = tonumber(string.match(texto, "%d+"))
+                if numero == 5 then
+                    pagarLeviata.definirPago(true)
+                elseif numero ~= nil
+                    or string.find(texto, "know anything", 1, true)
+                    or string.find(texto, "sei de nada", 1, true) then
+                    pagarLeviata.definirPago(false)
+                else
+                    pagarLeviataMsg.Text = "Resposta do Spy não reconhecida"
+                    pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 210, 90)
                 end
-                pagarLeviata.definirPago(not naoPago)
             end)
         end
         -- Desliga o Auto Pagar (usado quando os 4 pagamentos de 1.500 = 6.000 Fragmentos terminam).
@@ -5906,7 +5912,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1475)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1491)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
