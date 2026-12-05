@@ -5373,11 +5373,13 @@ do
                     local ok, res = pcall(function() return commF:InvokeServer("InfoLeviathan", "1") end)
                     print("[Celestial Hub] Resposta do Spy:", ok, res)
                     if ok and res ~= nil and res ~= false then
-                        -- Qualquer resposta do Spy conta, em qualquer lugar do mapa.
-                        -- Texto "não sei de nada" = em cooldown; outra resposta = sem cooldown.
-                        if type(res) == "string" and textoIndicaCooldown(res) then
+                        -- O Spy pode responder com número ou texto:
+                        -- 0 / "I don't know anything yet" = em cooldown; 1 a 5 / "The Leviathan is out there" = sem cooldown.
+                        local txtSpy = string.lower(tostring(res))
+                        local numSpy = type(res) == "number" and res or tonumber(string.match(txtSpy, "%d+"))
+                        if numSpy == 0 or textoIndicaCooldown(txtSpy) then
                             cooldownSpy.definirPeloSpy(true)
-                        else
+                        elseif numSpy ~= nil or string.find(txtSpy, "out there", 1, true) then
                             cooldownSpy.definirPeloSpy(false)
                         end
                     end
