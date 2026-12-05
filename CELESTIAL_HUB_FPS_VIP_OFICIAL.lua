@@ -5080,6 +5080,114 @@ do
         end
     end)
 
+    -- Repair Hammer: liga e já equipa o martelo e conserta o barco sozinho (mesmo sentado), gastando Wooden Plank.
+    do
+        local molduraMartelo = criarMoldura(containerMar, 0, 68, "Repair Hammer")
+        local marteloBox, marteloBtn = criarToggleDireita(molduraMartelo, 35)
+        local marteloCircle = marteloBox:FindFirstChild("Circle")
+        local marteloAtivo = false
+        local marteloId = 0
+        local vimMartelo = game:GetService("VirtualInputManager")
+
+        local function setMarteloToggle(ativo)
+            TweenService:Create(marteloBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if marteloCircle then
+                TweenService:Create(marteloCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play()
+            end
+        end
+
+        -- Acha a barra de vida do barco ("Navio 2256/2426") e o botão do martelo ao lado dela.
+        local function acharBarraBarco()
+            local pg = player:FindFirstChild("PlayerGui")
+            if not pg then return nil, nil, nil, nil end
+            for _, d in ipairs(pg:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Visible and not d:IsDescendantOf(gui) then
+                    local txt = string.lower(d.Text)
+                    local atual, maximo = string.match(txt, "(%d+)%s*/%s*(%d+)")
+                    if atual and (string.find(txt, "navio", 1, true) or string.find(txt, "ship", 1, true)
+                        or string.find(txt, "boat", 1, true) or string.find(txt, "barco", 1, true)) then
+                        local pai = d.Parent
+                        for _ = 1, 3 do
+                            if not pai then break end
+                            for _, irmao in ipairs(pai:GetDescendants()) do
+                                if irmao:IsA("GuiButton") and not irmao:IsDescendantOf(gui) then
+                                    return d, irmao, tonumber(atual), tonumber(maximo)
+                                end
+                            end
+                            pai = pai.Parent
+                        end
+                        return d, nil, tonumber(atual), tonumber(maximo)
+                    end
+                end
+            end
+            return nil, nil, nil, nil
+        end
+
+        local function centroDe(obj)
+            local inset = GuiService:GetGuiInset()
+            local pos = obj.AbsolutePosition + obj.AbsoluteSize / 2
+            return pos.X + inset.X, pos.Y + inset.Y
+        end
+
+        local function clicarObjeto(obj)
+            local x, y = centroDe(obj)
+            vimMartelo:SendMouseButtonEvent(x, y, 0, true, game, 0)
+            task.wait(0.05)
+            vimMartelo:SendMouseButtonEvent(x, y, 0, false, game, 0)
+        end
+
+        marteloBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            marteloAtivo = not marteloAtivo
+            marteloId = marteloId + 1
+            local meuId = marteloId
+            setMarteloToggle(marteloAtivo)
+            if not marteloAtivo then return end
+            task.spawn(function()
+                local equipou = false
+                local semGanho = 0
+                while marteloAtivo and marteloId == meuId do
+                    pcall(function()
+                        local barra, iconeMartelo, atual, maximo = acharBarraBarco()
+                        if not barra then
+                            equipou = false
+                            return
+                        end
+                        -- Ao ativar, equipa o martelo clicando no ícone ao lado da vida do barco.
+                        if not equipou and iconeMartelo then
+                            clicarObjeto(iconeMartelo)
+                            equipou = true
+                            semGanho = 0
+                            task.wait(0.5)
+                        end
+                        if atual and maximo and atual < maximo then
+                            -- Segura o clique na barra de vida do barco para consertar.
+                            local x, y = centroDe(barra)
+                            vimMartelo:SendMouseButtonEvent(x, y, 0, true, game, 0)
+                            local inicio = atual
+                            local limite = os.clock() + 2.5
+                            while marteloAtivo and marteloId == meuId and os.clock() < limite do
+                                task.wait(0.25)
+                            end
+                            vimMartelo:SendMouseButtonEvent(x, y, 0, false, game, 0)
+                            local _, _, depois = acharBarraBarco()
+                            if depois and depois <= inicio then
+                                semGanho = semGanho + 1
+                                -- Sem vida ganha 2 vezes seguidas: o martelo pode ter desequipado, equipa de novo.
+                                if semGanho >= 2 then
+                                    equipou = false
+                                end
+                            else
+                                semGanho = 0
+                            end
+                        end
+                    end)
+                    task.wait(0.5)
+                end
+            end)
+        end)
+    end
+
     -- Contador local por OCORRÊNCIA marítima (não por criatura individual).
     -- Inimigos que surgem em conjunto são agrupados em uma única ocorrência.
     -- O progresso é estimado localmente; o jogo não fornece aqui um contador oficial.
@@ -5914,7 +6022,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1507)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1585)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
