@@ -5086,7 +5086,7 @@ do
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
     local EVENTOS_MARITIMOS_META = 20
-    local JANELA_AGRUPAMENTO = 8 -- segundos para reunir inimigos do mesmo surgimento
+    local JANELA_AGRUPAMENTO = 5 -- segundos para reunir inimigos do mesmo surgimento
     local eventosMaritimosRestantes = EVENTOS_MARITIMOS_META
     local eventosMaritimosConcluidos = 0
     local eventosMaritimosConexoes = {}
