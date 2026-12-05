@@ -4536,6 +4536,80 @@ do
         Instance.new("UICorner", comprarBarcoBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(comprarBarcoBtn)
 
+        -- Noclip Barco: o barco atravessa paredes, casas e tudo que dá (some a colisão das peças do seu barco).
+        do
+            local molduraNoclip = criarMoldura(containerMar, 0, 68, "Noclip Barco")
+            local noclipBox, noclipBtn = criarToggleDireita(molduraNoclip, 35)
+            local noclipCircle = noclipBox:FindFirstChild("Circle")
+            local noclipAtivo = false
+            local noclipId = 0
+            local colisaoOriginal = {}
+
+            local function setNoclipToggle(ativo)
+                TweenService:Create(noclipBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+                if noclipCircle then
+                    TweenService:Create(noclipCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play()
+                end
+            end
+
+            local function acharMeuBarco()
+                local boats = workspace:FindFirstChild("Boats")
+                if not boats then return nil end
+                local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                local seat = hum and hum.SeatPart
+                if seat then
+                    for _, boat in ipairs(boats:GetChildren()) do
+                        if seat:IsDescendantOf(boat) then return boat end
+                    end
+                end
+                for _, boat in ipairs(boats:GetChildren()) do
+                    local owner = boat:FindFirstChild("Owner")
+                    if owner then
+                        local v = owner.Value
+                        if v == player or v == player.Name or v == player.UserId then return boat end
+                    end
+                end
+                return nil
+            end
+
+            local function restaurarColisao()
+                for parte, valor in pairs(colisaoOriginal) do
+                    if parte and parte.Parent then
+                        pcall(function() parte.CanCollide = valor end)
+                    end
+                end
+                colisaoOriginal = {}
+            end
+
+            noclipBtn.MouseButton1Click:Connect(function()
+                vibrar()
+                noclipAtivo = not noclipAtivo
+                noclipId = noclipId + 1
+                local meuId = noclipId
+                setNoclipToggle(noclipAtivo)
+                if not noclipAtivo then
+                    restaurarColisao()
+                    return
+                end
+                task.spawn(function()
+                    while noclipAtivo and noclipId == meuId do
+                        pcall(function()
+                            local barco = acharMeuBarco()
+                            if barco then
+                                for _, parte in ipairs(barco:GetDescendants()) do
+                                    if parte:IsA("BasePart") and parte.CanCollide then
+                                        if colisaoOriginal[parte] == nil then colisaoOriginal[parte] = true end
+                                        parte.CanCollide = false
+                                    end
+                                end
+                            end
+                        end)
+                        task.wait(0.25)
+                    end
+                end)
+            end)
+        end
+
         -- Caixinha separada: Leviatã Info (Auto Pagar, Verificar e a mensagem embaixo).
         local molduraLeviata = criarMoldura(containerMar, 0, 140, "Leviatã Info")
 
@@ -6024,7 +6098,7 @@ do
     end)
     -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1585)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1663)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
