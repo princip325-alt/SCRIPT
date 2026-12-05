@@ -8439,14 +8439,11 @@ do
             else
                 ok, resposta = pcall(function()
                     if rfCraft:IsA("RemoteFunction") then
-                        -- O sistema de Fishing do jogo faz a compra em lote de 10
-                        -- usando apenas o nome da isca no RF/Craft.
-                        -- Não enviar a quantidade como terceiro argumento, pois
-                        -- isso pode fazer o servidor interpretar a solicitação
-                        -- incorretamente e retornar "Max stack reached!".
-                        return rfCraft:InvokeServer("Craft", baitSelecionada)
+                        -- O 3º argumento é a quantidade de crafts: cada craft entrega 10 iscas.
+                        -- Sem ele o servidor não responde e não compra; com 10 estoura o limite (Max stack reached!).
+                        return rfCraft:InvokeServer("Craft", baitSelecionada, 1)
                     else
-                        rfCraft:FireServer("Craft", baitSelecionada, 10)
+                        rfCraft:FireServer("Craft", baitSelecionada, 1)
                         envioSemRetorno = true
                         return "Pedido enviado ao servidor."
                     end
@@ -38411,7 +38408,7 @@ do
             titulo.BackgroundTransparency = 1
             titulo.Position = UDim2.new(0, 10, 0, 5)
             titulo.Size = UDim2.new(1, -20, 0, 22)
-            titulo.Font = FONTE_TEXTO
+            titulo.Font = FONTE_TITULO
             titulo.TextSize = 12
             titulo.TextColor3 = COR_TEXTO
             titulo.TextXAlignment = Enum.TextXAlignment.Left
@@ -38460,7 +38457,7 @@ do
             title.Size = UDim2.new(1, -82, 1, 0)
             title.Text = titulo
             title.TextColor3 = COR_TEXTO
-            title.Font = FONTE_TEXTO
+            title.Font = FONTE_TITULO
             title.TextSize = 12
             title.TextWrapped = true
             title.TextXAlignment = Enum.TextXAlignment.Left
@@ -38554,7 +38551,7 @@ do
             title.Size = UDim2.new(1, -20, 0, 20)
             title.Text = tituloTexto
             title.TextColor3 = COR_TEXTO
-            title.Font = FONTE_TEXTO
+            title.Font = FONTE_TITULO
             title.TextSize = 12
             title.TextXAlignment = Enum.TextXAlignment.Left
 
@@ -39139,7 +39136,34 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
         -- O círculo não altera a mira, não seleciona jogadores e não executa Silent Aim.
         local pvpTab = frame:FindFirstChild("ContainerAba_pvp")
         if pvpTab then
-            criarToggleComando(pvpTab, "ToggleAntiFlingBoss", "Anti-Fling (Jogadores e Bosses)", proximoY(pvpTab), "antifling", "unantifling", 90)
+            -- Anti-Fling: desliga a colisão com jogadores (comando antifling) e também segura o arremesso
+            -- de bosses (golpe de espada etc.), zerando a velocidade horizontal absurda do personagem.
+            local antiFlingConexoes = {}
+            local function pararAntiFlingBoss()
+                for _, c in ipairs(antiFlingConexoes) do c:Disconnect() end
+                antiFlingConexoes = {}
+            end
+            local function segurarArremesso()
+                local char = player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if not hrp then return end
+                local v = hrp.AssemblyLinearVelocity
+                if Vector3.new(v.X, 0, v.Z).Magnitude > 130 or v.Y > 400 then
+                    hrp.AssemblyLinearVelocity = Vector3.new(0, math.min(v.Y, 0), 0)
+                end
+                if hrp.AssemblyAngularVelocity.Magnitude > 40 then
+                    hrp.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+            criarToggleVisual(pvpTab, "ToggleAntiFlingBoss", "Anti-Fling (Jogadores e Bosses)", proximoY(pvpTab), function(ativo)
+                local ok = rodarComando(ativo and "antifling" or "unantifling")
+                pararAntiFlingBoss()
+                if ativo then
+                    table.insert(antiFlingConexoes, RunService.Stepped:Connect(segurarArremesso))
+                    table.insert(antiFlingConexoes, RunService.Heartbeat:Connect(segurarArremesso))
+                end
+                return ok
+            end, 90)
 
             -- ESP PVP: somente caixas, vida e escudo/energia (quando exposto pelo jogo).
             _G.CelestialESPEnabled = false
@@ -39393,7 +39417,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             corLabel.Size = UDim2.new(1, -125, 1, 0)
             corLabel.Text = "Cor do contorno neon"
             corLabel.TextColor3 = COR_TEXTO
-            corLabel.Font = FONTE_TEXTO
+            corLabel.Font = FONTE_TITULO
             corLabel.TextSize = 12
             corLabel.TextXAlignment = Enum.TextXAlignment.Left
             corLabel.Parent = corCard
