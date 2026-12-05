@@ -4294,7 +4294,7 @@ do
  barcoInput.TextColor3 = COR_TEXTO
  barcoInput.PlaceholderText = "1-400"
     barcoInput.PlaceholderColor3 = COR_TEXTO_SUB
- barcoInput.Text = ""
+ barcoInput.Text = "400"
     barcoInput.Font = FONTE_TEXTO
  barcoInput.TextSize = 11
     barcoInput.ClearTextOnFocus = true
@@ -4402,7 +4402,7 @@ do
  alturaInput.TextColor3 = COR_TEXTO
  alturaInput.PlaceholderText = "1-175"
     alturaInput.PlaceholderColor3 = COR_TEXTO_SUB
- alturaInput.Text = ""
+ alturaInput.Text = "175"
     alturaInput.Font = FONTE_TEXTO
  alturaInput.TextSize = 11
     alturaInput.ClearTextOnFocus = true
@@ -4535,80 +4535,6 @@ do
         comprarBarcoBtn.ZIndex = 3
         Instance.new("UICorner", comprarBarcoBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(comprarBarcoBtn)
-
-        -- Noclip Barco: o barco atravessa paredes, casas e tudo que dá (some a colisão das peças do seu barco).
-        do
-            local molduraNoclip = criarMoldura(containerMar, 0, 68, "Noclip Barco")
-            local noclipBox, noclipBtn = criarToggleDireita(molduraNoclip, 35)
-            local noclipCircle = noclipBox:FindFirstChild("Circle")
-            local noclipAtivo = false
-            local noclipId = 0
-            local colisaoOriginal = {}
-
-            local function setNoclipToggle(ativo)
-                TweenService:Create(noclipBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
-                if noclipCircle then
-                    TweenService:Create(noclipCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play()
-                end
-            end
-
-            local function acharMeuBarco()
-                local boats = workspace:FindFirstChild("Boats")
-                if not boats then return nil end
-                local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-                local seat = hum and hum.SeatPart
-                if seat then
-                    for _, boat in ipairs(boats:GetChildren()) do
-                        if seat:IsDescendantOf(boat) then return boat end
-                    end
-                end
-                for _, boat in ipairs(boats:GetChildren()) do
-                    local owner = boat:FindFirstChild("Owner")
-                    if owner then
-                        local v = owner.Value
-                        if v == player or v == player.Name or v == player.UserId then return boat end
-                    end
-                end
-                return nil
-            end
-
-            local function restaurarColisao()
-                for parte, valor in pairs(colisaoOriginal) do
-                    if parte and parte.Parent then
-                        pcall(function() parte.CanCollide = valor end)
-                    end
-                end
-                colisaoOriginal = {}
-            end
-
-            noclipBtn.MouseButton1Click:Connect(function()
-                vibrar()
-                noclipAtivo = not noclipAtivo
-                noclipId = noclipId + 1
-                local meuId = noclipId
-                setNoclipToggle(noclipAtivo)
-                if not noclipAtivo then
-                    restaurarColisao()
-                    return
-                end
-                task.spawn(function()
-                    while noclipAtivo and noclipId == meuId do
-                        pcall(function()
-                            local barco = acharMeuBarco()
-                            if barco then
-                                for _, parte in ipairs(barco:GetDescendants()) do
-                                    if parte:IsA("BasePart") and parte.CanCollide then
-                                        if colisaoOriginal[parte] == nil then colisaoOriginal[parte] = true end
-                                        parte.CanCollide = false
-                                    end
-                                end
-                            end
-                        end)
-                        task.wait(0.25)
-                    end
-                end)
-            end)
-        end
 
         -- Caixinha separada: Leviatã Info (Auto Pagar, Verificar e a mensagem embaixo).
         local molduraLeviata = criarMoldura(containerMar, 0, 140, "Leviatã Info")
@@ -4978,8 +4904,8 @@ do
 
     local pessoasPopup = Instance.new("Frame")
     pessoasPopup.Name = "PessoasNoBarcoPopup"
-    pessoasPopup.Size = UDim2.new(0, 140, 0, 56)
-    pessoasPopup.Position = UDim2.new(0.5, -70, 0.18, 0)
+    pessoasPopup.Size = UDim2.new(0, 104, 0, 56)
+    pessoasPopup.Position = UDim2.new(0.5, -52, 0.18, 0)
     pessoasPopup.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
     pessoasPopup.BackgroundTransparency = 0.08
     pessoasPopup.BorderSizePixel = 0
@@ -4987,7 +4913,7 @@ do
     pessoasPopup.Active = true
     pessoasPopup.ZIndex = 1000
     pessoasPopup.Parent = gui
-    Instance.new("UICorner", pessoasPopup).CornerRadius = UDim.new(0, 9)
+    Instance.new("UICorner", pessoasPopup).CornerRadius = UDim.new(0, 14)
     local popupStroke = Instance.new("UIStroke", pessoasPopup)
     popupStroke.Color = Color3.fromRGB(0, 170, 255)
     popupStroke.Thickness = 1
@@ -5153,114 +5079,6 @@ do
             pessoasLoop = RunService.Heartbeat:Connect(atualizarContagem)
         end
     end)
-
-    -- Repair Hammer: liga e já equipa o martelo e conserta o barco sozinho (mesmo sentado), gastando Wooden Plank.
-    do
-        local molduraMartelo = criarMoldura(containerMar, 0, 68, "Repair Hammer")
-        local marteloBox, marteloBtn = criarToggleDireita(molduraMartelo, 35)
-        local marteloCircle = marteloBox:FindFirstChild("Circle")
-        local marteloAtivo = false
-        local marteloId = 0
-        local vimMartelo = game:GetService("VirtualInputManager")
-
-        local function setMarteloToggle(ativo)
-            TweenService:Create(marteloBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
-            if marteloCircle then
-                TweenService:Create(marteloCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play()
-            end
-        end
-
-        -- Acha a barra de vida do barco ("Navio 2256/2426") e o botão do martelo ao lado dela.
-        local function acharBarraBarco()
-            local pg = player:FindFirstChild("PlayerGui")
-            if not pg then return nil, nil, nil, nil end
-            for _, d in ipairs(pg:GetDescendants()) do
-                if d:IsA("TextLabel") and d.Visible and not d:IsDescendantOf(gui) then
-                    local txt = string.lower(d.Text)
-                    local atual, maximo = string.match(txt, "(%d+)%s*/%s*(%d+)")
-                    if atual and (string.find(txt, "navio", 1, true) or string.find(txt, "ship", 1, true)
-                        or string.find(txt, "boat", 1, true) or string.find(txt, "barco", 1, true)) then
-                        local pai = d.Parent
-                        for _ = 1, 3 do
-                            if not pai then break end
-                            for _, irmao in ipairs(pai:GetDescendants()) do
-                                if irmao:IsA("GuiButton") and not irmao:IsDescendantOf(gui) then
-                                    return d, irmao, tonumber(atual), tonumber(maximo)
-                                end
-                            end
-                            pai = pai.Parent
-                        end
-                        return d, nil, tonumber(atual), tonumber(maximo)
-                    end
-                end
-            end
-            return nil, nil, nil, nil
-        end
-
-        local function centroDe(obj)
-            local inset = GuiService:GetGuiInset()
-            local pos = obj.AbsolutePosition + obj.AbsoluteSize / 2
-            return pos.X + inset.X, pos.Y + inset.Y
-        end
-
-        local function clicarObjeto(obj)
-            local x, y = centroDe(obj)
-            vimMartelo:SendMouseButtonEvent(x, y, 0, true, game, 0)
-            task.wait(0.05)
-            vimMartelo:SendMouseButtonEvent(x, y, 0, false, game, 0)
-        end
-
-        marteloBtn.MouseButton1Click:Connect(function()
-            vibrar()
-            marteloAtivo = not marteloAtivo
-            marteloId = marteloId + 1
-            local meuId = marteloId
-            setMarteloToggle(marteloAtivo)
-            if not marteloAtivo then return end
-            task.spawn(function()
-                local equipou = false
-                local semGanho = 0
-                while marteloAtivo and marteloId == meuId do
-                    pcall(function()
-                        local barra, iconeMartelo, atual, maximo = acharBarraBarco()
-                        if not barra then
-                            equipou = false
-                            return
-                        end
-                        -- Ao ativar, equipa o martelo clicando no ícone ao lado da vida do barco.
-                        if not equipou and iconeMartelo then
-                            clicarObjeto(iconeMartelo)
-                            equipou = true
-                            semGanho = 0
-                            task.wait(0.5)
-                        end
-                        if atual and maximo and atual < maximo then
-                            -- Segura o clique na barra de vida do barco para consertar.
-                            local x, y = centroDe(barra)
-                            vimMartelo:SendMouseButtonEvent(x, y, 0, true, game, 0)
-                            local inicio = atual
-                            local limite = os.clock() + 2.5
-                            while marteloAtivo and marteloId == meuId and os.clock() < limite do
-                                task.wait(0.25)
-                            end
-                            vimMartelo:SendMouseButtonEvent(x, y, 0, false, game, 0)
-                            local _, _, depois = acharBarraBarco()
-                            if depois and depois <= inicio then
-                                semGanho = semGanho + 1
-                                -- Sem vida ganha 2 vezes seguidas: o martelo pode ter desequipado, equipa de novo.
-                                if semGanho >= 2 then
-                                    equipou = false
-                                end
-                            else
-                                semGanho = 0
-                            end
-                        end
-                    end)
-                    task.wait(0.5)
-                end
-            end)
-        end)
-    end
 
     -- Contador local por OCORRÊNCIA marítima (não por criatura individual).
     -- Inimigos que surgem em conjunto são agrupados em uma única ocorrência.
@@ -5953,152 +5771,9 @@ do
     task.spawn(function() task.wait(0.5); if not fogAtivo then toggleFog() end end)
 
 
-    -- ===================== AUTO FROZEN DIMENSION / SEA EVENTS =====================
-    local function setToggleVisual(box, circle, ativo)
-        TweenService:Create(box, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
-        if circle then
-            TweenService:Create(circle, TweenInfo.new(0.15), {
-                Position = ativo
-                    and UDim2.new(0, 25, 0.5, -10)
-                    or UDim2.new(0, 3, 0.5, -10)
-            }):Play()
-        end
-    end
-
-    local function normalizarNome(nome)
-        return string.lower(tostring(nome or "")):gsub("[%s_%-<>]", "")
-    end
-
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
-    local molduraFrozen = criarMoldura(containerMar, 880, 65, "Auto Frozen Dimension")
-    local frozenBox, frozenBtn = criarToggle(molduraFrozen)
-    local frozenCircle = frozenBox:FindFirstChild("Circle")
-    local frozenAtivo = false
-    local frozenTask = nil
-    local frozenGeneration = 0
 
-    local frozenAlvoCache = nil
-    local ultimaBuscaFrozen = 0
-    local function procurarFrozenWatcher()
-        if frozenAlvoCache and frozenAlvoCache.Parent then
-            return frozenAlvoCache
-        end
-        if tick() - ultimaBuscaFrozen < 1.5 then
-            return nil
-        end
-        ultimaBuscaFrozen = tick()
-        frozenAlvoCache = nil
-        local function isPlayerCharacterPart(obj)
-            for _, jogador in ipairs(PlayersService:GetPlayers()) do
-                local character = jogador.Character
-                if character and obj:IsDescendantOf(character) then return true end
-            end
-            return false
-        end
-        local prioridades = {"frozenwatcher", "leviathan", "frozenisland", "frozendimension"}
-        local descendentes = workspace:GetDescendants()
-        for _, chave in ipairs(prioridades) do
-            for _, obj in ipairs(descendentes) do
-                if (obj:IsA("Model") or obj:IsA("BasePart")) and not isPlayerCharacterPart(obj) then
-                    local nome = normalizarNome(obj.Name)
-                    if nome == chave then
-                        local part = obj:IsA("BasePart") and obj
-                            or (obj.PrimaryPart
-                                or obj:FindFirstChild("HumanoidRootPart", true)
-                                or obj:FindFirstChildWhichIsA("BasePart", true))
-                        if part and not isPlayerCharacterPart(part) then
-                            frozenAlvoCache = part
-                            return part
-                        end
-                    end
-                end
-            end
-        end
-        return nil
-    end
-
-    local function obterBarcoLocal()
-        local boats = workspace:FindFirstChild("Boats")
-        if not boats then return nil, nil end
-        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        local seat = hum and hum.SeatPart
-        if seat and seat:IsA("VehicleSeat") and seat:IsDescendantOf(boats) then
-            local model = seat
-            while model.Parent and model.Parent ~= boats do model = model.Parent end
-            return model, seat
-        end
-        local seatDono = Dono.acharSeat(player)
-        if seatDono and seatDono:IsDescendantOf(boats) then
-            local model = seatDono
-            while model.Parent and model.Parent ~= boats do model = model.Parent end
-            return model, seatDono
-        end
-        return nil, nil
-    end
-
-    local function loopFrozenDimension(token)
-        while frozenAtivo and frozenGeneration == token do
-            local ok, erro = pcall(function()
-                if game.PlaceId ~= 7449423635 then
-                    task.wait(1)
-                    return
-                end
-
-                local barco, seat = obterBarcoLocal()
-                if not barco or not seat then
-                    task.wait(1)
-                    return
-                end
-
-                local alvo = procurarFrozenWatcher()
-                if alvo then
-                    local delta = alvo.Position - seat.Position
-                    local distancia = delta.Magnitude
-                    if distancia > 70 then
-                        -- Avança em linha reta: não aplica direção lateral.
-                        seat.Steer = 0
-                        seat.Throttle = 1
-                    else
-                        seat.Throttle = 0
-                        seat.Steer = 0
-                    end
-                else
-                    -- O evento só aparece no Danger Level 6; mantém o barco avançando
-                    -- na direção atual para procurar enquanto o jogador já está nessa área.
-                    seat.Throttle = 1
-                    seat.Steer = 0
-                end
-            end)
-
-            if not ok then
-                warn("[Auto Frozen Dimension] " .. tostring(erro))
-            end
-            task.wait(0.35)
-        end
-
-        local _, seat = obterBarcoLocal()
-        if seat then
-            pcall(function() seat.Throttle = 0; seat.Steer = 0 end)
-        end
-    end
-
-    frozenBtn.MouseButton1Click:Connect(function()
-        vibrar()
-        frozenAtivo = not frozenAtivo
-        setToggleVisual(frozenBox, frozenCircle, frozenAtivo)
-        frozenGeneration = frozenGeneration + 1
-        if frozenAtivo then
-            local token = frozenGeneration
-            frozenTask = task.spawn(loopFrozenDimension, token)
-        else
-            local _, seat = obterBarcoLocal()
-            if seat then pcall(function() seat.Throttle = 0; seat.Steer = 0 end) end
-            if frozenTask then pcall(task.cancel, frozenTask); frozenTask = nil end
-        end
-    end)
-    -- ===================== FIM AUTO FROZEN DIMENSION / SEA EVENTS =====================
-
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1663)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1432)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
