@@ -4819,6 +4819,8 @@ do
                 end
             end)
         end
+        -- Compartilha a verificação para o aviso automático quando o Leviatã for derrotado.
+        shared.CelestialVerificarLeviata = pagarLeviata.verificar
         -- Desliga o Auto Pagar (usado quando os 4 pagamentos de 1.500 = 6.000 Fragmentos terminam).
         function pagarLeviata.parar()
             pagarLeviata.ativo = false
@@ -5291,6 +5293,22 @@ do
         end)
     end
 
+    -- Chegou em 0: repete a verificação a cada 5s até aparecer "Não está em cooldown" (para após 10 min).
+    function cooldownSpy.verificarAteLiberar()
+        if cooldownSpy.repetindo then return end
+        cooldownSpy.repetindo = true
+        task.spawn(function()
+            local fim = os.clock() + 600
+            while os.clock() < fim do
+                cooldownSpy.verificar()
+                repeat task.wait(0.25) until not cooldownSpy.verificando
+                if cooldownSpy.respondeu and not cooldownSpy.emCooldown then break end
+                task.wait(5)
+            end
+            cooldownSpy.repetindo = false
+        end)
+    end
+
     local function nomeEhEventoMaritimo(nome)
         local n = string.lower(tostring(nome or "")):gsub("[%s_%-<>]", "")
         return n:find("seabeast", 1, true) ~= nil
@@ -5338,7 +5356,7 @@ do
             atualizarTextoEventos()
             -- Chegou em 0: confere sozinho no Spy se o cooldown já saiu.
             if eventosMaritimosRestantes == 0 then
-                cooldownSpy.verificar()
+                cooldownSpy.verificarAteLiberar()
             end
         end)
     end
@@ -5383,7 +5401,39 @@ do
         return grupo
     end
 
+    -- Leviatã derrotado: 3s depois confere sozinho no Spy se o Leviatã está pago (igual ao cooldown).
+    local leviatasObservados = {}
+    local ultimoAutoLeviata = 0
+    local function leviataTerminou()
+        if os.clock() - ultimoAutoLeviata < 10 then return end
+        ultimoAutoLeviata = os.clock()
+        task.delay(3, function()
+            if shared.CelestialVerificarLeviata then shared.CelestialVerificarLeviata() end
+        end)
+    end
+    local function observarLeviata(modelo)
+        if not modelo or not modelo:IsA("Model") or leviatasObservados[modelo] then return end
+        if not string.find(string.lower(modelo.Name), "leviathan", 1, true) then return end
+        leviatasObservados[modelo] = true
+        local hum = modelo:FindFirstChildOfClass("Humanoid")
+        if hum then hum.Died:Connect(leviataTerminou) end
+        for _, desc in ipairs(modelo:GetDescendants()) do
+            if desc:IsA("NumberValue") or desc:IsA("IntValue") then
+                local nome = string.lower(desc.Name)
+                if nome == "health" or nome == "hp" then
+                    desc.Changed:Connect(function(v)
+                        if tonumber(v) and tonumber(v) <= 0 then leviataTerminou() end
+                    end)
+                end
+            end
+        end
+        modelo.AncestryChanged:Connect(function(_, novoPai)
+            if novoPai == nil then leviataTerminou() end
+        end)
+    end
+
     local function observarEventoMaritimo(modelo)
+        observarLeviata(modelo)
         if not modelo or not modelo:IsA("Model") or eventosMaritimosConexoes[modelo] then return end
         if not nomeEhEventoMaritimo(modelo.Name) then return end
 
