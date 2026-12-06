@@ -4478,6 +4478,107 @@ do
 
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
+ local molduraBring = criarMoldura(containerMar, 585, 80, "Bring Barco")
+    local bringBox, bringBtn = criarToggle(molduraBring)
+    local bringCircle = bringBox:FindFirstChild("Circle")
+
+    local bringMsg = Instance.new("TextLabel", molduraBring)
+    bringMsg.Size = UDim2.new(1, -20, 0, 16)
+    bringMsg.Position = UDim2.new(0, 10, 0, 60)
+    bringMsg.BackgroundTransparency = 1
+ bringMsg.Text = ""
+ bringMsg.TextColor3 = COR_TEXTO
+    bringMsg.Font = FONTE_TEXTO
+ bringMsg.TextSize = 10
+ bringMsg.TextWrapped = true
+ bringMsg.TextXAlignment = Enum.TextXAlignment.Center
+
+    local bringTentando = false
+    local bringToken = 0
+
+    local function setBringButton(ativo)
+        TweenService:Create(bringBox, TweenInfo.new(0.15), {
+            BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)
+        }):Play()
+        if bringCircle then
+            TweenService:Create(bringCircle, TweenInfo.new(0.15), {
+                Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+            }):Play()
+        end
+    end
+
+    local function trazerBarco()
+        if not Dono.sel or not Dono.sel.Parent then
+            Dono.sel = nil
+            donoBtn.Text = "Selecionar jogador ▼"
+            bringMsg.TextColor3 = COR_ALERTA
+            bringMsg.Text = "Selecione um jogador."
+            return
+        end
+        bringToken = bringToken + 1
+        local myToken = bringToken
+        bringTentando = true
+        setBringButton(true)
+ bringMsg.TextColor3 = Color3.fromRGB(255, 200, 80)
+ bringMsg.Text = "Procurando " .. Dono.sel.Name .. "..."
+        task.spawn(function()
+            local inicio = tick()
+            local sentou, achou = false, false
+            while bringTentando and bringToken == myToken and tick() - inicio < 5 do
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
+                    sentou = true
+                    break
+                end
+                local seat = Dono.acharSeat(Dono.sel)
+                if seat and root and hum then
+                    achou = true
+                    root.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
+                    pcall(function() seat:Sit(hum) end)
+                end
+                task.wait(0.25)
+            end
+            if bringToken ~= myToken then return end
+            local cancelado = not bringTentando
+            bringTentando = false
+            if sentou then
+ bringMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
+ bringMsg.Text = " No barco! Desativando..."
+                task.wait(1)
+                if bringToken ~= myToken then return end
+                setBringButton(false)
+ bringMsg.Text = ""
+            else
+                setBringButton(false)
+                if cancelado then
+ bringMsg.Text = ""
+                elseif achou then
+ bringMsg.Text = "Cheguei, mas nao sentou"
+                else
+ bringMsg.Text = "Barco nao encontrado!"
+                end
+            end
+        end)
+    end
+
+    local function alternarBringBoat()
+        vibrar()
+        if bringTentando then
+            bringTentando = false
+            bringToken = bringToken + 1
+            setBringButton(false)
+            bringMsg.Text = ""
+        else
+            trazerBarco()
+        end
+    end
+
+    bringBtn.MouseButton1Click:Connect(alternarBringBoat)
+
+    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
         local molduraComprar = criarMoldura(containerMar, 0, 204, "Auto Comprar Barco")
 
@@ -5082,6 +5183,17 @@ do
         end
     end)
 
+    -- Pessoas no barco já vem ativado de fábrica.
+    pessoasAtivo = true
+    setPessoasToggle(true)
+    pessoasPopup.Visible = true
+    pessoasLoop = RunService.Heartbeat:Connect(function()
+        if not pessoasAtivo then return end
+        local total, emPe, sentado = contarPessoasNoBarco()
+        pessoasTexto.Text = "TOTAL: " .. tostring(total)
+            .. "\nEm pé: " .. tostring(emPe) .. "\nSentado: " .. tostring(sentado)
+    end)
+
     -- Contador local por OCORRÊNCIA marítima (não por criatura individual).
     -- Inimigos que surgem em conjunto são agrupados em uma única ocorrência.
     -- O progresso é estimado localmente; o jogo não fornece aqui um contador oficial.
@@ -5625,107 +5737,6 @@ do
             restaurarPastaRocks()
         end
     end)
-
-    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
-    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
- local molduraBring = criarMoldura(containerMar, 585, 80, "Bring Boat")
-    local bringBox, bringBtn = criarToggle(molduraBring)
-    local bringCircle = bringBox:FindFirstChild("Circle")
-
-    local bringMsg = Instance.new("TextLabel", molduraBring)
-    bringMsg.Size = UDim2.new(1, -20, 0, 16)
-    bringMsg.Position = UDim2.new(0, 10, 0, 60)
-    bringMsg.BackgroundTransparency = 1
- bringMsg.Text = ""
- bringMsg.TextColor3 = COR_TEXTO
-    bringMsg.Font = FONTE_TEXTO
- bringMsg.TextSize = 10
- bringMsg.TextWrapped = true
- bringMsg.TextXAlignment = Enum.TextXAlignment.Center
-
-    local bringTentando = false
-    local bringToken = 0
-
-    local function setBringButton(ativo)
-        TweenService:Create(bringBox, TweenInfo.new(0.15), {
-            BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)
-        }):Play()
-        if bringCircle then
-            TweenService:Create(bringCircle, TweenInfo.new(0.15), {
-                Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
-            }):Play()
-        end
-    end
-
-    local function trazerBarco()
-        if not Dono.sel or not Dono.sel.Parent then
-            Dono.sel = nil
-            donoBtn.Text = "Selecionar jogador ▼"
-            bringMsg.TextColor3 = COR_ALERTA
-            bringMsg.Text = "Selecione um jogador."
-            return
-        end
-        bringToken = bringToken + 1
-        local myToken = bringToken
-        bringTentando = true
-        setBringButton(true)
- bringMsg.TextColor3 = Color3.fromRGB(255, 200, 80)
- bringMsg.Text = "Procurando " .. Dono.sel.Name .. "..."
-        task.spawn(function()
-            local inicio = tick()
-            local sentou, achou = false, false
-            while bringTentando and bringToken == myToken and tick() - inicio < 5 do
-                local char = player.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
-                    sentou = true
-                    break
-                end
-                local seat = Dono.acharSeat(Dono.sel)
-                if seat and root and hum then
-                    achou = true
-                    root.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
-                    pcall(function() seat:Sit(hum) end)
-                end
-                task.wait(0.25)
-            end
-            if bringToken ~= myToken then return end
-            local cancelado = not bringTentando
-            bringTentando = false
-            if sentou then
- bringMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
- bringMsg.Text = " No barco! Desativando..."
-                task.wait(1)
-                if bringToken ~= myToken then return end
-                setBringButton(false)
- bringMsg.Text = ""
-            else
-                setBringButton(false)
-                if cancelado then
- bringMsg.Text = ""
-                elseif achou then
- bringMsg.Text = "Cheguei, mas nao sentou"
-                else
- bringMsg.Text = "Barco nao encontrado!"
-                end
-            end
-        end)
-    end
-
-    local function alternarBringBoat()
-        vibrar()
-        if bringTentando then
-            bringTentando = false
-            bringToken = bringToken + 1
-            setBringButton(false)
-            bringMsg.Text = ""
-        else
-            trazerBarco()
-        end
-    end
-
-    bringBtn.MouseButton1Click:Connect(alternarBringBoat)
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
