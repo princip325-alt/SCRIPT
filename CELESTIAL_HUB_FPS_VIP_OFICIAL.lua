@@ -9113,7 +9113,7 @@ do
                 for _, m in ipairs(workspace:GetDescendants()) do
                     i = i + 1
                     if i % 3000 == 0 then task.wait() end
-                    if m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then testar(m, false) end
+                    if (m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m)) or (m:IsA("BasePart") and not m.Parent:IsA("Model")) then testar(m, false) end
                 end
             end
             if not melhor then
@@ -9122,7 +9122,7 @@ do
                 if pasta then
                     for _, m in ipairs(pasta:GetChildren()) do table.insert(lista, m.Name) end
                 end
-                warn("[Celestial] NPC nao achado para " .. e.nome .. ". NPCs na pasta: " .. table.concat(lista, " | "))
+                warn("[Celestial] NPC nao achado para " .. e.nome .. " (PlaceId " .. tostring(game.PlaceId) .. ", Streaming " .. tostring(workspace.StreamingEnabled) .. "). NPCs na pasta (" .. #lista .. "): " .. table.concat(lista, " | "))
             end
             return melhor
         end
@@ -9198,7 +9198,11 @@ do
                     if motivo then
                         falaStatus(motivo, COR_ALERTA)
                     elseif not npc then
-                        falaStatus("NPC nao achado neste mar.", COR_ALERTA)
+                        if workspace.StreamingEnabled then
+                            falaStatus("NPC nao carregou. Chegue perto.", COR_ALERTA)
+                        else
+                            falaStatus("NPC nao achado neste mar.", COR_ALERTA)
+                        end
                     else
                         falaStatus("Nao comprou. Veja requisitos.", COR_ALERTA)
                     end
@@ -13951,7 +13955,6 @@ CMDs[#CMDs + 1] = {NAME = 'allowrejoin / allowrj (CLIENT)', DESC = 'Toggles if a
 CMDs[#CMDs + 1] = {NAME = 'cancelteleport / canceltp', DESC = 'Cancels teleports in progress'}
 CMDs[#CMDs + 1] = {NAME = 'volume / vol [0-10]', DESC = 'Adjusts your game volume on a scale of 0 to 10'}
 CMDs[#CMDs + 1] = {NAME = 'antilag / boostfps / lowgraphics', DESC = 'Lowers game quality in an attempt to boost FPS'}
-CMDs[#CMDs + 1] = {NAME = 'setfpscap / fpscap / maxfps', DESC = 'Sets FPS cap'}
 CMDs[#CMDs + 1] = {NAME = 'record / rec', DESC = 'Starts Roblox recorder'}
 CMDs[#CMDs + 1] = {NAME = 'screenshot / scrnshot', DESC = 'Takes a screenshot'}
 CMDs[#CMDs + 1] = {NAME = 'togglefullscreen / togglefs', DESC = 'Toggles fullscreen'}
@@ -17497,37 +17500,6 @@ addcmd("antilag", {"boostfps", "lowgraphics"}, function(args, speaker)
 			end
 		end)
 	end)
-end)
-
-addcmd("setfpscap", {"fpscap", "maxfps"}, function(args, speaker)
-	if fpscaploop then
-		task.cancel(fpscaploop)
-		fpscaploop = nil
-	end
-
-	local fpsCap = 60
-	local num = tonumber(args[1]) or 1e6
-	if num == "none" then
-		return
-	elseif num > 0 then
-		fpsCap = num
-	else
-		return notify("Invalid argument", "Please provide a number above 0 or 'none'.")
-	end
-
-	if setfpscap and type(setfpscap) == "function" then
-		setfpscap(fpsCap)
-	else
-		fpscaploop = task.spawn(function()
-			local timer = os.clock()
-			while true do
-				if os.clock() >= timer + 1 / fpsCap then
-					timer = os.clock()
-					task.wait()
-				end
-			end
-		end)
-	end
 end)
 
 addcmd('notify',{},function(args, speaker)
@@ -39503,18 +39475,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
         -- SETTINGS: FPS, volume e utilitários que pertencem às configurações.
         local settingsTab = frame:FindFirstChild("ContainerAba_settings")
         if settingsTab then
-            criarCampoAplicacao(settingsTab, "ControleFPSCap", "Limite de FPS (1–1000)", "Ex.: 120", "120", "APLICAR FPS",
-                function(texto)
-                    local n = tonumber(texto)
-                    if n and n >= 1 and n <= 1000 then return math.floor(n) end
-                    return nil
-                end,
-                function(n)
-                    -- setfpscap é uma API do executor; sem ela não há como garantir o limite real.
-                    if type(setfpscap) ~= "function" then return false end
-                    return pcall(setfpscap, n)
-                end)
-
             criarCampoAplicacao(settingsTab, "ControleVolume", "Volume do jogo (0–10)", "0 a 10", "5", "APLICAR VOLUME",
                 function(texto)
                     local n = tonumber(texto)
@@ -39623,35 +39583,53 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 manaFill.Size = UDim2.fromScale(1,1); manaFill.Parent = manaBack
                 espObjects[plr] = {box,info,hpBack,hpFill,manaBack,manaFill}
             end
+            -- Le o valor de qualquer objeto com .Value numerico (NumberValue, IntValue, DoubleConstrainedValue etc.).
+            -- O Energy do Blox Fruits e DoubleConstrainedValue, por isso antes a barra nunca aparecia.
+            local function valorDoObjeto(obj)
+                local ok, v = pcall(function() return obj.Value end)
+                if ok and type(v) == "number" then
+                    local ok2, m = pcall(function() return obj.MaxValue end)
+                    if ok2 and type(m) == "number" and m > 0 then return v, m end
+                    return v, nil
+                end
+                return nil, nil
+            end
             local function getMana(character, humanoid, plr)
                 local names = {"N","Energia","Energy","Shield","Escudo","Mana","Magic"}
-                local sources = {character, plr}
+                local sources = {character, humanoid, plr}
                 for _, source in ipairs(sources) do
                     if source then
                         for _, name in ipairs(names) do
                             local value = source:GetAttribute(name)
-                            if typeof(value) == "number" then return value end
+                            if typeof(value) == "number" then return value, nil end
                             local child = source:FindFirstChild(name, true)
-                            if child and (child:IsA("NumberValue") or child:IsA("IntValue")) then return child.Value end
+                            if child then
+                                local v, m = valorDoObjeto(child)
+                                if v ~= nil then return v, m end
+                            end
                         end
                     end
                 end
-                return nil
+                return nil, nil
             end
             local function getMaxMana(character, plr)
-                local names = {"MaxN","NMax","MaxEnergia","MaxEnergy","MaxShield","MaxEscudo","MaxMana"}
+                local names = {"MaxN","NMax","MaxEnergia","MaxEnergy","EnergyMax","MaxShield","MaxEscudo","MaxMana"}
                 for _, source in ipairs({character, plr}) do
                     if source then
                         for _, name in ipairs(names) do
                             local value = source:GetAttribute(name)
                             if typeof(value) == "number" then return math.max(value, 1) end
                             local child = source:FindFirstChild(name, true)
-                            if child and (child:IsA("NumberValue") or child:IsA("IntValue")) then return math.max(child.Value, 1) end
+                            if child then
+                                local v = valorDoObjeto(child)
+                                if v ~= nil then return math.max(v, 1) end
+                            end
                         end
                     end
                 end
-                return 100
+                return nil
             end
+            local manaMaxVisto = {}
             local function readPlayerStat(plr, character, names)
                 local sources = {character, plr}
                 for _, source in ipairs(sources) do
@@ -39698,11 +39676,20 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                                     hpBack.Position = UDim2.fromOffset(pos.X-width/2,pos.Y+height/2+3)
                                     hpBack.Size = UDim2.fromOffset(width,4); hpBack.Visible = true
                                     hpFill.Size = UDim2.fromScale(hp,1)
-                                    local mana = getMana(char, hum, plr)
-                                    local maxMana = getMaxMana(char, plr)
+                                    local mana, maxMana = getMana(char, hum, plr)
                                     manaBack.Position = UDim2.fromOffset(pos.X-width/2,pos.Y+height/2+8)
-                                    manaBack.Size = UDim2.fromOffset(width,4); manaBack.Visible = mana ~= nil
-                                    if mana ~= nil then manaFill.Size = UDim2.fromScale(math.clamp(mana/math.max(maxMana,1),0,1),1) end
+                                    -- A barra de escudo/energia aparece sempre; sem dado do jogo ela fica vazia (EN --).
+                                    manaBack.Size = UDim2.fromOffset(width,4); manaBack.Visible = true
+                                    if mana ~= nil then
+                                        maxMana = maxMana or getMaxMana(char, plr)
+                                        if not maxMana then
+                                            maxMana = math.max(manaMaxVisto[plr] or 0, mana, 1)
+                                            manaMaxVisto[plr] = maxMana
+                                        end
+                                        manaFill.Size = UDim2.fromScale(math.clamp(mana/math.max(maxMana,1),0,1),1)
+                                    else
+                                        manaFill.Size = UDim2.fromScale(0,1)
+                                    end
                                     info.Position = UDim2.fromOffset(pos.X-width/2,pos.Y-height/2-19)
                                     info.Text = string.format("%s  PV %d/%d  %s",plr.DisplayName,vidaAtual,vidaMaxima,mana and ("EN "..math.floor(mana)) or "EN --")
                                     info.Visible = true
@@ -39792,78 +39779,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 return true
             end, 68)
 
-            criarCampoAplicacao(pvpTab, "ControleTamanhoFOV", "Tamanho do círculo FOV (80–700 px)", "Ex.: 240", "240", "APLICAR TAMANHO",
-                function(texto)
-                    local n = tonumber(texto)
-                    if n and n >= 80 and n <= 700 then return math.floor(n) end
-                    return nil
-                end,
-                function(n)
-                    _G.CelestialFOVVisualSize = n
-                    fovCircle.Size = UDim2.fromOffset(n, n)
-                    return true
-                end)
-
-            criarCampoAplicacao(pvpTab, "ControleTransparenciaFOV", "Transparência da borda (0–100%)", "Ex.: 8", "8", "APLICAR OPACIDADE",
-                function(texto)
-                    local n = tonumber(texto)
-                    if n and n >= 0 and n <= 100 then return n / 100 end
-                    return nil
-                end,
-                function(n)
-                    _G.CelestialFOVVisualTransparency = n
-                    fovStroke.Transparency = n
-                    return true
-                end)
-
-            local corCard = Instance.new("Frame")
-            corCard.Name = "ControleCorFOV"
-            corCard.Size = UDim2.new(1, -20, 0, 54)
-            corCard.Position = UDim2.new(0, 10, 0, proximoY(pvpTab))
-            corCard.BackgroundColor3 = COR_CARD
-            corCard.BorderSizePixel = 0
-            corCard.Parent = pvpTab
-            Instance.new("UICorner", corCard).CornerRadius = UDim.new(0, 7)
-            addWhiteStroke(corCard)
-            local corLabel = Instance.new("TextLabel")
-            corLabel.BackgroundTransparency = 1
-            corLabel.Position = UDim2.new(0, 10, 0, 0)
-            corLabel.Size = UDim2.new(1, -125, 1, 0)
-            corLabel.Text = "Cor do contorno neon"
-            corLabel.TextColor3 = COR_TEXTO
-            corLabel.Font = FONTE_TITULO
-            corLabel.TextSize = 12
-            corLabel.TextXAlignment = Enum.TextXAlignment.Left
-            corLabel.Parent = corCard
-            local corBtn = Instance.new("TextButton")
-            corBtn.Size = UDim2.new(0, 100, 0, 32)
-            corBtn.AnchorPoint = Vector2.new(1, 0.5)
-            corBtn.Position = UDim2.new(1, -10, 0.5, 0)
-            corBtn.BackgroundColor3 = Color3.fromRGB(45, 255, 35)
-            corBtn.BorderSizePixel = 0
-            corBtn.Text = "VERDE NEON"
-            corBtn.TextColor3 = Color3.fromRGB(10, 20, 10)
-            corBtn.Font = FONTE_TITULO
-            corBtn.TextSize = 10
-            corBtn.Parent = corCard
-            Instance.new("UICorner", corBtn).CornerRadius = UDim.new(0, 6)
-            addWhiteStroke(corBtn)
-            local fovVerde = true
-            corBtn.MouseButton1Click:Connect(function()
-                vibrar()
-                fovVerde = not fovVerde
-                if fovVerde then
-                    fovStroke.Color = Color3.fromRGB(45, 255, 35)
-                    corBtn.BackgroundColor3 = Color3.fromRGB(45, 255, 35)
-                    corBtn.Text = "VERDE NEON"
-                    corBtn.TextColor3 = Color3.fromRGB(10, 20, 10)
-                else
-                    fovStroke.Color = Color3.fromRGB(180, 70, 255)
-                    corBtn.BackgroundColor3 = Color3.fromRGB(180, 70, 255)
-                    corBtn.Text = "ROXO NEON"
-                    corBtn.TextColor3 = COR_TEXTO
-                end
-            end)
             pvpTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(pvpTab) + 5)
         end
 
@@ -39930,7 +39845,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             {NAME = 'cancelteleport / canceltp', DESC = 'Cancels teleports in progress'},
             {NAME = 'volume / vol [0-10]', DESC = 'Adjusts your game volume on a scale of 0 to 10'},
             {NAME = 'antilag / boostfps / lowgraphics', DESC = 'Lowers game quality in an attempt to boost FPS'},
-            {NAME = 'setfpscap / fpscap / maxfps', DESC = 'Sets FPS cap'},
             {NAME = 'record / rec', DESC = 'Starts Roblox recorder'},
             {NAME = 'screenshot / scrnshot', DESC = 'Takes a screenshot'},
             {NAME = 'togglefullscreen / togglefs', DESC = 'Toggles fullscreen'},
