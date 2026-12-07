@@ -4714,6 +4714,10 @@ do
 
         local barcoSel = nil
         local comprando = false
+        -- Beast Hunter já vem pré-selecionado (é só apertar Comprar).
+        for _, b in ipairs(BARCOS) do
+            if b.nome == "Beast Hunter" then barcoSel = b end
+        end
 
         local comprarSelBtn = Instance.new("TextButton", molduraComprar)
         comprarSelBtn.Size = UDim2.new(1, -20, 0, 30)
@@ -4727,6 +4731,10 @@ do
         comprarSelBtn.ZIndex = 3
         Instance.new("UICorner", comprarSelBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(comprarSelBtn)
+        if barcoSel then
+            comprarSelBtn.Text = barcoSel.nome .. " ▼"
+            comprarSelBtn.TextColor3 = Color3.fromRGB(150, 255, 150)
+        end
 
         local comprarAtualizarBtn = Instance.new("TextButton", molduraComprar)
         comprarAtualizarBtn.Size = UDim2.new(1, -20, 0, 28)
@@ -4800,6 +4808,9 @@ do
         comprarStatus.TextWrapped = true
         comprarStatus.TextXAlignment = Enum.TextXAlignment.Left
         comprarStatus.TextYAlignment = Enum.TextYAlignment.Top
+        if barcoSel then
+            comprarStatus.Text = "Preço: " .. barcoSel.preco .. " - " .. barcoSel.req
+        end
 
         local comprarDropdown = Instance.new("Frame", gui)
         comprarDropdown.Size = UDim2.new(0, 240, 0, 195)
