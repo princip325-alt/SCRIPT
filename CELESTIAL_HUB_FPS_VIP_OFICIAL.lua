@@ -4188,6 +4188,9 @@ do
         return atual
     end
 
+    -- Compartilha a velocidade do barco com o bloco da Altura (escopos separados).
+    local BarcoShared = { ativo = false, valor = 0 }
+
     local function aplicarAltura(modelo, seat, targetY)
         if not modelo or not seat or not seat.Parent then return end
         local cf = modelo:GetPivot()
@@ -4472,6 +4475,7 @@ do
     end
     local function desativarBarco()
         barcoAtivo = false
+        BarcoShared.ativo = false
         if barcoLoop then barcoLoop:Disconnect(); barcoLoop = nil end
         restaurarBarcos()
     end
@@ -4497,6 +4501,8 @@ do
             end
             barcoValue = v
             barcoAtivo = true
+            BarcoShared.valor = v
+            BarcoShared.ativo = true
             aplicarBarco()
             barcoLoop = RunService.Heartbeat:Connect(aplicarBarco)
  barcoMsgLabel.TextColor3 = Color3.fromRGB(0, 220, 0)
@@ -4541,7 +4547,7 @@ do
     local alturaModelo = nil
     local alturaBaseY = 0
 
-    local function atualizarAltura()
+    local function atualizarAltura(dt)
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local seat = hum and hum.SeatPart
@@ -4555,6 +4561,23 @@ do
             alturaBaseY = modelo:GetPivot().Position.Y
         end
         aplicarAltura(modelo, seat, alturaBaseY + alturaValue)
+
+        -- Mantem a velocidade do barco (ex: 400) mesmo com a altura ligada:
+        -- no ar a fisica do jogo perde forca, entao empurramos o barco nos eixos X/Z.
+        if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
+            local throttle = seat.Throttle
+            if throttle ~= 0 then
+                local look = seat.CFrame.LookVector
+                local flat = Vector3.new(look.X, 0, look.Z)
+                if flat.Magnitude > 0.01 then
+                    local dir = flat.Unit * (throttle > 0 and 1 or -1)
+                    local passo = math.clamp(dt or 0.016, 0, 0.1)
+                    modelo:PivotTo(modelo:GetPivot() + dir * (BarcoShared.valor * passo))
+                    local v = seat.AssemblyLinearVelocity
+                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * BarcoShared.valor, v.Y, dir.Z * BarcoShared.valor)
+                end
+            end
+        end
     end
 
     alturaBtn.MouseButton1Click:Connect(function()
