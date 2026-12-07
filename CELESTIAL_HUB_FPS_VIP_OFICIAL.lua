@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.210
+-- VERSÃO: 1.212
 -- DATA: 18/11/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -8627,7 +8627,141 @@ do
         frutasLista.ElasticBehavior = Enum.ElasticBehavior.Never
         Instance.new("UIListLayout", frutasLista).Padding = UDim.new(0, 3)
 
-        local function renderizarFrutas(mapa, modo, final)
+        -- ===== Comprar fruta: pergunta Sim/Nao e corta o nome da fruta comprada =====
+        local compradas = {}      -- chaves das frutas compradas nesta sessao (nome cortado)
+        local comprandoFruta = false
+        local frutaAlvo = nil
+
+        local confirmaFrame = Instance.new("Frame", frutasPopup)
+        confirmaFrame.Size = UDim2.new(1, -24, 0, 112)
+        confirmaFrame.Position = UDim2.new(0, 12, 0.5, -56)
+        confirmaFrame.BackgroundColor3 = COR_PAINEL
+        confirmaFrame.BorderSizePixel = 0
+        confirmaFrame.Visible = false
+        confirmaFrame.ZIndex = 10010
+        Instance.new("UICorner", confirmaFrame).CornerRadius = UDim.new(0, 10)
+        addWhiteStroke(confirmaFrame)
+
+        local confirmaTexto = Instance.new("TextLabel", confirmaFrame)
+        confirmaTexto.Size = UDim2.new(1, -16, 0, 56)
+        confirmaTexto.Position = UDim2.new(0, 8, 0, 6)
+        confirmaTexto.BackgroundTransparency = 1
+        confirmaTexto.Text = ""
+        confirmaTexto.TextColor3 = COR_TEXTO
+        confirmaTexto.Font = FONTE_TEXTO
+        confirmaTexto.TextSize = 14
+        confirmaTexto.TextWrapped = true
+        confirmaTexto.ZIndex = 10011
+
+        local confirmaSim = Instance.new("TextButton", confirmaFrame)
+        confirmaSim.Size = UDim2.new(0.5, -14, 0, 32)
+        confirmaSim.Position = UDim2.new(0, 8, 1, -40)
+        confirmaSim.BackgroundColor3 = Color3.fromRGB(40, 150, 70)
+        confirmaSim.Text = "Sim"
+        confirmaSim.TextColor3 = COR_TEXTO
+        confirmaSim.Font = FONTE_TEXTO
+        confirmaSim.TextSize = 15
+        confirmaSim.ZIndex = 10011
+        Instance.new("UICorner", confirmaSim).CornerRadius = UDim.new(0, 8)
+
+        local confirmaNao = Instance.new("TextButton", confirmaFrame)
+        confirmaNao.Size = UDim2.new(0.5, -14, 0, 32)
+        confirmaNao.Position = UDim2.new(0.5, 6, 1, -40)
+        confirmaNao.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+        confirmaNao.Text = "Não"
+        confirmaNao.TextColor3 = COR_TEXTO
+        confirmaNao.Font = FONTE_TEXTO
+        confirmaNao.TextSize = 15
+        confirmaNao.ZIndex = 10011
+        Instance.new("UICorner", confirmaNao).CornerRadius = UDim.new(0, 8)
+
+        local function beliAtual()
+            local d = player:FindFirstChild("Data")
+            local v = d and d:FindFirstChild("Beli")
+            return v and tonumber(v.Value) or nil
+        end
+
+        local renderizarFrutas -- declarada antes para a compra poder atualizar a lista
+
+        local function comprarFruta(l)
+            if comprandoFruta then return end
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if not commF then
+                frutasStatus.TextColor3 = COR_ALERTA
+                frutasStatus.Text = "Loja não encontrada neste servidor."
+                return
+            end
+            comprandoFruta = true
+            frutasStatus.TextColor3 = COR_TEXTO_SUB
+            frutasStatus.Text = "Comprando " .. l.nome .. "..."
+            task.spawn(function()
+                -- Usa o nome interno que o proprio jogo informou na loja (ex: "Kitsune-Kitsune")
+                local interno = l.nomeReal or (l.nome .. "-" .. l.nome)
+                local antes = beliAtual()
+                local feito, res = false, nil
+                local th = task.spawn(function()
+                    local ok, r = pcall(function() return commF:InvokeServer("PurchaseRawFruit", interno) end)
+                    res = ok and r or nil
+                    feito = true
+                end)
+                local t0 = os.clock()
+                while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
+                if not feito then pcall(task.cancel, th) end
+                task.wait(1)
+                local depois = beliAtual()
+                if antes and depois and depois < antes then
+                    compradas[l.chave] = true
+                    frutasStatus.TextColor3 = COR_BOLINHA_VERDE
+                    frutasStatus.Text = l.nome .. " comprada!"
+                    pcall(renderizarFrutas, ultimoEstoque, ultimoModo, false)
+                elseif not feito then
+                    frutasStatus.TextColor3 = COR_ALERTA
+                    frutasStatus.Text = "O jogo não respondeu. Tente de novo."
+                else
+                    frutasStatus.TextColor3 = COR_ALERTA
+                    if antes and l.preco and antes < l.preco then
+                        frutasStatus.Text = "Beli insuficiente para " .. l.nome .. "."
+                    else
+                        local extra = (type(res) == "string" and #res > 0 and #res < 60) and (" (" .. res .. ")") or ""
+                        frutasStatus.Text = "Não comprou " .. l.nome .. ": fruta fora da loja ou a compra foi recusada." .. extra
+                    end
+                end
+                comprandoFruta = false
+            end)
+        end
+
+        confirmaSim.MouseButton1Click:Connect(function()
+            vibrar()
+            confirmaFrame.Visible = false
+            local l = frutaAlvo
+            frutaAlvo = nil
+            if l then comprarFruta(l) end
+        end)
+        confirmaNao.MouseButton1Click:Connect(function()
+            vibrar()
+            confirmaFrame.Visible = false
+            frutaAlvo = nil
+        end)
+
+        local function pedirCompra(l)
+            if comprandoFruta then return end
+            if compradas[l.chave] then
+                frutasStatus.TextColor3 = COR_BOLINHA_VERDE
+                frutasStatus.Text = l.nome .. " já foi comprada nesta sessão."
+                return
+            end
+            if l.disp == false then
+                frutasStatus.TextColor3 = COR_ALERTA
+                frutasStatus.Text = l.nome .. " não está na loja agora."
+                return
+            end
+            frutaAlvo = l
+            confirmaTexto.Text = "Deseja comprar a fruta " .. l.nome .. " por " .. formatarBeli(l.preco) .. "?"
+            confirmaFrame.Visible = true
+        end
+
+        function renderizarFrutas(mapa, modo, final)
 
             local linhas, usadas = {}, {}
             for _, f in ipairs(FRUTAS) do
@@ -8642,7 +8776,7 @@ do
                 end
                 local preco = f[2]
                 if e and e.preco and e.preco > 0 then preco = e.preco end
-                table.insert(linhas, { nome = f[1], preco = preco, disp = disp })
+                table.insert(linhas, { nome = f[1], preco = preco, disp = disp, chave = chave, nomeReal = e and e.nome or nil })
             end
             -- Frutas novas que o jogo informar e que ainda não estão na tabela.
             if mapa then
@@ -8665,15 +8799,22 @@ do
             end)
 
             for _, c in ipairs(frutasLista:GetChildren()) do
-                if c:IsA("TextLabel") then c:Destroy() end
+                if c:IsA("TextLabel") or c:IsA("TextButton") then c:Destroy() end
             end
             local naLoja = 0
             for _, l in ipairs(linhas) do
                 if l.disp == true then naLoja = naLoja + 1 end
-                local item = Instance.new("TextLabel", frutasLista)
+                local item = Instance.new("TextButton", frutasLista)
+                item.RichText = true
+                item.AutoButtonColor = true
                 item.Size = UDim2.new(1, -6, 0, 26)
                 item.BackgroundColor3 = Color3.fromRGB(60, 40, 80)
-                item.Text = l.nome .. "  -  " .. formatarBeli(l.preco)
+                local nomeTxt = compradas[l.chave] and ("<s>" .. l.nome .. "</s>") or l.nome
+                item.Text = nomeTxt .. "  -  " .. formatarBeli(l.preco)
+                item.MouseButton1Click:Connect(function()
+                    vibrar()
+                    pedirCompra(l)
+                end)
                 if l.disp == true then
                     item.TextColor3 = COR_BOLINHA_VERDE
                 elseif l.disp == false then
@@ -8747,6 +8888,7 @@ do
         end)
         frutasVoltarBtn.MouseButton1Click:Connect(function()
             vibrar()
+            confirmaFrame.Visible = false
             frutasPopup.Visible = false
         end)
         frutasAtualizarBtn.MouseButton1Click:Connect(function()
@@ -8759,17 +8901,17 @@ do
     do
         -- args = chamada do CommF_ para comprar; antigos = nomes antigos do Tool (para detectar se ja tem o estilo)
         local ESTILOS = {
-            {nome = "Dark Step",       antigos = {"Black Leg"},       beli = 150000,  frag = 0,    args = {"BuyBlackLeg"}},
-            {nome = "Electric",        antigos = {"Electro"},         beli = 500000,  frag = 0,    args = {"BuyElectro"}},
-            {nome = "Water Kung Fu",   antigos = {"Fishman Karate"},  beli = 750000,  frag = 0,    args = {"BuyFishmanKarate"}},
-            {nome = "Dragon Breath",   antigos = {"Dragon Claw"},     beli = 0,       frag = 1500, args = {"BlackbeardReward", "DragonClaw", "2"}},
-            {nome = "Superhuman",      antigos = {},                  beli = 3000000, frag = 0,    args = {"BuySuperhuman"}},
-            {nome = "Death Step",      antigos = {},                  beli = 2500000, frag = 5000, args = {"BuyDeathStep"}},
-            {nome = "Sharkman Karate", antigos = {},                  beli = 2500000, frag = 5000, args = {"BuySharkmanKarate"}},
-            {nome = "Electric Claw",   antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyElectricClaw"}},
-            {nome = "Dragon Talon",    antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyDragonTalon"}},
-            {nome = "Godhuman",        antigos = {},                  beli = 5000000, frag = 5000, args = {"BuyGodhuman"},    extra = "+ materiais"},
-            {nome = "Sanguine Art",    antigos = {},                  beli = 5000000, frag = 5000, args = {"BuySanguineArt"}, extra = "+ materiais"},
+            {nome = "Dark Step",       antigos = {"Black Leg"},       beli = 150000,  frag = 0,    args = {"BuyBlackLeg"}, npc = {"dark step", "black leg"}},
+            {nome = "Electric",        antigos = {"Electro"},         beli = 500000,  frag = 0,    args = {"BuyElectro"}, npc = {"mad scientist", "electro"}},
+            {nome = "Water Kung Fu",   antigos = {"Fishman Karate"},  beli = 750000,  frag = 0,    args = {"BuyFishmanKarate"}, npc = {"water kung fu", "fishman karate"}},
+            {nome = "Dragon Breath",   antigos = {"Dragon Claw"},     beli = 0,       frag = 1500, args = {"BlackbeardReward", "DragonClaw", "2"}, npc = {"sabi"}},
+            {nome = "Superhuman",      antigos = {},                  beli = 3000000, frag = 0,    args = {"BuySuperhuman"}, npc = {"martial arts master", "superhuman"}},
+            {nome = "Death Step",      antigos = {},                  beli = 2500000, frag = 5000, args = {"BuyDeathStep"}, npc = {"phoeyu", "death step"}},
+            {nome = "Sharkman Karate", antigos = {},                  beli = 2500000, frag = 5000, args = {"BuySharkmanKarate"}, npc = {"daigrock", "sharkman"}},
+            {nome = "Electric Claw",   antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyElectricClaw"}, npc = {"previous hero", "electric claw"}},
+            {nome = "Dragon Talon",    antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyDragonTalon"}, npc = {"uzoth", "dragon talon"}},
+            {nome = "Godhuman",        antigos = {},                  beli = 5000000, frag = 5000, args = {"BuyGodhuman"}, npc = {"ancient monk", "godhuman"},    extra = "+ materiais"},
+            {nome = "Sanguine Art",    antigos = {},                  beli = 5000000, frag = 5000, args = {"BuySanguineArt"}, npc = {"shafi", "sanguine"}, extra = "+ materiais"},
         }
 
         local function fmt(v)
@@ -8919,6 +9061,39 @@ do
             return "Não comprou. Faltam requisitos (maestria/itens) ou a loja não aceitou."
         end
 
+        -- Procura o NPC do estilo (workspace.NPCs primeiro; depois qualquer modelo com esse nome) e devolve o mais perto.
+        local function acharNpc(e, root)
+            local melhor, melhorDist = nil, math.huge
+            local function testar(m)
+                if not (m:IsA("Model") or m:IsA("BasePart")) then return end
+                local n = string.lower(m.Name)
+                for _, kw in ipairs(e.npc) do
+                    if string.find(n, kw, 1, true) then
+                        local ok, pos = pcall(function() return m:GetPivot().Position end)
+                        if ok then
+                            local d = (pos - root.Position).Magnitude
+                            if d < melhorDist then melhor, melhorDist = {modelo = m, pos = pos}, d end
+                        end
+                        return
+                    end
+                end
+            end
+            local pasta = workspace:FindFirstChild("NPCs")
+            if pasta then
+                for _, m in ipairs(pasta:GetChildren()) do testar(m) end
+            end
+            if not melhor then
+                local Jogadores = game:GetService("Players")
+                local i = 0
+                for _, m in ipairs(workspace:GetDescendants()) do
+                    i = i + 1
+                    if i % 3000 == 0 then task.wait() end
+                    if m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then testar(m) end
+                end
+            end
+            return melhor
+        end
+
         local function comprar(e)
             if comprando then return end
             if possui(e) then
@@ -8931,9 +9106,34 @@ do
                 falaStatus("Loja não encontrada neste servidor.", COR_ALERTA)
                 return
             end
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not hum or not root or hum.Health <= 0 then
+                falaStatus("Personagem indisponível agora.", COR_ALERTA)
+                return
+            end
+            if hum.SeatPart then
+                falaStatus("Saia do barco/assento antes de comprar.", COR_ALERTA)
+                return
+            end
             comprando = true
-            falaStatus("Comprando " .. e.nome .. "...", COR_TEXTO_SUB)
+            falaStatus("Procurando o NPC de " .. e.nome .. "...", COR_TEXTO_SUB)
             task.spawn(function()
+                local npc = acharNpc(e, root)
+                local voltarPara = root.CFrame
+                local foi = false
+                if npc then
+                    falaStatus("Indo falar com " .. npc.modelo.Name .. "...", COR_TEXTO_SUB)
+                    pcall(function()
+                        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                        root.CFrame = CFrame.new(npc.pos + Vector3.new(0, 3, 4))
+                    end)
+                    foi = true
+                    task.wait(0.8)
+                end
+
+                falaStatus("Comprando " .. e.nome .. "...", COR_TEXTO_SUB)
                 local feito, res = false, nil
                 local th = task.spawn(function()
                     local ok, r = pcall(function() return commF:InvokeServer(table.unpack(e.args)) end)
@@ -8944,13 +9144,28 @@ do
                 while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
                 if not feito then pcall(task.cancel, th) end
                 task.wait(1)
+
+                -- Volta para onde voce estava
+                if foi then
+                    pcall(function()
+                        if root.Parent then
+                            root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                            root.CFrame = voltarPara
+                        end
+                    end)
+                end
+
                 if possui(e) then
                     falaStatus(e.nome .. " comprado!", COR_BOLINHA_VERDE)
                 elseif not feito then
                     falaStatus("O jogo não respondeu. Tente de novo.", COR_ALERTA)
                 else
-                    local extra = (type(res) == "string" and #res > 0 and #res < 60) and (" (" .. res .. ")") or ""
-                    falaStatus(motivoFalha(e) .. extra, COR_ALERTA)
+                    local ret = ""
+                    if type(res) == "string" or type(res) == "number" or type(res) == "boolean" then
+                        ret = " [retorno: " .. string.sub(tostring(res), 1, 40) .. "]"
+                    end
+                    local onde = npc and "" or " NPC não encontrado neste mar (tentei comprar daqui)."
+                    falaStatus(motivoFalha(e) .. onde .. ret, COR_ALERTA)
                 end
                 atualizarMarcas()
                 comprando = false
