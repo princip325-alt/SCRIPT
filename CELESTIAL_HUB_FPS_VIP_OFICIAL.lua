@@ -485,6 +485,7 @@ do
             moverPeloTrilho(pos.X)
         elseif dentro(pos, sidebar) then
             modoArraste = "barra"
+            ab.arrastou = false
             inicioX = pos.X
             inicioCanvas = ab.x
         end
@@ -495,12 +496,18 @@ do
         if modoArraste == "trilho" then
             moverPeloTrilho(input.Position.X)
         else
+            -- Passou de 8px: é arraste, então o toque não pode selecionar nenhuma aba.
+            if math.abs(input.Position.X - inicioX) > 8 then ab.arrastou = true end
             ab.definirX(inicioCanvas - (input.Position.X - inicioX))
         end
     end)
     UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
             modoArraste = nil
+            if ab.arrastou then
+                -- Mantém o bloqueio por um instante para o clique de soltar o dedo não marcar a aba.
+                task.delay(0.2, function() ab.arrastou = false end)
+            end
         end
     end)
     UserInputService.InputChanged:Connect(function(input)
@@ -738,7 +745,12 @@ do
         tit.Font = FONTE_TITULO
  tit.TextSize = 12
  tit.TextXAlignment = Enum.TextXAlignment.Left
-        btn.MouseButton1Click:Connect(function() vibrar(); selecionarAba(chave) end)
+        btn.MouseButton1Click:Connect(function()
+            -- Evita clique acidental: se a barra de abas acabou de ser arrastada, não seleciona a aba.
+            if shared.CelestialAbas.arrastou then return end
+            vibrar()
+            selecionarAba(chave)
+        end)
     end
     local function reorganizar()
  local q = string.lower(pesquisa.Text):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
