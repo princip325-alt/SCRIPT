@@ -387,25 +387,25 @@ local padding = Instance.new("UIPadding", openBtn)
 padding.PaddingTop = UDim.new(0, 4)
 
 local sidebar = Instance.new("ScrollingFrame", frame)
-sidebar.Size = UDim2.new(1, -106, 0, 46)
-sidebar.Position = UDim2.new(0, 96, 0, 48)
+sidebar.Size = UDim2.new(1, -20, 0, 46)
+sidebar.Position = UDim2.new(0, 10, 0, 48)
 sidebar.BackgroundColor3 = COR_PAINEL
 sidebar.BackgroundTransparency = 0.3
 sidebar.BorderSizePixel = 0
-sidebar.CanvasSize = UDim2.new(0, 22 * 61 + 2, 0, 0)
+sidebar.CanvasSize = UDim2.new(0, 88 + 22 * 61, 0, 0)
 sidebar.ScrollBarThickness = 0
 sidebar.ScrollingDirection = Enum.ScrollingDirection.X
 sidebar.ElasticBehavior = Enum.ElasticBehavior.Never
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
 
--- Barrinha de rolagem horizontal das abas: fica logo abaixo da barra (não rola junto) e mostra onde você está.
+-- Rolagem horizontal das abas: barra deitada embaixo (dá pra arrastar) + arrastar a própria barra de abas.
 do
     local trilhoAbas = Instance.new("Frame", frame)
     trilhoAbas.Name = "TrilhoAbas"
-    trilhoAbas.Size = UDim2.new(1, -106, 0, 3)
-    trilhoAbas.Position = UDim2.new(0, 96, 0, 95)
+    trilhoAbas.Size = UDim2.new(1, -20, 0, 5)
+    trilhoAbas.Position = UDim2.new(0, 10, 0, 93)
     trilhoAbas.BackgroundColor3 = COR_CARD
-    trilhoAbas.BackgroundTransparency = 0.85
+    trilhoAbas.BackgroundTransparency = 0.8
     trilhoAbas.BorderSizePixel = 0
     trilhoAbas.ZIndex = 10
     Instance.new("UICorner", trilhoAbas).CornerRadius = UDim.new(1, 0)
@@ -413,10 +413,14 @@ do
     local polegarAbas = Instance.new("Frame", trilhoAbas)
     polegarAbas.Name = "Thumb"
     polegarAbas.BackgroundColor3 = COR_CARD
-    polegarAbas.BackgroundTransparency = 0.2
+    polegarAbas.BackgroundTransparency = 0.1
     polegarAbas.BorderSizePixel = 0
     polegarAbas.ZIndex = 11
     Instance.new("UICorner", polegarAbas).CornerRadius = UDim.new(1, 0)
+
+    local function limiteRolagemAbas()
+        return math.max(0, sidebar.CanvasSize.X.Offset - sidebar.AbsoluteSize.X)
+    end
 
     local function atualizarTrilhoAbas()
         local larguraCanvas = sidebar.CanvasSize.X.Offset
@@ -437,6 +441,54 @@ do
     sidebar:GetPropertyChangedSignal("AbsoluteSize"):Connect(atualizarTrilhoAbas)
     trilhoAbas:GetPropertyChangedSignal("AbsoluteSize"):Connect(atualizarTrilhoAbas)
     task.spawn(function() task.wait(0.2); atualizarTrilhoAbas() end)
+
+    local function dentro(pos, obj, folgaY)
+        if not obj.Visible then return false end
+        local c, t = obj.AbsolutePosition, obj.AbsoluteSize
+        folgaY = folgaY or 0
+        return pos.X >= c.X and pos.X <= c.X + t.X and pos.Y >= c.Y - folgaY and pos.Y <= c.Y + t.Y + folgaY
+    end
+
+    local modoArraste = nil -- "barra" (arrastando as abas) ou "trilho" (arrastando a barrinha)
+    local inicioX, inicioCanvas = 0, 0
+
+    local function moverPeloTrilho(x)
+        local larguraTrilho = trilhoAbas.AbsoluteSize.X
+        local larguraPolegar = polegarAbas.AbsoluteSize.X
+        local livre = larguraTrilho - larguraPolegar
+        if livre <= 0 then return end
+        local p = math.clamp((x - trilhoAbas.AbsolutePosition.X - larguraPolegar / 2) / livre, 0, 1)
+        sidebar.CanvasPosition = Vector2.new(p * limiteRolagemAbas(), 0)
+    end
+
+    UserInputService.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        if not frame.Visible then return end
+        local pos = input.Position
+        if dentro(pos, trilhoAbas, 8) then
+            modoArraste = "trilho"
+            moverPeloTrilho(pos.X)
+        elseif dentro(pos, sidebar) then
+            modoArraste = "barra"
+            inicioX = pos.X
+            inicioCanvas = sidebar.CanvasPosition.X
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if not modoArraste then return end
+        if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        if modoArraste == "trilho" then
+            moverPeloTrilho(input.Position.X)
+        else
+            local novo = math.clamp(inicioCanvas - (input.Position.X - inicioX), 0, limiteRolagemAbas())
+            sidebar.CanvasPosition = Vector2.new(novo, 0)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            modoArraste = nil
+        end
+    end)
 end
 
 local contentScrolls = {}
@@ -532,12 +584,12 @@ local ABAS_COM_CONTEUDO = {
 local bolinhasVerdes = {}
 local bordasRGBAbas = {}
 do
-    sidebar.Position = UDim2.new(0, 96, 0, 48)
-    sidebar.Size = UDim2.new(1, -106, 0, 46)
-    local pesquisa = Instance.new("TextBox", frame)
+    sidebar.Position = UDim2.new(0, 10, 0, 48)
+    sidebar.Size = UDim2.new(1, -20, 0, 46)
+    local pesquisa = Instance.new("TextBox", sidebar)
     pesquisa.Name = "PesquisaAbas"
     pesquisa.Size = UDim2.new(0, 76, 0, 34)
-    pesquisa.Position = UDim2.new(0, 10, 0, 54)
+    pesquisa.Position = UDim2.new(0, 2, 0, 6)
     pesquisa.BackgroundColor3 = COR_CARD
  pesquisa.TextColor3 = COR_TEXTO
  pesquisa.PlaceholderText = "PESQUISAR"
@@ -554,10 +606,10 @@ do
     bordaPesquisaAbasRGB.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     bordaPesquisaAbasRGB.Transparency = 0
     table.insert(bordasRGBAbas, bordaPesquisaAbasRGB)
-    local limparBtn = Instance.new("TextButton", frame)
+    local limparBtn = Instance.new("TextButton", sidebar)
     limparBtn.Name = "LimparPesquisa"
     limparBtn.Size = UDim2.new(0, 20, 0, 20)
-    limparBtn.Position = UDim2.new(0, 62, 0, 61)
+    limparBtn.Position = UDim2.new(0, 54, 0, 13)
     limparBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
  limparBtn.Text = "X"
  limparBtn.TextColor3 = COR_TEXTO
@@ -599,9 +651,9 @@ do
         -- A borda RGB pertence à moldura da aba; o texto fica em um botão interno sem borda.
         local molduraAba = Instance.new("Frame", sidebar)
         molduraAba.Name = "MolduraAba_" .. chave
-        -- 5 abas visíveis por vez (barra de 304px, 61px cada); arrastando pro lado aparecem as outras.
+        -- Pesquisa + 5 abas visíveis por vez (61px cada); arrastando pro lado aparecem as outras e a pesquisa vai junto.
         molduraAba.Size = UDim2.new(0, 57, 0, 40)
-        molduraAba.Position = UDim2.new(0, 2 + (i - 1) * 61, 0, 3)
+        molduraAba.Position = UDim2.new(0, 86 + (i - 1) * 61, 0, 3)
         molduraAba.BackgroundColor3 = COR_PAINEL
         molduraAba.BorderSizePixel = 0
         molduraAba:SetAttribute("Ord", i)
@@ -683,9 +735,9 @@ do
             local nome = btn and string.lower(btn.Text):gsub("%s+", " ") or ""
             local ok = (q == "") or (string.find(nome, q, 1, true) ~= nil)
             molduraAba.Visible = ok
-            if ok then molduraAba.Position = UDim2.new(0, 2 + idx * 61, 0, 3); idx = idx + 1 end
+            if ok then molduraAba.Position = UDim2.new(0, 86 + idx * 61, 0, 3); idx = idx + 1 end
         end
-        sidebar.CanvasSize = UDim2.new(0, math.max(5, idx) * 61 + 2, 0, 0)
+        sidebar.CanvasSize = UDim2.new(0, 88 + math.max(5, idx) * 61, 0, 0)
     end
     pesquisa:GetPropertyChangedSignal("Text"):Connect(reorganizar)
     reorganizar()
