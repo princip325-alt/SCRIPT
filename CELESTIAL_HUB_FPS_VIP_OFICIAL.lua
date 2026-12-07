@@ -398,6 +398,47 @@ sidebar.ScrollingDirection = Enum.ScrollingDirection.X
 sidebar.ElasticBehavior = Enum.ElasticBehavior.Never
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
 
+-- Barrinha de rolagem horizontal das abas: fica logo abaixo da barra (não rola junto) e mostra onde você está.
+do
+    local trilhoAbas = Instance.new("Frame", frame)
+    trilhoAbas.Name = "TrilhoAbas"
+    trilhoAbas.Size = UDim2.new(1, -106, 0, 3)
+    trilhoAbas.Position = UDim2.new(0, 96, 0, 95)
+    trilhoAbas.BackgroundColor3 = COR_CARD
+    trilhoAbas.BackgroundTransparency = 0.85
+    trilhoAbas.BorderSizePixel = 0
+    trilhoAbas.ZIndex = 10
+    Instance.new("UICorner", trilhoAbas).CornerRadius = UDim.new(1, 0)
+
+    local polegarAbas = Instance.new("Frame", trilhoAbas)
+    polegarAbas.Name = "Thumb"
+    polegarAbas.BackgroundColor3 = COR_CARD
+    polegarAbas.BackgroundTransparency = 0.2
+    polegarAbas.BorderSizePixel = 0
+    polegarAbas.ZIndex = 11
+    Instance.new("UICorner", polegarAbas).CornerRadius = UDim.new(1, 0)
+
+    local function atualizarTrilhoAbas()
+        local larguraCanvas = sidebar.CanvasSize.X.Offset
+        local larguraJanela = sidebar.AbsoluteSize.X
+        local larguraTrilho = trilhoAbas.AbsoluteSize.X
+        if larguraCanvas <= larguraJanela or larguraJanela <= 0 or larguraTrilho <= 0 then
+            polegarAbas.Visible = false
+            return
+        end
+        polegarAbas.Visible = true
+        local larguraPolegar = larguraTrilho * math.clamp(larguraJanela / larguraCanvas, 0.1, 1)
+        local p = math.clamp(sidebar.CanvasPosition.X / (larguraCanvas - larguraJanela), 0, 1)
+        polegarAbas.Size = UDim2.new(0, larguraPolegar, 1, 0)
+        polegarAbas.Position = UDim2.new(0, p * (larguraTrilho - larguraPolegar), 0, 0)
+    end
+    sidebar:GetPropertyChangedSignal("CanvasPosition"):Connect(atualizarTrilhoAbas)
+    sidebar:GetPropertyChangedSignal("CanvasSize"):Connect(atualizarTrilhoAbas)
+    sidebar:GetPropertyChangedSignal("AbsoluteSize"):Connect(atualizarTrilhoAbas)
+    trilhoAbas:GetPropertyChangedSignal("AbsoluteSize"):Connect(atualizarTrilhoAbas)
+    task.spawn(function() task.wait(0.2); atualizarTrilhoAbas() end)
+end
+
 local contentScrolls = {}
 
 -- Tabela para guardar a última moldura criada em cada aba
