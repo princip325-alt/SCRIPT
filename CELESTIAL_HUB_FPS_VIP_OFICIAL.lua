@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.208
+-- VERSÃO: 1.210
 -- DATA: 18/11/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -3796,132 +3796,7 @@ do
             atualizarXHigh(not xhighAtivo)
         end)
 
-        -- ESP Frozen Dimension: identifica e marca a ilha/alvo do Leviatã no mundo.
-        local molduraEspFrozen = criarMoldura(contLocation, 440, 85, "ESP Frozen Dimension")
-        local espFrozenBox, espFrozenBtn = criarToggle(molduraEspFrozen)
-        local espFrozenCircle = espFrozenBox:FindFirstChild("Circle")
-        local espFrozenAtivo = false
-        local espFrozenTag = nil
-        local espFrozenLoop = nil
-        local espFrozenAlvo = nil
-        local ultimaBuscaEspFrozen = 0
-
-        local function normalizarNomeEspFrozen(nome)
-            return string.lower(tostring(nome or "")):gsub("[%s_%-<>]", "")
-        end
-
-        local function pertenceACharacterDeJogador(obj)
-            for _, jogador in ipairs(PlayersService:GetPlayers()) do
-                local character = jogador.Character
-                if character and obj:IsDescendantOf(character) then return true end
-            end
-            return false
-        end
-
-        local function parteDoAlvoFrozen(obj)
-            if not obj or pertenceACharacterDeJogador(obj) then return nil end
-            if obj:IsA("BasePart") then return obj end
-            if obj:IsA("Model") then
-                if obj:FindFirstChildOfClass("Humanoid") then return nil end
-                if obj.PrimaryPart then return obj.PrimaryPart end
-                return obj:FindFirstChild("HumanoidRootPart", true)
-                    or obj:FindFirstChildWhichIsA("BasePart", true)
-            end
-            return nil
-        end
-
-        local function procurarAlvoEspFrozen()
-            if espFrozenAlvo and espFrozenAlvo.Parent and espFrozenAlvo:IsDescendantOf(workspace)
-                and not pertenceACharacterDeJogador(espFrozenAlvo) then
-                return espFrozenAlvo
-            end
-            if tick() - ultimaBuscaEspFrozen < 1 then return nil end
-            ultimaBuscaEspFrozen = tick()
-            espFrozenAlvo = nil
-            -- Só nomes de objetos do mapa/Sea Beast; não usar texto de títulos como <Frozen Dimension>.
-            local prioridade = {"frozenisland", "frozendimension", "frozenwatcher", "leviathan"}
-            local descendentes = workspace:GetDescendants()
-            for _, chave in ipairs(prioridade) do
-                for _, obj in ipairs(descendentes) do
-                    if obj:IsA("Model") or obj:IsA("BasePart") then
-                        local nome = normalizarNomeEspFrozen(obj.Name)
-                        if nome == chave then
-                            local parte = parteDoAlvoFrozen(obj)
-                            if parte then espFrozenAlvo = parte; return parte end
-                        end
-                    end
-                end
-            end
-            return nil
-        end
-
-        local function atualizarEspFrozen()
-            local alvo = procurarAlvoEspFrozen()
-            if not alvo then
-                if espFrozenTag then espFrozenTag.Enabled = false end
-                return
-            end
-            if not espFrozenTag or not espFrozenTag.Parent or espFrozenTag.Adornee ~= alvo then
-                if espFrozenTag then pcall(function() espFrozenTag:Destroy() end) end
-                espFrozenTag = Instance.new("BillboardGui")
-                espFrozenTag.Name = "CELESTIAL_ESP_FROZEN_DIMENSION"
-                espFrozenTag.Size = UDim2.new(0, 220, 0, 48)
-                espFrozenTag.StudsOffset = Vector3.new(0, 5, 0)
-                espFrozenTag.AlwaysOnTop = true
-                espFrozenTag.ResetOnSpawn = false
-                espFrozenTag.Adornee = alvo
-                espFrozenTag.Parent = gui
-                local label = Instance.new("TextLabel")
-                label.Name = "Label"
-                label.Size = UDim2.new(1, 0, 1, 0)
-                label.BackgroundTransparency = 1
-                label.Text = "FROZEN DIMENSION"
-                label.TextColor3 = Color3.fromRGB(100, 220, 255)
-                label.TextStrokeTransparency = 0
-                label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-                label.Font = FONTE_TEXTO
-                label.TextSize = 14
-                label.Parent = espFrozenTag
-            end
-            espFrozenTag.Enabled = true
-            local char = player.Character
-            local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head"))
-            local label = espFrozenTag:FindFirstChild("Label")
-            if root and label then
-                label.Text = "FROZEN DIMENSION\n" .. math.floor((alvo.Position - root.Position).Magnitude) .. "m"
-            end
-        end
-
-        local function setEspFrozen(ativo)
-            espFrozenAtivo = ativo
-            TweenService:Create(espFrozenBox, TweenInfo.new(0.15), {
-                BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)
-            }):Play()
-            if espFrozenCircle then
-                TweenService:Create(espFrozenCircle, TweenInfo.new(0.15), {
-                    Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
-                }):Play()
-            end
-            if ativo then
-                espFrozenLoop = task.spawn(function()
-                    while espFrozenAtivo do
-                        pcall(atualizarEspFrozen)
-                        task.wait(0.5)
-                    end
-                end)
-            else
-                if espFrozenLoop then pcall(task.cancel, espFrozenLoop); espFrozenLoop = nil end
-                if espFrozenTag then pcall(function() espFrozenTag:Destroy() end); espFrozenTag = nil end
-                espFrozenAlvo = nil
-            end
-        end
-
-        espFrozenBtn.MouseButton1Click:Connect(function()
-            vibrar()
-            setEspFrozen(not espFrozenAtivo)
-        end)
-
-        contLocation.CanvasSize = UDim2.new(0, 0, 0, 860)
+        contLocation.CanvasSize = UDim2.new(0, 0, 0, 560)
     end
 end
 -- ===================== FRUTAS =====================
@@ -8581,15 +8456,39 @@ do
             end
             return ok, res
         end
-        local ultimoEstoque, ultimoModo = nil, nil
+        local ultimoEstoque, ultimoModo, ultimoMotivo = nil, nil, nil
 
-        -- Estoque atual da loja. Retorna mapa e o modo ("flags" ou "destaque"); nil se não conseguiu ler.
+        -- Chama GetFruits em paralelo (3 formas de chamar) e usa a primeira resposta valida.
+        local function lerGetFruits(commF)
+            local resultado, terminaram = nil, 0
+            local variantes = { {"GetFruits"}, {"GetFruits", false}, {"GetFruits", true} }
+            local threads = {}
+            for _, args in ipairs(variantes) do
+                local th = task.spawn(function()
+                    local ok, res = pcall(function() return commF:InvokeServer(table.unpack(args)) end)
+                    if ok and type(res) == "table" and not resultado then
+                        for _, e in pairs(res) do
+                            if type(e) == "table" and e.Name ~= nil then resultado = res; break end
+                        end
+                    end
+                    terminaram = terminaram + 1
+                end)
+                table.insert(threads, th)
+            end
+            local t0 = os.clock()
+            while not resultado and terminaram < #variantes and os.clock() - t0 < 6 do task.wait(0.05) end
+            for _, th in ipairs(threads) do pcall(task.cancel, th) end
+            return resultado, terminaram >= #variantes
+        end
+
+        -- Estoque atual da loja. Retorna mapa, modo ("flags" ou "destaque") e, se falhar, o MOTIVO (texto).
         local function lerEstoque()
+            local motivo = "loja não encontrada"
             local remotes = ReplicatedStorage:FindFirstChild("Remotes")
             local commF = remotes and remotes:FindFirstChild("CommF_")
             if commF then
-                local ok, res = comTimeout(function() return commF:InvokeServer("GetFruits") end, 5)
-                if ok and type(res) == "table" then
+                local res, responderam = lerGetFruits(commF)
+                if res then
                     local mapa, temFlag = {}, false
                     for _, e in pairs(res) do
                         if type(e) == "table" and e.Name ~= nil then
@@ -8599,19 +8498,25 @@ do
                             }
                         end
                     end
-                    if temFlag then return mapa, "flags" end
+                    if temFlag then return mapa, "flags", nil end
+                    motivo = "resposta da loja sem estoque"
+                elseif responderam then
+                    motivo = "loja respondeu vazio"
+                else
+                    motivo = "o jogo não respondeu em 6s"
                 end
             end
             -- Alternativa: módulo do jogo com GetFeaturedFruits (frutas em destaque = à venda).
+            -- Cada require/chamada tem limite de 1s para nunca travar.
             local limiteBusca = os.clock() + 4
             for _, m in ipairs(ReplicatedStorage:GetDescendants()) do
                 if os.clock() > limiteBusca then break end
                 if m:IsA("ModuleScript") and string.find(string.lower(m.Name), "fruit", 1, true) then
-                    local okReq, mod = pcall(require, m)
+                    local okReq, mod = comTimeout(function() return require(m) end, 1)
                     if okReq and type(mod) == "table" and type(mod.GetFeaturedFruits) == "function" then
-                        local okF, lista = pcall(function() return mod.GetFeaturedFruits() end)
+                        local okF, lista = comTimeout(function() return mod.GetFeaturedFruits() end, 1)
                         if not (okF and type(lista) == "table") then
-                            okF, lista = pcall(function() return mod:GetFeaturedFruits() end)
+                            okF, lista = comTimeout(function() return mod:GetFeaturedFruits() end, 1)
                         end
                         if okF and type(lista) == "table" then
                             local mapa, achou = {}, false
@@ -8629,12 +8534,12 @@ do
                                     mapa[baseDaChave(chaveFruta(nome))] = { disp = true, nome = tostring(nome) }
                                 end
                             end
-                            if achou then return mapa, "destaque" end
+                            if achou then return mapa, "destaque", nil end
                         end
                     end
                 end
             end
-            return nil, nil
+            return nil, nil, motivo
         end
 
         local molduraFrutas = criarMoldura(contShop, 245, 70, "Lista de Frutas")
@@ -8656,6 +8561,7 @@ do
         frutasPopup.BackgroundColor3 = COR_FUNDO
         frutasPopup.BorderSizePixel = 0
         frutasPopup.Visible = false
+        frutasPopup.Name = "FrutasPopup"
         frutasPopup.Active = true
         frutasPopup.ClipsDescendants = true
         frutasPopup.ZIndex = 10000
@@ -8790,7 +8696,7 @@ do
                 frutasStatus.Text = "Na loja agora: " .. naLoja .. " de " .. #linhas .. " (verde = disponível, vermelho = indisponível)"
             else
                 frutasStatus.TextColor3 = COR_ALERTA
-                frutasStatus.Text = "Não consegui ler o estoque da loja agora. Mostrando só os preços. Toque em Atualizar."
+                frutasStatus.Text = "Não consegui ler o estoque agora (" .. tostring(ultimoMotivo or "sem resposta") .. "). Mostrando só os preços. Toque em Atualizar."
             end
         end
 
@@ -8802,10 +8708,11 @@ do
             -- Mostra a lista de preços na hora e, se já houver estoque lido antes, usa ele.
             pcall(renderizarFrutas, ultimoEstoque, ultimoModo, false)
             task.spawn(function()
-                local ok, mapa, modo = pcall(lerEstoque)
+                local ok, mapa, modo, motivo = pcall(lerEstoque)
                 if ok and mapa then
-                    ultimoEstoque, ultimoModo = mapa, modo
+                    ultimoEstoque, ultimoModo, ultimoMotivo = mapa, modo, nil
                 else
+                    ultimoMotivo = ok and motivo or ("erro: " .. tostring(mapa))
                     mapa, modo = nil, nil
                 end
                 local okR, erro = pcall(renderizarFrutas, mapa, modo, true)
@@ -8820,8 +8727,8 @@ do
                 if carregandoFrutas then
                     carregandoFrutas = false
                     if frutasStatus.Text == "Carregando a loja..." then
-                        frutasStatus.TextColor3 = COR_ALERTA
-                        frutasStatus.Text = "A loja demorou para responder. Toque em Atualizar."
+                        ultimoMotivo = "demorou mais de 15s"
+                        pcall(renderizarFrutas, ultimoEstoque, ultimoModo, true)
                     end
                 end
             end)
@@ -8832,6 +8739,8 @@ do
             if frutasPopup.Visible then
                 frutasPopup.Visible = false
             else
+                local outro = gui:FindFirstChild("EstilosPopup")
+                if outro then outro.Visible = false end
                 frutasPopup.Visible = true
                 carregarFrutas()
             end
@@ -8846,7 +8755,265 @@ do
         end)
     end
 
-    contShop.CanvasSize = UDim2.new(0, 0, 0, 343)
+    -- ===================== LISTA DE ESTILOS DE LUTA (comprar com 1 toque + confirmacao) =====================
+    do
+        -- args = chamada do CommF_ para comprar; antigos = nomes antigos do Tool (para detectar se ja tem o estilo)
+        local ESTILOS = {
+            {nome = "Dark Step",       antigos = {"Black Leg"},       beli = 150000,  frag = 0,    args = {"BuyBlackLeg"}},
+            {nome = "Electric",        antigos = {"Electro"},         beli = 500000,  frag = 0,    args = {"BuyElectro"}},
+            {nome = "Water Kung Fu",   antigos = {"Fishman Karate"},  beli = 750000,  frag = 0,    args = {"BuyFishmanKarate"}},
+            {nome = "Dragon Breath",   antigos = {"Dragon Claw"},     beli = 0,       frag = 1500, args = {"BlackbeardReward", "DragonClaw", "2"}},
+            {nome = "Superhuman",      antigos = {},                  beli = 3000000, frag = 0,    args = {"BuySuperhuman"}},
+            {nome = "Death Step",      antigos = {},                  beli = 2500000, frag = 5000, args = {"BuyDeathStep"}},
+            {nome = "Sharkman Karate", antigos = {},                  beli = 2500000, frag = 5000, args = {"BuySharkmanKarate"}},
+            {nome = "Electric Claw",   antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyElectricClaw"}},
+            {nome = "Dragon Talon",    antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyDragonTalon"}},
+            {nome = "Godhuman",        antigos = {},                  beli = 5000000, frag = 5000, args = {"BuyGodhuman"},    extra = "+ materiais"},
+            {nome = "Sanguine Art",    antigos = {},                  beli = 5000000, frag = 5000, args = {"BuySanguineArt"}, extra = "+ materiais"},
+        }
+
+        local function fmt(v)
+            local txt = tostring(math.floor(tonumber(v) or 0))
+            local r = string.reverse(string.gsub(string.reverse(txt), "(%d%d%d)", "%1,"))
+            if string.sub(r, 1, 1) == "," then r = string.sub(r, 2) end
+            return r
+        end
+        local function textoPreco(e)
+            local partes = {}
+            if e.beli > 0 then table.insert(partes, "$" .. fmt(e.beli)) end
+            if e.frag > 0 then table.insert(partes, "ƒ" .. fmt(e.frag)) end
+            local t = table.concat(partes, " + ")
+            if e.extra then t = t .. " " .. e.extra end
+            return t
+        end
+        local function norm(t) return (string.gsub(string.lower(tostring(t or "")), "[^%a]", "")) end
+
+        -- Ja tem o estilo? (procura o Tool com o nome novo ou antigo na mochila/personagem)
+        local function possui(e)
+            local nomes = {norm(e.nome)}
+            for _, a in ipairs(e.antigos) do table.insert(nomes, norm(a)) end
+            local function achou(pai)
+                if not pai then return false end
+                for _, t in ipairs(pai:GetChildren()) do
+                    if t:IsA("Tool") then
+                        local n = norm(t.Name)
+                        for _, alvo in ipairs(nomes) do if n == alvo then return true end end
+                    end
+                end
+                return false
+            end
+            return achou(player:FindFirstChild("Backpack")) or achou(player.Character)
+        end
+        local function valorDado(nome)
+            local d = player:FindFirstChild("Data")
+            local v = d and d:FindFirstChild(nome)
+            return v and tonumber(v.Value) or nil
+        end
+
+        local molduraEstilos = criarMoldura(contShop, 325, 70, "Lista de Estilos de Luta")
+        local abrirEstilosBtn = Instance.new("TextButton", molduraEstilos)
+        abrirEstilosBtn.Size = UDim2.new(1, -20, 0, 32)
+        abrirEstilosBtn.Position = UDim2.new(0, 10, 0, 32)
+        abrirEstilosBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        abrirEstilosBtn.Text = "Lista de estilos de luta"
+        abrirEstilosBtn.TextColor3 = COR_TEXTO
+        abrirEstilosBtn.Font = FONTE_TEXTO
+        abrirEstilosBtn.TextSize = 15
+        abrirEstilosBtn.ZIndex = 3
+        Instance.new("UICorner", abrirEstilosBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(abrirEstilosBtn)
+
+        local popup = Instance.new("Frame", gui)
+        popup.Name = "EstilosPopup"
+        popup.Size = UDim2.new(0, 280, 0, 340)
+        popup.Position = UDim2.new(0.5, -140, 0.5, -170)
+        popup.BackgroundColor3 = COR_FUNDO
+        popup.BorderSizePixel = 0
+        popup.Visible = false
+        popup.Active = true
+        popup.ClipsDescendants = true
+        popup.ZIndex = 10000
+        Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 10)
+        addWhiteStroke(popup)
+
+        local titulo = Instance.new("TextLabel", popup)
+        titulo.Size = UDim2.new(1, -12, 0, 22)
+        titulo.Position = UDim2.new(0, 6, 0, 6)
+        titulo.BackgroundTransparency = 1
+        titulo.Text = "Lista de estilos de luta"
+        titulo.TextColor3 = COR_TEXTO
+        titulo.Font = FONTE_TITULO
+        titulo.TextSize = 15
+        titulo.ZIndex = 10001
+
+        local status = Instance.new("TextLabel", popup)
+        status.Size = UDim2.new(1, -12, 0, 30)
+        status.Position = UDim2.new(0, 6, 0, 30)
+        status.BackgroundTransparency = 1
+        status.Text = "Toque em um estilo para comprar."
+        status.TextColor3 = COR_TEXTO_SUB
+        status.Font = FONTE_TEXTO
+        status.TextSize = 11
+        status.TextWrapped = true
+        status.ZIndex = 10001
+
+        local voltarBtn = Instance.new("TextButton", popup)
+        voltarBtn.Size = UDim2.new(0.5, -11, 0, 28)
+        voltarBtn.Position = UDim2.new(0, 6, 0, 64)
+        voltarBtn.BackgroundColor3 = COR_CARD
+        voltarBtn.Text = "‹ Voltar"
+        voltarBtn.TextColor3 = COR_TEXTO
+        voltarBtn.Font = FONTE_TEXTO
+        voltarBtn.TextSize = 15
+        voltarBtn.ZIndex = 10001
+        Instance.new("UICorner", voltarBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(voltarBtn)
+
+        local atualizarBtn = Instance.new("TextButton", popup)
+        atualizarBtn.Size = UDim2.new(0.5, -11, 0, 28)
+        atualizarBtn.Position = UDim2.new(0.5, 5, 0, 64)
+        atualizarBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        atualizarBtn.Text = "Atualizar"
+        atualizarBtn.TextColor3 = COR_TEXTO
+        atualizarBtn.Font = FONTE_TEXTO
+        atualizarBtn.TextSize = 15
+        atualizarBtn.ZIndex = 10001
+        Instance.new("UICorner", atualizarBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(atualizarBtn)
+
+        local lista = Instance.new("ScrollingFrame", popup)
+        lista.Size = UDim2.new(1, -12, 1, -100)
+        lista.Position = UDim2.new(0, 6, 0, 96)
+        lista.BackgroundTransparency = 1
+        lista.BorderSizePixel = 0
+        lista.ScrollBarThickness = 3
+        lista.ZIndex = 10001
+        lista.ClipsDescendants = true
+        lista.CanvasSize = UDim2.new(0, 0, 0, 0)
+        lista.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        lista.ScrollingDirection = Enum.ScrollingDirection.Y
+        lista.ElasticBehavior = Enum.ElasticBehavior.Never
+        Instance.new("UIListLayout", lista).Padding = UDim.new(0, 4)
+
+        local botoes = {}
+        local pendente, comprando = nil, false
+
+        local function atualizarMarcas()
+            for _, item in ipairs(botoes) do
+                local tem = possui(item.estilo)
+                local nome = tem and ("<s>" .. item.estilo.nome .. "</s>") or item.estilo.nome
+                item.botao.Text = nome .. "\n" .. textoPreco(item.estilo)
+                item.botao.TextColor3 = tem and COR_TEXTO_SUB or COR_TEXTO
+            end
+        end
+
+        local function falaStatus(txt, cor)
+            status.TextColor3 = cor or COR_TEXTO_SUB
+            status.Text = txt
+        end
+
+        local function motivoFalha(e)
+            local beli, frag = valorDado("Beli"), valorDado("Fragments")
+            if beli and e.beli > 0 and beli < e.beli then return "Beli insuficiente." end
+            if frag and e.frag > 0 and frag < e.frag then return "Fragmentos insuficientes." end
+            return "Não comprou. Faltam requisitos (maestria/itens) ou a loja não aceitou."
+        end
+
+        local function comprar(e)
+            if comprando then return end
+            if possui(e) then
+                falaStatus("Você já tem " .. e.nome .. ".", COR_BOLINHA_VERDE)
+                return
+            end
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if not commF then
+                falaStatus("Loja não encontrada neste servidor.", COR_ALERTA)
+                return
+            end
+            comprando = true
+            falaStatus("Comprando " .. e.nome .. "...", COR_TEXTO_SUB)
+            task.spawn(function()
+                local feito, res = false, nil
+                local th = task.spawn(function()
+                    local ok, r = pcall(function() return commF:InvokeServer(table.unpack(e.args)) end)
+                    res = ok and r or nil
+                    feito = true
+                end)
+                local t0 = os.clock()
+                while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
+                if not feito then pcall(task.cancel, th) end
+                task.wait(1)
+                if possui(e) then
+                    falaStatus(e.nome .. " comprado!", COR_BOLINHA_VERDE)
+                elseif not feito then
+                    falaStatus("O jogo não respondeu. Tente de novo.", COR_ALERTA)
+                else
+                    local extra = (type(res) == "string" and #res > 0 and #res < 60) and (" (" .. res .. ")") or ""
+                    falaStatus(motivoFalha(e) .. extra, COR_ALERTA)
+                end
+                atualizarMarcas()
+                comprando = false
+            end)
+        end
+
+        for _, e in ipairs(ESTILOS) do
+            local botao = Instance.new("TextButton", lista)
+            botao.RichText = true
+            botao.Size = UDim2.new(1, -6, 0, 46)
+            botao.BackgroundColor3 = COR_PAINEL
+            botao.TextColor3 = COR_TEXTO
+            botao.Font = FONTE_TEXTO
+            botao.TextSize = 13
+            botao.TextWrapped = true
+            botao.ZIndex = 10002
+            Instance.new("UICorner", botao).CornerRadius = UDim.new(0, 6)
+            table.insert(botoes, {botao = botao, estilo = e})
+            botao.MouseButton1Click:Connect(function()
+                vibrar()
+                if comprando then return end
+                -- Confirmacao: 1o toque pede confirmacao, 2o toque (em ate 4s) compra. Evita compra por toque sem querer ao rolar a lista.
+                if pendente == e then
+                    pendente = nil
+                    atualizarMarcas()
+                    comprar(e)
+                else
+                    pendente = e
+                    atualizarMarcas()
+                    botao.Text = "Toque de novo p/ comprar" .. "\n" .. textoPreco(e)
+                    botao.TextColor3 = COR_BOLINHA_VERDE
+                    falaStatus("Confirmar compra: " .. e.nome .. " (" .. textoPreco(e) .. ")", COR_TEXTO_SUB)
+                    task.delay(4, function()
+                        if pendente == e then pendente = nil; atualizarMarcas() end
+                    end)
+                end
+            end)
+        end
+
+        abrirEstilosBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            if popup.Visible then
+                popup.Visible = false
+            else
+                local outro = gui:FindFirstChild("FrutasPopup")
+                if outro then outro.Visible = false end
+                pendente = nil
+                atualizarMarcas()
+                falaStatus("Toque em um estilo para comprar.", COR_TEXTO_SUB)
+                popup.Visible = true
+            end
+        end)
+        voltarBtn.MouseButton1Click:Connect(function() vibrar(); popup.Visible = false end)
+        atualizarBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            pendente = nil
+            atualizarMarcas()
+            falaStatus("Lista atualizada.", COR_TEXTO_SUB)
+        end)
+        atualizarMarcas()
+    end
+
+    contShop.CanvasSize = UDim2.new(0, 0, 0, 430)
 end
 -- ===================== FIM AUTO BUY BAIT =====================
 
@@ -39453,7 +39620,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
         local locationTab = frame:FindFirstChild("ContainerAba_location")
         if locationTab then
             -- Ações pontuais usam toggle momentâneo e voltam sozinhas para desligado.
-            criarToggleAcaoUnica(locationTab, "AcaoReentrarServidor", "Reentrar no servidor", "rejoin")
             criarToggleAcaoUnica(locationTab, "AcaoTrocarServidor", "Trocar de servidor", "serverhop")
 
             locationTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(locationTab) + 5)
