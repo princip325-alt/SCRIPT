@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.207
+-- VERSÃO: 1.208
 -- DATA: 18/11/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -4656,14 +4656,9 @@ do
     local alturaModelo = nil
     local alturaBaseY = 0
 
-    -- Altura por FISICA (sem teleporte): um LinearVelocity segura a altura e, se a Velocidade do Barco
-    -- estiver ligada, empurra o barco pra frente. O servidor aceita isso como movimento normal (sem tremer/voltar).
-    local alturaLV, alturaAtt = nil, nil
-
-    local function limparAlturaFisica()
-        if alturaLV then pcall(function() alturaLV:Destroy() end); alturaLV = nil end
-        if alturaAtt then pcall(function() alturaAtt:Destroy() end); alturaAtt = nil end
-    end
+    -- Altura: sobe o barco SO no eixo Y (como na versao que funcionava) e, se a Velocidade do Barco estiver ligada,
+    -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
+    local function limparAlturaFisica() end
 
     local function atualizarAltura()
         local char = player.Character
@@ -4672,51 +4667,26 @@ do
         local modelo = seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat)
         if not modelo then
             alturaModelo = nil
-            limparAlturaFisica()
             return
         end
         if modelo ~= alturaModelo then
-            limparAlturaFisica()
             alturaModelo = modelo
             alturaBaseY = modelo:GetPivot().Position.Y
         end
-        if not alturaLV or not alturaLV.Parent or not alturaAtt or not alturaAtt.Parent then
-            limparAlturaFisica()
-            alturaAtt = Instance.new("Attachment")
-            alturaAtt.Name = "AlturaAtt"
-            alturaAtt.Parent = seat
-            alturaLV = Instance.new("LinearVelocity")
-            alturaLV.Name = "AlturaLV"
-            alturaLV.Attachment0 = alturaAtt
-            alturaLV.RelativeTo = Enum.ActuatorRelativeTo.World
-            alturaLV.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-            alturaLV.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-            alturaLV.MaxAxesForce = Vector3.new(0, 0, 0)
-            alturaLV.VectorVelocity = Vector3.new(0, 0, 0)
-            alturaLV.Parent = seat
-        end
+        aplicarAltura(modelo, seat, alturaBaseY + alturaValue)
 
-        local forca = math.max(seat.AssemblyMass, 1) * 1000
-        local erro = (alturaBaseY + alturaValue) - modelo:GetPivot().Position.Y
-        local vy = 0
-        if math.abs(erro) > 0.5 then vy = math.clamp(erro * 4, -120, 120) end
-
-        -- Horizontal: so assume o controle quando a Velocidade do Barco esta ligada e voce esta acelerando
-        local vx, vz, fx, fz = 0, 0, 0, 0
-        if BarcoShared.ativo and BarcoShared.valor > 0 then
+        if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
             local throttle = seat.Throttle
             if throttle ~= 0 then
                 local look = seat.CFrame.LookVector
                 local flat = Vector3.new(look.X, 0, look.Z)
                 if flat.Magnitude > 0.01 then
                     local dir = flat.Unit * (throttle > 0 and 1 or -1)
-                    vx, vz = dir.X * BarcoShared.valor, dir.Z * BarcoShared.valor
-                    fx, fz = forca, forca
+                    local v = seat.AssemblyLinearVelocity
+                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * BarcoShared.valor, v.Y, dir.Z * BarcoShared.valor)
                 end
             end
         end
-        alturaLV.VectorVelocity = Vector3.new(vx, vy, vz)
-        alturaLV.MaxAxesForce = Vector3.new(fx, forca, fz)
     end
 
     alturaBtn.MouseButton1Click:Connect(function()
