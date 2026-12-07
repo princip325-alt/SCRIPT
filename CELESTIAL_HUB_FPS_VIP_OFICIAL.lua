@@ -387,17 +387,16 @@ local padding = Instance.new("UIPadding", openBtn)
 padding.PaddingTop = UDim.new(0, 4)
 
 local sidebar = Instance.new("ScrollingFrame", frame)
-sidebar.Size = UDim2.new(0, 76, 1, -58)
-sidebar.Position = UDim2.new(0, 10, 0, 48)
+sidebar.Size = UDim2.new(1, -106, 0, 46)
+sidebar.Position = UDim2.new(0, 96, 0, 48)
 sidebar.BackgroundColor3 = COR_PAINEL
 sidebar.BackgroundTransparency = 0.3
 sidebar.BorderSizePixel = 0
-sidebar.CanvasSize = UDim2.new(0, 0, 0, 306)
+sidebar.CanvasSize = UDim2.new(0, 22 * 61 + 2, 0, 0)
 sidebar.ScrollBarThickness = 0
-sidebar.ScrollingDirection = Enum.ScrollingDirection.Y
+sidebar.ScrollingDirection = Enum.ScrollingDirection.X
 sidebar.ElasticBehavior = Enum.ElasticBehavior.Never
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
-aplicarScrollCustomizado(sidebar)
 
 local contentScrolls = {}
 
@@ -492,12 +491,12 @@ local ABAS_COM_CONTEUDO = {
 local bolinhasVerdes = {}
 local bordasRGBAbas = {}
 do
-    sidebar.Position = UDim2.new(0, 10, 0, 82)
-    sidebar.Size = UDim2.new(0, 76, 1, -92)
+    sidebar.Position = UDim2.new(0, 96, 0, 48)
+    sidebar.Size = UDim2.new(1, -106, 0, 46)
     local pesquisa = Instance.new("TextBox", frame)
     pesquisa.Name = "PesquisaAbas"
-    pesquisa.Size = UDim2.new(0, 76, 0, 32)
-    pesquisa.Position = UDim2.new(0, 10, 0, 48)
+    pesquisa.Size = UDim2.new(0, 76, 0, 34)
+    pesquisa.Position = UDim2.new(0, 10, 0, 54)
     pesquisa.BackgroundColor3 = COR_CARD
  pesquisa.TextColor3 = COR_TEXTO
  pesquisa.PlaceholderText = "PESQUISAR"
@@ -517,7 +516,7 @@ do
     local limparBtn = Instance.new("TextButton", frame)
     limparBtn.Name = "LimparPesquisa"
     limparBtn.Size = UDim2.new(0, 20, 0, 20)
-    limparBtn.Position = UDim2.new(0, 62, 0, 54)
+    limparBtn.Position = UDim2.new(0, 62, 0, 61)
     limparBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
  limparBtn.Text = "X"
  limparBtn.TextColor3 = COR_TEXTO
@@ -559,11 +558,12 @@ do
         -- A borda RGB pertence à moldura da aba; o texto fica em um botão interno sem borda.
         local molduraAba = Instance.new("Frame", sidebar)
         molduraAba.Name = "MolduraAba_" .. chave
-        molduraAba.Size = UDim2.new(1, -4, 0, 40)
-        molduraAba.Position = UDim2.new(0, 2, 0, yBase + (i - 1) * 48)
+        -- 5 abas visíveis por vez (barra de 304px, 61px cada); arrastando pro lado aparecem as outras.
+        molduraAba.Size = UDim2.new(0, 57, 0, 40)
+        molduraAba.Position = UDim2.new(0, 2 + (i - 1) * 61, 0, 3)
         molduraAba.BackgroundColor3 = COR_PAINEL
         molduraAba.BorderSizePixel = 0
-        molduraAba:SetAttribute("Ord", yBase + (i - 1) * 48)
+        molduraAba:SetAttribute("Ord", i)
         Instance.new("UICorner", molduraAba).CornerRadius = UDim.new(0, 8)
         local bordaAbaRGB = Instance.new("UIStroke", molduraAba)
         bordaAbaRGB.Thickness = 1.5
@@ -602,8 +602,8 @@ do
         
         local cont = Instance.new("ScrollingFrame", frame)
         cont.Name = "ContainerAba_" .. chave
-        cont.Size = UDim2.new(0, 302, 1, -58)
-        cont.Position = UDim2.new(0, 98, 0, 48)
+        cont.Size = UDim2.new(1, -20, 1, -106)
+        cont.Position = UDim2.new(0, 10, 0, 98)
         cont.BackgroundColor3 = COR_PAINEL
         cont.BackgroundTransparency = 0.3
         cont.BorderSizePixel = 0
@@ -636,15 +636,15 @@ do
             end
         end
         table.sort(lista, function(a, b) return a:GetAttribute("Ord") < b:GetAttribute("Ord") end)
-        local y = 8
+        local idx = 0
         for _, molduraAba in ipairs(lista) do
             local btn = molduraAba:FindFirstChildWhichIsA("TextButton")
             local nome = btn and string.lower(btn.Text):gsub("%s+", " ") or ""
             local ok = (q == "") or (string.find(nome, q, 1, true) ~= nil)
             molduraAba.Visible = ok
-            if ok then molduraAba.Position = UDim2.new(0, 2, 0, y); y = y + 48 end
+            if ok then molduraAba.Position = UDim2.new(0, 2 + idx * 61, 0, 3); idx = idx + 1 end
         end
-        sidebar.CanvasSize = UDim2.new(0, 0, 0, y + 4)
+        sidebar.CanvasSize = UDim2.new(0, math.max(5, idx) * 61 + 2, 0, 0)
     end
     pesquisa:GetPropertyChangedSignal("Text"):Connect(reorganizar)
     reorganizar()
