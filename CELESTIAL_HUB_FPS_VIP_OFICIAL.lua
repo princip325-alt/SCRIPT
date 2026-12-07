@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.205
+-- VERSÃO: 1.206
 -- DATA: 18/11/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -9,6 +9,31 @@ local player = game.Players.LocalPlayer
 local HapticService = game:GetService("HapticService")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
+-- [ADMIN/REFRESH] Guarda as conexoes de Heartbeat/RenderStepped/Stepped para o botao Refresh poder desligar os loops da versao antiga.
+do
+    local real = RunService
+    shared.CelestialConexoes = {}
+    local function envolver(sinal)
+        return setmetatable({}, {__index = function(_, k)
+            if k == "Connect" or k == "connect" then
+                return function(_, fn)
+                    local c = sinal:Connect(fn)
+                    table.insert(shared.CelestialConexoes, c)
+                    return c
+                end
+            end
+            local v = sinal[k]
+            if type(v) == "function" then return function(_, ...) return v(sinal, ...) end end
+            return v
+        end})
+    end
+    RunService = setmetatable({}, {__index = function(_, k)
+        local v = real[k]
+        if k == "Heartbeat" or k == "RenderStepped" or k == "Stepped" then return envolver(v) end
+        if type(v) == "function" then return function(_, ...) return v(real, ...) end end
+        return v
+    end})
+end
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VirtualUser = game:GetService("VirtualUser")
 local TweenService = game:GetService("TweenService")
@@ -399,7 +424,7 @@ sidebar.ElasticBehavior = Enum.ElasticBehavior.Never
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
 
 -- A rolagem das abas é feita à mão: as abas ficam num quadro interno que é deslocado para os lados.
-shared.CelestialAbas = { x = 0, largura = 88 + 22 * 61 }
+shared.CelestialAbas = { x = 0, largura = 88 + 23 * 61 }
 shared.CelestialAbas.inner = Instance.new("Frame", sidebar)
 shared.CelestialAbas.inner.Name = "AbasInner"
 shared.CelestialAbas.inner.BackgroundTransparency = 1
@@ -593,7 +618,7 @@ local ABAS_COM_CONTEUDO = {
     idiomas = true, info = true, zoom = true, graficos = true, status = true,
     farmset = true, multifarm = true, seaevent = true, location = true,
     fruit = true, settings = true, pvp = true, main = true, shop = true,
-    raid = true, hide = true, comandos = true, keyboard = true
+    raid = true, hide = true, comandos = true, keyboard = true, admin = true
 }
 local bolinhasVerdes = {}
 local bordasRGBAbas = {}
@@ -658,6 +683,7 @@ do
         {"settings","🛠️\nSETTINGS","🛠️ SETTINGS"},
         {"comandos","⌘\nCOMANDOS","⌘ COMANDOS"},
         {"keyboard","⌨️\nKEYBOARD","KEYBOARD"},
+        {"admin","🛡️\nADMIN","🛡️ ADMIN"},
     }
     local yBase = 8
     for i, d in ipairs(novas) do
@@ -764,6 +790,89 @@ do
     pesquisa:GetPropertyChangedSignal("Text"):Connect(reorganizar)
     reorganizar()
     selecionarAba("info")
+end
+
+-- ===================== ABA ADMIN: REFRESH (ATUALIZAR SCRIPT PELO GITHUB) =====================
+do
+    local URL_SCRIPT = "https://raw.githubusercontent.com/princip325-alt/SCRIPT/refs/heads/main/CELESTIAL_HUB_FPS_VIP_OFICIAL.lua"
+    local contAdmin = frame:FindFirstChild("ContainerAba_admin")
+    if contAdmin then
+        local molduraRefresh = criarMoldura(contAdmin, 40, 135, "Atualizar Script")
+        local A = { ocupado = false }
+
+        local desc = Instance.new("TextLabel", molduraRefresh)
+        desc.Size = UDim2.new(1, -20, 0, 28)
+        desc.Position = UDim2.new(0, 10, 0, 28)
+        desc.BackgroundTransparency = 1
+        desc.Text = "Baixa a versão mais nova do GitHub e reinicia o script."
+        desc.TextColor3 = COR_TEXTO_SUB
+        desc.Font = FONTE_TEXTO
+        desc.TextSize = 11
+        desc.TextWrapped = true
+        desc.TextXAlignment = Enum.TextXAlignment.Left
+
+        A.btn = Instance.new("TextButton", molduraRefresh)
+        A.btn.Size = UDim2.new(1, -20, 0, 34)
+        A.btn.Position = UDim2.new(0, 10, 0, 62)
+        A.btn.BackgroundColor3 = COR_BOTAO_ATIVO
+        A.btn.Text = "🔄 Refresh"
+        A.btn.TextColor3 = COR_TEXTO
+        A.btn.Font = FONTE_TITULO
+        A.btn.TextSize = 13
+        Instance.new("UICorner", A.btn).CornerRadius = UDim.new(0, 8)
+        addWhiteStroke(A.btn)
+
+        A.msg = Instance.new("TextLabel", molduraRefresh)
+        A.msg.Size = UDim2.new(1, -20, 0, 30)
+        A.msg.Position = UDim2.new(0, 10, 0, 100)
+        A.msg.BackgroundTransparency = 1
+        A.msg.Text = ""
+        A.msg.TextColor3 = COR_TEXTO
+        A.msg.Font = FONTE_TEXTO
+        A.msg.TextSize = 11
+        A.msg.TextWrapped = true
+        A.msg.TextXAlignment = Enum.TextXAlignment.Center
+
+        local function aviso(texto, cor)
+            A.msg.TextColor3 = cor
+            A.msg.Text = texto
+        end
+
+        A.btn.MouseButton1Click:Connect(function()
+            vibrar()
+            if A.ocupado then return end
+            A.ocupado = true
+            aviso("Baixando atualização...", COR_TEXTO)
+            task.spawn(function()
+                -- ?t= evita pegar a copia antiga que o GitHub guarda em cache
+                local ok, src = pcall(function()
+                    return game:HttpGet(URL_SCRIPT .. "?t=" .. tostring(os.time()))
+                end)
+                if not ok or type(src) ~= "string" or #src < 1000 then
+                    aviso("Falha ao baixar. Verifique o link/internet.", COR_ALERTA)
+                    A.ocupado = false
+                    return
+                end
+                -- Compila ANTES de fechar qualquer coisa: se a versao nova tiver erro, a atual continua funcionando.
+                local fn, erro = loadstring(src)
+                if not fn then
+                    aviso("Script novo com erro. Mantida a versão atual.", COR_ALERTA)
+                    warn("[Admin Refresh] " .. tostring(erro))
+                    A.ocupado = false
+                    return
+                end
+                aviso("Reiniciando...", Color3.fromRGB(0, 220, 0))
+                task.wait(0.4)
+                -- Desliga os loops da versao antiga e fecha a interface atual
+                for _, c in ipairs(shared.CelestialConexoes or {}) do
+                    pcall(function() c:Disconnect() end)
+                end
+                shared.CelestialConexoes = {}
+                pcall(function() gui:Destroy() end)
+                task.defer(fn)
+            end)
+        end)
+    end
 end
 
 -- ===================== IDIOMAS / TRADUÇÃO AUTOMÁTICA =====================
