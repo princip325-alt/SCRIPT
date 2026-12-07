@@ -407,7 +407,7 @@ shared.CelestialAbas.inner.BorderSizePixel = 0
 shared.CelestialAbas.inner.Size = UDim2.new(0, shared.CelestialAbas.largura, 1, 0)
 shared.CelestialAbas.inner.Position = UDim2.new(0, 0, 0, 0)
 
--- Rolagem horizontal das abas: barra deitada embaixo (dá pra arrastar) + arrastar a própria barra de abas.
+-- Rolagem horizontal das abas: arrasta-se pela própria barra de abas; a linha embaixo só indica a posição.
 do
     local trilhoAbas = Instance.new("Frame", frame)
     trilhoAbas.Name = "TrilhoAbas"
@@ -464,26 +464,15 @@ do
         return pos.X >= c.X and pos.X <= c.X + t.X and pos.Y >= c.Y - folgaY and pos.Y <= c.Y + t.Y + folgaY
     end
 
-    local modoArraste = nil -- "barra" (arrastando as abas) ou "trilho" (arrastando a barrinha)
+    local modoArraste = nil -- "barra" enquanto arrasta a barra de abas
     local inicioX, inicioCanvas = 0, 0
-
-    local function moverPeloTrilho(x)
-        local larguraTrilho = trilhoAbas.AbsoluteSize.X
-        local larguraPolegar = polegarAbas.AbsoluteSize.X
-        local livre = larguraTrilho - larguraPolegar
-        if livre <= 0 then return end
-        local p = math.clamp((x - trilhoAbas.AbsolutePosition.X - larguraPolegar / 2) / livre, 0, 1)
-        ab.definirX(p * ab.maximo())
-    end
 
     UserInputService.InputBegan:Connect(function(input)
         if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
         if not frame.Visible then return end
         local pos = input.Position
-        if dentro(pos, trilhoAbas, 8) then
-            modoArraste = "trilho"
-            moverPeloTrilho(pos.X)
-        elseif dentro(pos, sidebar) then
+        -- Só dá para arrastar pela própria barra de abas; a linha embaixo é só um indicador.
+        if dentro(pos, sidebar) then
             modoArraste = "barra"
             ab.arrastou = false
             inicioX = pos.X
@@ -493,9 +482,7 @@ do
     UserInputService.InputChanged:Connect(function(input)
         if not modoArraste then return end
         if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
-        if modoArraste == "trilho" then
-            moverPeloTrilho(input.Position.X)
-        else
+        do
             -- Passou de 8px: é arraste, então o toque não pode selecionar nenhuma aba.
             if math.abs(input.Position.X - inicioX) > 8 then ab.arrastou = true end
             ab.definirX(inicioCanvas - (input.Position.X - inicioX))
