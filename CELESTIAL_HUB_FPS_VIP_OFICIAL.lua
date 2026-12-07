@@ -8903,7 +8903,7 @@ do
         local ESTILOS = {
             {nome = "Dark Step",       antigos = {"Black Leg"},       beli = 150000,  frag = 0,    args = {"BuyBlackLeg"}, npc = {"dark step", "black leg"}},
             {nome = "Electric",        antigos = {"Electro"},         beli = 500000,  frag = 0,    args = {"BuyElectro"}, npc = {"mad scientist", "electro"}},
-            {nome = "Water Kung Fu",   antigos = {"Fishman Karate"},  beli = 750000,  frag = 0,    args = {"BuyFishmanKarate"}, npc = {"water kung fu", "fishman karate"}},
+            {nome = "Water Kung Fu",   antigos = {"Fishman Karate"},  beli = 750000,  frag = 0,    args = {"BuyFishmanKarate"}, npc = {"water kung fu", "kung fu", "fishman karate"}},
             {nome = "Dragon Breath",   antigos = {"Dragon Claw"},     beli = 0,       frag = 1500, args = {"BlackbeardReward", "DragonClaw", "2"}, npc = {"sabi"}},
             {nome = "Superhuman",      antigos = {},                  beli = 3000000, frag = 0,    args = {"BuySuperhuman"}, npc = {"martial arts master", "superhuman"}},
             {nome = "Death Step",      antigos = {},                  beli = 2500000, frag = 5000, args = {"BuyDeathStep"}, npc = {"phoeyu", "death step"}},
@@ -9058,29 +9058,54 @@ do
             local beli, frag = valorDado("Beli"), valorDado("Fragments")
             if beli and e.beli > 0 and beli < e.beli then return "Beli insuficiente." end
             if frag and e.frag > 0 and frag < e.frag then return "Fragmentos insuficientes." end
-            return "Não comprou. Faltam requisitos (maestria/itens) ou a loja não aceitou."
+            return nil
+        end
+
+        -- Textos do modelo para comparar: Name, DisplayName do Humanoid e (se profundo) textos acima da cabeca. Tudo normalizado (sem acento, hifen, espaco).
+        local function textosDoModelo(m, profundo)
+            local partes = {norm(m.Name)}
+            local hum = m:FindFirstChildOfClass("Humanoid")
+            if hum and hum.DisplayName ~= "" then table.insert(partes, norm(hum.DisplayName)) end
+            if profundo then
+                local n = 0
+                for _, d in ipairs(m:GetDescendants()) do
+                    if d:IsA("TextLabel") and d.Text ~= "" then table.insert(partes, norm(d.Text)) end
+                    n = n + 1
+                    if n >= 60 then break end
+                end
+            end
+            return partes
         end
 
         -- Procura o NPC do estilo (workspace.NPCs primeiro; depois qualquer modelo com esse nome) e devolve o mais perto.
         local function acharNpc(e, root)
             local melhor, melhorDist = nil, math.huge
-            local function testar(m)
+            local kws = {}
+            for _, kw in ipairs(e.npc) do
+                local k = norm(kw)
+                if k ~= "" then table.insert(kws, k) end
+            end
+            local inimigos = workspace:FindFirstChild("Enemies")
+            local function testar(m, profundo)
                 if not (m:IsA("Model") or m:IsA("BasePart")) then return end
-                local n = string.lower(m.Name)
-                for _, kw in ipairs(e.npc) do
-                    if string.find(n, kw, 1, true) then
-                        local ok, pos = pcall(function() return m:GetPivot().Position end)
-                        if ok then
-                            local d = (pos - root.Position).Magnitude
-                            if d < melhorDist then melhor, melhorDist = {modelo = m, pos = pos}, d end
+                if inimigos and m:IsDescendantOf(inimigos) then return end
+                local textos = textosDoModelo(m, profundo)
+                for _, t in ipairs(textos) do
+                    for _, kw in ipairs(kws) do
+                        if string.find(t, kw, 1, true) then
+                            local ok, pos = pcall(function() return m:GetPivot().Position end)
+                            if ok then
+                                local d = (pos - root.Position).Magnitude
+                                if d < melhorDist then melhor, melhorDist = {modelo = m, pos = pos}, d end
+                            end
+                            return
                         end
-                        return
                     end
                 end
             end
             local pasta = workspace:FindFirstChild("NPCs")
             if pasta then
-                for _, m in ipairs(pasta:GetChildren()) do testar(m) end
+                for _, m in ipairs(pasta:GetChildren()) do testar(m, true) end
             end
             if not melhor then
                 local Jogadores = game:GetService("Players")
@@ -9088,8 +9113,16 @@ do
                 for _, m in ipairs(workspace:GetDescendants()) do
                     i = i + 1
                     if i % 3000 == 0 then task.wait() end
-                    if m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then testar(m) end
+                    if m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then testar(m, false) end
                 end
+            end
+            if not melhor then
+                -- Diagnostico no console (nao aparece na caixinha)
+                local lista = {}
+                if pasta then
+                    for _, m in ipairs(pasta:GetChildren()) do table.insert(lista, m.Name) end
+                end
+                warn("[Celestial] NPC nao achado para " .. e.nome .. ". NPCs na pasta: " .. table.concat(lista, " | "))
             end
             return melhor
         end
@@ -9160,12 +9193,15 @@ do
                 elseif not feito then
                     falaStatus("O jogo não respondeu. Tente de novo.", COR_ALERTA)
                 else
-                    local ret = ""
-                    if type(res) == "string" or type(res) == "number" or type(res) == "boolean" then
-                        ret = " [retorno: " .. string.sub(tostring(res), 1, 40) .. "]"
+                    if res ~= nil then warn("[Celestial] Retorno da compra de " .. e.nome .. ": " .. tostring(res)) end
+                    local motivo = motivoFalha(e)
+                    if motivo then
+                        falaStatus(motivo, COR_ALERTA)
+                    elseif not npc then
+                        falaStatus("NPC nao achado neste mar.", COR_ALERTA)
+                    else
+                        falaStatus("Nao comprou. Veja requisitos.", COR_ALERTA)
                     end
-                    local onde = npc and "" or " NPC não encontrado neste mar (tentei comprar daqui)."
-                    falaStatus(motivoFalha(e) .. onde .. ret, COR_ALERTA)
                 end
                 atualizarMarcas()
                 comprando = false
