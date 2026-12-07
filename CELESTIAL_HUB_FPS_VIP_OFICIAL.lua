@@ -8613,9 +8613,23 @@ do
         Instance.new("UICorner", frutasAtualizarBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(frutasAtualizarBtn)
 
+        -- Contador da proxima troca de estoque (ciclo de 4h do Blox Fruit Dealer), logo abaixo de Voltar/Atualizar.
+        local frutasContador = Instance.new("TextLabel")
+        frutasContador:SetAttribute("NaoTraduzir", true)
+        frutasContador.Name = "ContadorTroca"
+        frutasContador.Size = UDim2.new(1, -12, 0, 18)
+        frutasContador.Position = UDim2.new(0, 6, 0, 95)
+        frutasContador.BackgroundTransparency = 1
+        frutasContador.Text = "Proxima troca: --:--:--"
+        frutasContador.TextColor3 = COR_TEXTO_SUB
+        frutasContador.Font = FONTE_TEXTO
+        frutasContador.TextSize = 12
+        frutasContador.ZIndex = 10001
+        frutasContador.Parent = frutasPopup
+
         local frutasLista = Instance.new("ScrollingFrame", frutasPopup)
-        frutasLista.Size = UDim2.new(1, -12, 1, -100)
-        frutasLista.Position = UDim2.new(0, 6, 0, 96)
+        frutasLista.Size = UDim2.new(1, -12, 1, -122)
+        frutasLista.Position = UDim2.new(0, 6, 0, 118)
         frutasLista.BackgroundTransparency = 1
         frutasLista.BorderSizePixel = 0
         frutasLista.ScrollBarThickness = 3
@@ -8875,6 +8889,36 @@ do
             end)
         end
 
+        -- Contador: o estoque normal troca a cada 4h (14400s), alinhado ao relogio do servidor.
+        -- Ao virar o ciclo, espera 5s e recarrega a lista sozinho (se estiver aberta).
+        do
+            local CICLO_LOJA = 14400
+            local function agoraServidor()
+                local ok, t = pcall(function() return workspace:GetServerTimeNow() end)
+                if ok and type(t) == "number" then return t end
+                return os.time()
+            end
+            local cicloAtual = math.floor(agoraServidor() / CICLO_LOJA)
+            task.spawn(function()
+                while frutasPopup.Parent do
+                    local t = agoraServidor()
+                    local ciclo = math.floor(t / CICLO_LOJA)
+                    if ciclo ~= cicloAtual then
+                        cicloAtual = ciclo
+                        task.delay(5, function()
+                            if frutasPopup.Visible then carregarFrutas() end
+                        end)
+                    end
+                    if frutasPopup.Visible then
+                        local resta = math.max(0, (ciclo + 1) * CICLO_LOJA - t)
+                        frutasContador.Text = string.format("Proxima troca: %02d:%02d:%02d",
+                            math.floor(resta / 3600), math.floor((resta % 3600) / 60), math.floor(resta % 60))
+                    end
+                    task.wait(1)
+                end
+            end)
+        end
+
         abrirFrutasBtn.MouseButton1Click:Connect(function()
             vibrar()
             if frutasPopup.Visible then
@@ -9113,7 +9157,7 @@ do
                 for _, m in ipairs(workspace:GetDescendants()) do
                     i = i + 1
                     if i % 3000 == 0 then task.wait() end
-                    if (m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m)) or (m:IsA("BasePart") and not m.Parent:IsA("Model")) then testar(m, false) end
+                    if m.Parent and m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then testar(m, false) end
                 end
             end
             if not melhor then
@@ -9152,7 +9196,10 @@ do
             end
             comprando = true
             falaStatus("Procurando o NPC de " .. e.nome .. "...", COR_TEXTO_SUB)
+            -- Seguranca: se algo travar, libera os botoes depois de 30s.
+            task.delay(30, function() comprando = false end)
             task.spawn(function()
+              local okTudo, errTudo = pcall(function()
                 local npc = acharNpc(e, root)
                 local voltarPara = root.CFrame
                 local foi = false
@@ -9208,7 +9255,13 @@ do
                     end
                 end
                 atualizarMarcas()
-                comprando = false
+              end)
+              if not okTudo then
+                warn("[Celestial] Erro na compra de " .. e.nome .. ": " .. tostring(errTudo))
+                falaStatus("Erro ao comprar. Tente de novo.", COR_ALERTA)
+                pcall(atualizarMarcas)
+              end
+              comprando = false
             end)
         end
 
