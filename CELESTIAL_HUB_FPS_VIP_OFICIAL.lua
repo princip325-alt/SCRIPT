@@ -39866,6 +39866,13 @@ do
                 enginePronto = true
             end)
             engineCarregando = false
+            -- Se o motor de comandos já existe, ele está pronto, mesmo que alguma parte visual do
+            -- Infinite Yield tenha dado erro. Assim o toggle não precisa ser apertado duas vezes.
+            if type(execCmd) == "function" then
+                if not ok then warn("[Celestial Hub COMANDOS] " .. tostring(err)) end
+                enginePronto = true
+                return true
+            end
             if not ok then
                 warn("[Celestial Hub COMANDOS] " .. tostring(err))
                 return false
@@ -39913,14 +39920,16 @@ do
             end)
             return card, btn
         end
+        -- Sempre devolve true: se o motor falhar, o toggle continua no estado que você escolheu
+        -- (o erro aparece no console). Antes, devolver false desligava o toggle sozinho.
         local function rodarComando(comando)
             if not garantirEngine() then
                 warn("[Celestial Hub] Não foi possível iniciar o mecanismo de comandos.")
-                return false
+                return true
             end
             local ok, err = pcall(function() execCmd(comando, Players.LocalPlayer, true) end)
             if not ok then warn("[Celestial Hub] " .. tostring(err)) end
-            return ok
+            return true
         end
         local function criarToggleVisual(parent, nome, titulo, y, callback, altura)
             local card = Instance.new("Frame")
@@ -40595,9 +40604,57 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
         -- MULTIFARM: os controles entram logo após o último item existente.
         local multiTab = frame:FindFirstChild("ContainerAba_multifarm")
         if multiTab then
-            criarToggleComando(multiTab, "ToggleNoclipPersonagem", "Noclip do Personagem", proximoY(multiTab), "noclip", "unnoclip")
-            criarToggleComando(multiTab, "TogglePuloInfinito", "Pulo Infinito", proximoY(multiTab), "infjump", "uninfjump")
-            local _, definirPuloSegurado = criarToggleComando(multiTab, "TogglePuloSegurado", "Pulo Segurado (Subida Contínua)", proximoY(multiTab), "flyjump", "unflyjump")
+            -- Noclip, Pulo Infinito e Pulo Segurado agora rodam direto no hub (não dependem do motor de comandos).
+            local noclipConn = nil
+            local noclipPartes = {}
+            criarToggleVisual(multiTab, "ToggleNoclipPersonagem", "Noclip do Personagem", proximoY(multiTab), function(ativo)
+                if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
+                if ativo then
+                    noclipConn = Cx(RunService.Stepped, function()
+                        local char = player.Character
+                        if not char then return end
+                        for _, parte in ipairs(char:GetDescendants()) do
+                            if parte:IsA("BasePart") and parte.CanCollide then
+                                parte.CanCollide = false
+                                noclipPartes[parte] = true
+                            end
+                        end
+                    end)
+                else
+                    for parte in pairs(noclipPartes) do
+                        if parte.Parent then parte.CanCollide = true end
+                    end
+                    noclipPartes = {}
+                end
+            end, 64)
+
+            local infJumpConn = nil
+            local infJumpDebounce = false
+            criarToggleVisual(multiTab, "TogglePuloInfinito", "Pulo Infinito", proximoY(multiTab), function(ativo)
+                if infJumpConn then infJumpConn:Disconnect(); infJumpConn = nil end
+                infJumpDebounce = false
+                if ativo then
+                    infJumpConn = Cx(UserInputService.JumpRequest, function()
+                        if infJumpDebounce then return end
+                        infJumpDebounce = true
+                        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                        if hum and hum.Health > 0 then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+                        task.wait()
+                        infJumpDebounce = false
+                    end)
+                end
+            end, 64)
+
+            local puloSeguradoConn = nil
+            local _, definirPuloSegurado = criarToggleVisual(multiTab, "TogglePuloSegurado", "Pulo Segurado (Subida Contínua)", proximoY(multiTab), function(ativo)
+                if puloSeguradoConn then puloSeguradoConn:Disconnect(); puloSeguradoConn = nil end
+                if ativo then
+                    puloSeguradoConn = Cx(UserInputService.JumpRequest, function()
+                        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                        if hum and hum.Health > 0 then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+                    end)
+                end
+            end, 64)
             -- Ativa por padrão ao iniciar o script e mantém o toggle visual sincronizado.
             if definirPuloSegurado then
                 definirPuloSegurado(true, true)
