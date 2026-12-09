@@ -1067,9 +1067,11 @@ do
         tituloIdiomas.TextSize = 12
         tituloIdiomas.TextXAlignment = Enum.TextXAlignment.Left
 
-        local idiomaSelecionadoLabel = Instance.new("TextLabel", contIdiomas)
-        idiomaSelecionadoLabel.Size = UDim2.new(1, -20, 0, 34)
-        idiomaSelecionadoLabel.Position = UDim2.new(0, 10, 0, 48)
+        local molduraIdiomas = criarMoldura(contIdiomas, 48, 196, "Idiomas")
+
+        local idiomaSelecionadoLabel = Instance.new("TextLabel", molduraIdiomas)
+        idiomaSelecionadoLabel.Size = UDim2.new(1, -20, 0, 26)
+        idiomaSelecionadoLabel.Position = UDim2.new(0, 10, 0, 32)
         idiomaSelecionadoLabel.BackgroundTransparency = 1
         idiomaSelecionadoLabel.Text = "Idioma atual: Português"
         idiomaSelecionadoLabel.TextColor3 = COR_TEXTO_SUB
@@ -1077,9 +1079,9 @@ do
         idiomaSelecionadoLabel.TextSize = 12
         idiomaSelecionadoLabel.TextWrapped = true
 
-        local escolherIdiomaBtn = Instance.new("TextButton", contIdiomas)
+        local escolherIdiomaBtn = Instance.new("TextButton", molduraIdiomas)
         escolherIdiomaBtn.Size = UDim2.new(1, -20, 0, 42)
-        escolherIdiomaBtn.Position = UDim2.new(0, 10, 0, 92)
+        escolherIdiomaBtn.Position = UDim2.new(0, 10, 0, 64)
         escolherIdiomaBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         escolherIdiomaBtn.BackgroundTransparency = 1
         escolherIdiomaBtn.Text = "Selecionar idioma  ▼"
@@ -1089,9 +1091,9 @@ do
         Instance.new("UICorner", escolherIdiomaBtn).CornerRadius = UDim.new(0, 8)
         addWhiteStroke(escolherIdiomaBtn)
 
-        local avisoIdioma = Instance.new("TextLabel", contIdiomas)
+        local avisoIdioma = Instance.new("TextLabel", molduraIdiomas)
         avisoIdioma.Size = UDim2.new(1, -20, 0, 72)
-        avisoIdioma.Position = UDim2.new(0, 10, 0, 145)
+        avisoIdioma.Position = UDim2.new(0, 10, 0, 114)
         avisoIdioma.BackgroundTransparency = 1
         avisoIdioma.Text = "Escolha um idioma para traduzir automaticamente os textos da interface. Requer acesso HTTP do executor."
         avisoIdioma.TextColor3 = COR_TEXTO_SUB
@@ -1099,18 +1101,6 @@ do
         avisoIdioma.TextSize = 11
         avisoIdioma.TextWrapped = true
         avisoIdioma.TextYAlignment = Enum.TextYAlignment.Top
-
-        -- Contorno da aba de idiomas (igual ao das outras abas)
-        local contornoIdiomas = Instance.new("Frame", contIdiomas)
-        contornoIdiomas.Name = "ContornoIdiomas"
-        contornoIdiomas.Position = UDim2.new(0, 4, 0, 4)
-        contornoIdiomas.Size = UDim2.new(1, -8, 0, 224)
-        contornoIdiomas.BackgroundTransparency = 1
-        contornoIdiomas.BorderSizePixel = 0
-        contornoIdiomas.Active = false
-        contornoIdiomas.ZIndex = 0
-        Instance.new("UICorner", contornoIdiomas).CornerRadius = UDim.new(0, 10)
-        addWhiteStroke(contornoIdiomas)
 
         local dropdownIdioma = Instance.new("Frame", gui)
         dropdownIdioma.Name = "DropdownIdiomas"
@@ -1410,7 +1400,7 @@ do
             end)
         end)
         for _, obj in ipairs(gui:GetDescendants()) do observarObjeto(obj) end
-        contIdiomas.CanvasSize = UDim2.new(0, 0, 0, 235)
+        contIdiomas.CanvasSize = UDim2.new(0, 0, 0, 275)
     end
 end
 -- ===================== FIM IDIOMAS =====================
@@ -8558,6 +8548,130 @@ do
         end)
     end)
 
+    -- ===== AUTO VENDER FISH (Auto Vender Peixe) =====
+    -- Ao ligar, vende os peixes sozinho a cada 5 segundos. Ao desligar, para.
+    do
+        local molduraVender = criarMoldura(contShop, 0, 100, "Auto Vender Fish")
+        local venderBox, venderBtn = criarToggle(molduraVender)
+        local venderCircle = venderBox:FindFirstChild("Circle")
+
+        local venderStatus = Instance.new("TextLabel", molduraVender)
+        venderStatus.Size = UDim2.new(1, -20, 0, 30)
+        venderStatus.Position = UDim2.new(0, 10, 0, 66)
+        venderStatus.BackgroundTransparency = 1
+        venderStatus.Text = "Desligado. Toque no botão para vender os peixes automaticamente."
+        venderStatus.TextColor3 = COR_TEXTO_SUB
+        venderStatus.Font = FONTE_TEXTO
+        venderStatus.TextSize = 10
+        venderStatus.TextWrapped = true
+        venderStatus.TextXAlignment = Enum.TextXAlignment.Center
+
+        local INTERVALO_VENDA = 5
+        local venderAtivo = false
+        local venderId = 0
+        local remotoVenda = nil
+        local avisouCandidatos = false
+
+        -- Procura no jogo o remote que vende peixe (nome com "sell"/"sale" e "fish").
+        local function procurarRemotoVenda()
+            if remotoVenda and remotoVenda.Parent then return remotoVenda end
+            remotoVenda = nil
+            local raizes = {}
+            local modules = ReplicatedStorage:FindFirstChild("Modules")
+            local net = modules and modules:FindFirstChild("Net")
+            if net then table.insert(raizes, net) end
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            if remotes then table.insert(raizes, remotes) end
+            local candidatos = {}
+            local melhor, melhorNota = nil, 0
+            for _, raiz in ipairs(raizes) do
+                for _, o in ipairs(raiz:GetDescendants()) do
+                    if o:IsA("RemoteFunction") or o:IsA("RemoteEvent") then
+                        local n = string.lower(o.Name)
+                        local temFish = string.find(n, "fish", 1, true) or string.find(n, "peixe", 1, true)
+                        local temVenda = string.find(n, "sell", 1, true) or string.find(n, "sale", 1, true)
+                        if temFish or temVenda then table.insert(candidatos, o:GetFullName()) end
+                        if temFish and temVenda then
+                            local nota = string.find(n, "sellfish", 1, true) and 3 or 2
+                            if o:IsA("RemoteFunction") then nota = nota + 0.5 end
+                            if nota > melhorNota then melhor, melhorNota = o, nota end
+                        end
+                    end
+                end
+            end
+            if melhor then
+                remotoVenda = melhor
+                return melhor
+            end
+            if not avisouCandidatos then
+                avisouCandidatos = true
+                warn("[Celestial Hub VENDER FISH] Remote de venda de peixe não encontrado. Remotes parecidos: "
+                    .. (#candidatos > 0 and table.concat(candidatos, " | ") or "nenhum"))
+            end
+            return nil
+        end
+
+        local function venderPeixes()
+            local r = procurarRemotoVenda()
+            if not r then
+                return false, "Remote de venda de peixe não encontrado neste servidor."
+            end
+            local ok, res = pcall(function()
+                if r:IsA("RemoteFunction") then
+                    return r:InvokeServer()
+                else
+                    r:FireServer()
+                    return "enviado"
+                end
+            end)
+            if not ok then
+                return false, "Erro ao vender: " .. tostring(res)
+            end
+            local txt = (type(res) == "string" or type(res) == "number" or type(res) == "boolean") and tostring(res) or "ok"
+            if #txt > 40 then txt = string.sub(txt, 1, 40) .. "..." end
+            return true, "Venda enviada (" .. txt .. ")."
+        end
+
+        local function atualizarVisualVender()
+            TweenService:Create(venderBox, TweenInfo.new(0.15), {
+                BackgroundColor3 = venderAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)
+            }):Play()
+            if venderCircle then
+                TweenService:Create(venderCircle, TweenInfo.new(0.15), {
+                    Position = venderAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+                }):Play()
+            end
+        end
+
+        venderBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            venderAtivo = not venderAtivo
+            venderId = venderId + 1
+            atualizarVisualVender()
+            if not venderAtivo then
+                venderStatus.TextColor3 = COR_TEXTO_SUB
+                venderStatus.Text = "Desligado. Toque no botão para vender os peixes automaticamente."
+                return
+            end
+            local meuId = venderId
+            venderStatus.TextColor3 = COR_TEXTO_SUB
+            venderStatus.Text = "Ligado. Vendendo os peixes a cada " .. INTERVALO_VENDA .. " segundos..."
+            task.spawn(function()
+                while venderAtivo and venderId == meuId and venderStatus.Parent do
+                    local ok, msg = venderPeixes()
+                    if venderAtivo and venderId == meuId then
+                        venderStatus.TextColor3 = ok and COR_BOLINHA_VERDE or COR_ALERTA
+                        venderStatus.Text = msg
+                    end
+                    local t0 = os.clock()
+                    while venderAtivo and venderId == meuId and os.clock() - t0 < INTERVALO_VENDA do
+                        task.wait(0.2)
+                    end
+                end
+            end)
+        end)
+    end
+
     do -- Lista de frutas: pop-up com o estoque da loja do jogo (Blox Fruit Dealer)
         -- Preços em Beli (tabela do wiki, 42 frutas). Se o jogo informar o preço, ele tem prioridade.
         local FRUTAS = {
@@ -9934,7 +10048,7 @@ do
         atualizarMarcas()
     end
 
-    contShop.CanvasSize = UDim2.new(0, 0, 0, 515)
+    contShop.CanvasSize = UDim2.new(0, 0, 0, 625)
 end
 -- ===================== FIM AUTO BUY BAIT =====================
 
@@ -39731,319 +39845,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             -- Contorno do cartão (igual ao das outras abas)
             addWhiteStroke(keyboardCard)
 
-            -- =====================================================
-            -- MOUSE VIRTUAL: seta que você arrasta até o ponto desejado
-            -- e, ao apertar CLICAR, o clique acontece onde a seta está.
-            -- =====================================================
-            local mouseWidget
-            local MOUSE_PONTA = Vector2.new(3, 3) -- ponto exato do clique (bolinha vermelha)
-            local CLIQUE_TOQUE_ID = 7
-            local AUTO_CLIQUE_INTERVALO = 5 -- segundos entre cada clique automático
-            local autoCliqueAtivo = false
-            local autoCliqueId = 0
-            local iconeAntesAuto = nil
-            local pararAutoClique -- definido dentro do mouse virtual
-
-            -- Aciona direto um botão da tela que esteja sob a bolinha vermelha.
-            -- Não move cursor nenhum e não depende de coordenadas do mouse virtual.
-            local function dispararBotao(btn)
-                if type(getconnections) ~= "function" then return false end
-                local total = 0
-                for _, nome in ipairs({"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated"}) do
-                    local ok, conexoes = pcall(getconnections, btn[nome])
-                    if ok and type(conexoes) == "table" then
-                        for _, c in ipairs(conexoes) do
-                            if pcall(function() c:Fire() end) then total = total + 1 end
-                        end
-                    end
-                end
-                return total > 0
-            end
-
-            local function acionarBotaoSob(p)
-                if type(getconnections) ~= "function" then return false end
-                local ponta = mouseWidget and mouseWidget:FindFirstChild("Ponta")
-                if not ponta then return false end
-                local GuiServ = game:GetService("GuiService")
-                local function objetosEm(q)
-                    local ok, r = pcall(function() return GuiServ:GetGuiObjectsAtPosition(q.X, q.Y) end)
-                    if ok and type(r) == "table" then return r end
-                    return {}
-                end
-                local function temPonta(lista)
-                    for _, o in ipairs(lista) do
-                        if o == ponta then return true end
-                    end
-                    return false
-                end
-                -- Descobre o espaço de coordenadas certo usando a própria bolinha como referência.
-                local inset = GuiServ:GetGuiInset()
-                local lista = nil
-                for _, d in ipairs({Vector2.new(0, 0), Vector2.new(0, inset.Y), Vector2.new(0, -inset.Y)}) do
-                    local l = objetosEm(p + d)
-                    if temPonta(l) then lista = l; break end
-                end
-                if not lista then return false end
-                for _, o in ipairs(lista) do
-                    if not o:IsDescendantOf(mouseWidget) then
-                        if o:IsA("GuiButton") then
-                            return dispararBotao(o)
-                        elseif o.Active then
-                            return false
-                        end
-                    end
-                end
-                return false
-            end
-
-            local function clicarNaSeta()
-                if not mouseWidget then return end
-                local p = mouseWidget.AbsolutePosition + MOUSE_PONTA
-                -- 1) Botão da tela sob a bolinha: aciona direto.
-                local okBtn, acionou = pcall(acionarBotaoSob, p)
-                if okBtn and acionou then return end
-                -- 2) Senão, toque virtual na posição da bolinha.
-                local ok, vim = pcall(function() return game:GetService("VirtualInputManager") end)
-                if not ok or not vim then
-                    warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
-                    return
-                end
-                -- Toque virtual exatamente na bolinha vermelha. Não move o cursor do mouse,
-                -- então nenhuma segunda seta aparece na tela.
-                local okToque = pcall(function()
-                    vim:SendTouchEvent(CLIQUE_TOQUE_ID, 0, p.X, p.Y)
-                    task.wait(0.06)
-                    vim:SendTouchEvent(CLIQUE_TOQUE_ID, 2, p.X, p.Y)
-                end)
-                if not okToque then
-                    warn("[Celestial Hub MOUSE] Este executor não aceita toque virtual.")
-                end
-            end
-
-            local function criarMouseVirtual()
-                local w = Instance.new("Frame")
-                w.Name = "CelestialHubMouse"
-                w.Size = UDim2.new(0, 150, 0, 124)
-                w.AnchorPoint = Vector2.new(0, 0)
-                w.Position = UDim2.new(0, math.floor(gui.AbsoluteSize.X * 0.5), 0, math.floor(gui.AbsoluteSize.Y * 0.5))
-                w.BackgroundTransparency = 1
-                w.BorderSizePixel = 0
-                w.Active = false
-                w.Visible = false
-                w.ZIndex = 300
-                w.Parent = gui
-
-                local seta = Instance.new("TextLabel")
-                seta.Name = "Seta"
-                seta.Size = UDim2.new(0, 30, 0, 30)
-                seta.Position = UDim2.new(0, -1, 0, -12)
-                seta.BackgroundTransparency = 1
-                seta.Text = "↖"
-                seta.TextColor3 = Color3.fromRGB(255, 255, 255)
-                seta.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-                seta.TextStrokeTransparency = 0
-                seta.Font = FONTE_TITULO
-                seta.TextSize = 34
-                seta.TextXAlignment = Enum.TextXAlignment.Left
-                seta.TextYAlignment = Enum.TextYAlignment.Top
-                seta.Active = false
-                seta.ZIndex = 301
-                seta.Parent = w
-
-                local ponto = Instance.new("Frame")
-                ponto.Name = "Ponta"
-                ponto.Size = UDim2.new(0, 6, 0, 6)
-                ponto.Position = UDim2.new(0, 0, 0, 0)
-                ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-                ponto.BorderSizePixel = 0
-                ponto.Active = false
-                ponto.ZIndex = 302
-                ponto.Parent = w
-                Instance.new("UICorner", ponto).CornerRadius = UDim.new(1, 0)
-
-                local mover = Instance.new("TextButton")
-                mover.Name = "Mover"
-                mover.Size = UDim2.new(0, 80, 0, 36)
-                mover.Position = UDim2.new(0, 35, 0, 82)
-                mover.BackgroundColor3 = COR_BOTAO_ATIVO
-                mover.Text = "MOVER"
-                mover.TextColor3 = COR_TEXTO
-                mover.Font = FONTE_TITULO
-                mover.TextSize = 15
-                mover.AutoButtonColor = true
-                mover.ZIndex = 302
-                mover.Parent = w
-                Instance.new("UICorner", mover).CornerRadius = UDim.new(0, 8)
-                addWhiteStroke(mover)
-
-                local clicar = Instance.new("TextButton")
-                clicar.Name = "Clicar"
-                clicar.Size = UDim2.new(0, 68, 0, 36)
-                clicar.Position = UDim2.new(0, 6, 0, 38)
-                clicar.BackgroundColor3 = Color3.fromRGB(0, 150, 70)
-                clicar.Text = "CLICAR"
-                clicar.TextColor3 = COR_TEXTO
-                clicar.Font = FONTE_TITULO
-                clicar.TextSize = 12
-                clicar.ZIndex = 302
-                clicar.Parent = w
-                Instance.new("UICorner", clicar).CornerRadius = UDim.new(0, 8)
-                addWhiteStroke(clicar)
-
-                local parar = Instance.new("TextButton")
-                parar.Name = "Parar"
-                parar.Size = UDim2.new(0, 68, 0, 36)
-                parar.Position = UDim2.new(0, 76, 0, 38)
-                parar.BackgroundColor3 = Color3.fromRGB(190, 45, 45)
-                parar.Text = "PARAR"
-                parar.TextColor3 = COR_TEXTO
-                parar.Font = FONTE_TITULO
-                parar.TextSize = 12
-                parar.ZIndex = 302
-                parar.Parent = w
-                Instance.new("UICorner", parar).CornerRadius = UDim.new(0, 8)
-                addWhiteStroke(parar)
-
-                -- Arrastar pelo botão MOVER
-                -- Usa só o movimento (Delta) do MESMO dedo/mouse que apertou o MOVER. Assim outro
-                -- dedo na tela (câmera/joystick) não puxa a seta e não há desvio de coordenadas.
-                -- Enquanto arrasta, os toques são "engolidos" para a câmera do jogo não mexer junto.
-                local ACAO_ARRASTO = "CelestialHubMouseArrasto"
-                local function bloquearJogo()
-                    pcall(function()
-                        game:GetService("ContextActionService"):BindActionAtPriority(
-                            ACAO_ARRASTO,
-                            function() return Enum.ContextActionResult.Sink end,
-                            false, 9999,
-                            Enum.UserInputType.Touch, Enum.UserInputType.MouseMovement,
-                            Enum.UserInputType.MouseButton1, Enum.UserInputType.MouseWheel
-                        )
-                    end)
-                end
-                local function liberarJogo()
-                    pcall(function() game:GetService("ContextActionService"):UnbindAction(ACAO_ARRASTO) end)
-                end
-
-                local arrastando, entradaArrasto, idArrasto = false, nil, 0
-                Cx(mover.InputBegan, function(input)
-                    if arrastando then return end
-                    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-                        arrastando = true
-                        entradaArrasto = input
-                        idArrasto = idArrasto + 1
-                        local meuId = idArrasto
-                        bloquearJogo()
-                        -- Segurança: se o fim do toque nunca chegar, libera o jogo depois de 30s.
-                        task.spawn(function()
-                            local t0 = os.clock()
-                            while arrastando and idArrasto == meuId and os.clock() - t0 < 30 do task.wait(0.25) end
-                            if idArrasto == meuId then
-                                arrastando = false
-                                entradaArrasto = nil
-                                liberarJogo()
-                            end
-                        end)
-                    end
-                end)
-                Cx(UserInputService.InputChanged, function(input)
-                    if not arrastando or not entradaArrasto then return end
-                    local mesmo = false
-                    if entradaArrasto.UserInputType == Enum.UserInputType.Touch then
-                        mesmo = (input == entradaArrasto)
-                    else
-                        mesmo = (input.UserInputType == Enum.UserInputType.MouseMovement)
-                    end
-                    if mesmo then
-                        local tela = gui.AbsoluteSize
-                        local x = math.clamp(w.Position.X.Offset + input.Delta.X, 0, math.max(0, tela.X - 20))
-                        local y = math.clamp(w.Position.Y.Offset + input.Delta.Y, 0, math.max(0, tela.Y - 20))
-                        w.Position = UDim2.new(0, x, 0, y)
-                    end
-                end)
-                Cx(UserInputService.InputEnded, function(input)
-                    if not arrastando or not entradaArrasto then return end
-                    if input == entradaArrasto
-                        or (entradaArrasto.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1) then
-                        arrastando = false
-                        entradaArrasto = nil
-                        liberarJogo()
-                    end
-                end)
-                -- Se o mouse virtual for fechado no meio do arrasto, solta o jogo.
-                Cx(w:GetPropertyChangedSignal("Visible"), function()
-                    if not w.Visible then
-                        arrastando = false
-                        entradaArrasto = nil
-                        liberarJogo()
-                        if pararAutoClique then pararAutoClique() end
-                    end
-                end)
-
-                -- AUTOCLIQUE: CLICAR liga e clica a cada 5s onde a seta estiver; PARAR desliga.
-                local COR_CLICAR = Color3.fromRGB(0, 150, 70)
-                local COR_CLICAR_ATIVO = Color3.fromRGB(0, 210, 100)
-
-                pararAutoClique = function()
-                    if not autoCliqueAtivo then return end
-                    autoCliqueAtivo = false
-                    autoCliqueId = autoCliqueId + 1
-                    pcall(function()
-                        if iconeAntesAuto ~= nil then UserInputService.MouseIconEnabled = iconeAntesAuto end
-                    end)
-                    iconeAntesAuto = nil
-                    if clicar and clicar.Parent then
-                        clicar.Text = "CLICAR"
-                        clicar.BackgroundColor3 = COR_CLICAR
-                    end
-                    if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50) end
-                end
-
-                local function iniciarAutoClique()
-                    if autoCliqueAtivo then return end
-                    autoCliqueAtivo = true
-                    autoCliqueId = autoCliqueId + 1
-                    local meuId = autoCliqueId
-                    clicar.Text = "CLICANDO"
-                    clicar.BackgroundColor3 = COR_CLICAR_ATIVO
-                    task.spawn(function()
-                        while autoCliqueAtivo and autoCliqueId == meuId and w and w.Parent and w.Visible do
-                            if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(80, 255, 120) end
-                            pcall(clicarNaSeta)
-                            task.wait(0.15)
-                            if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50) end
-                            -- Espera o intervalo em fatias curtas para o PARAR responder na hora.
-                            local t0 = os.clock()
-                            while autoCliqueAtivo and autoCliqueId == meuId and os.clock() - t0 < AUTO_CLIQUE_INTERVALO do
-                                task.wait(0.1)
-                            end
-                        end
-                        if autoCliqueId == meuId then pararAutoClique() end
-                    end)
-                end
-
-                Cx(clicar.MouseButton1Click, function()
-                    vibrar()
-                    iniciarAutoClique()
-                end)
-                Cx(parar.MouseButton1Click, function()
-                    vibrar()
-                    pararAutoClique()
-                end)
-
-                return w
-            end
-
-            local mouseCard, mouseButton = criarAcaoUI(
-                keyboardTab, "AbrirMouseCelestial", "Mouse virtual Celestial Hub", proximoY(keyboardTab),
-                function(btn)
-                    if not mouseWidget then mouseWidget = criarMouseVirtual() end
-                    mouseWidget.Visible = not mouseWidget.Visible
-                    btn.Text = mouseWidget.Visible and "FECHAR MOUSE" or "ABRIR MOUSE"
-                end, 82
-            )
-            mouseButton.Text = "ABRIR MOUSE"
-            addWhiteStroke(mouseCard)
-
             keyboardTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(keyboardTab) + 5)
         end
 
@@ -40485,6 +40286,53 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             if definirPuloSegurado then
                 definirPuloSegurado(true, true)
             end
+            -- Ordem dos cartões: Auto Equipar Arma acima do Auto Haki; Noclip logo abaixo do Voar (Fly).
+            do
+                local function tituloDoCartao(fr)
+                    for _, c in ipairs(fr:GetChildren()) do
+                        if c:IsA("TextLabel") then return c.Text end
+                    end
+                    return ""
+                end
+                local cartoes = {}
+                for _, ch in ipairs(multiTab:GetChildren()) do
+                    if ch:IsA("Frame") and ch.Name ~= "CustomTrack" then table.insert(cartoes, ch) end
+                end
+                table.sort(cartoes, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
+                local arma, haki, fly, noclip
+                for _, c in ipairs(cartoes) do
+                    local t = tituloDoCartao(c)
+                    if c.Name == "ToggleNoclipPersonagem" then noclip = c
+                    elseif t == "Auto Equipar Arma" then arma = c
+                    elseif t == "Auto Haki (Buso)" then haki = c
+                    elseif t == "Voar (Fly)" then fly = c end
+                end
+                local function tirar(alvo)
+                    for i, c in ipairs(cartoes) do
+                        if c == alvo then table.remove(cartoes, i) return end
+                    end
+                end
+                local function indiceDe(alvo)
+                    for i, c in ipairs(cartoes) do
+                        if c == alvo then return i end
+                    end
+                    return nil
+                end
+                if arma and haki then
+                    tirar(arma)
+                    table.insert(cartoes, indiceDe(haki) or 1, arma)
+                end
+                if noclip and fly then
+                    tirar(noclip)
+                    table.insert(cartoes, (indiceDe(fly) or #cartoes) + 1, noclip)
+                end
+                local y = 40
+                for _, c in ipairs(cartoes) do
+                    c.Position = UDim2.new(0, 10, 0, y)
+                    y = y + c.Size.Y.Offset + 10
+                end
+            end
+
             -- Canvas calculado pelo conteúdo real (o valor fixo antigo podia cortar o fim da aba).
             local function ajustarCanvasMulti()
                 local fundo = 0
