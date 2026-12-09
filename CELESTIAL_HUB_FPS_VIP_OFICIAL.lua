@@ -7787,14 +7787,24 @@ do
             seguindoPlayer = true
             seguirBtn.Text = "PARAR DE SEGUIR"
             seguirBtn.BackgroundColor3 = Color3.fromRGB(180, 75, 75)
-            seguirConn = Cx(RunService.Heartbeat, function()
+            seguirConn = Cx(RunService.Heartbeat, function(dt)
                 if not seguindoPlayer then return end
                 local alvo = tpPlayerSelecionado
                 local alvoHrp = alvo and alvo.Character and alvo.Character:FindFirstChild("HumanoidRootPart")
                 local char = player.Character
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
                 if not alvoHrp or not hrp then return end
-                hrp.CFrame = alvoHrp.CFrame * CFrame.new(0, 0, 5)
+                -- Anda até o alvo na mesma velocidade do Teleport Player (200 studs/s), sem teleportar direto.
+                local destino = (alvoHrp.CFrame * CFrame.new(0, 0, 5)).Position
+                local faltando = destino - hrp.Position
+                local dist = faltando.Magnitude
+                if dist < 0.05 then
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    return
+                end
+                local passo = math.min(dist, 200 * (dt or 1 / 60))
+                local novaPos = hrp.Position + faltando.Unit * passo
+                hrp.CFrame = CFrame.lookAt(novaPos, alvoHrp.Position)
                 hrp.AssemblyLinearVelocity = Vector3.zero
             end)
         end)
@@ -9971,10 +9981,6 @@ do
                 falaStatus("Você já tem " .. e.nome .. ".", COR_BOLINHA_VERDE)
                 return
             end
-            if not noMarAtual(e) then
-                falaStatus(e.nome .. " só é ensinado no Mar " .. textoMares(e) .. ": " .. e.onde .. ". Você está no Mar " .. tostring(marAtual) .. ".", COR_ALERTA)
-                return
-            end
             local remotes = ReplicatedStorage:FindFirstChild("Remotes")
             local commF = remotes and remotes:FindFirstChild("CommF_")
             if not commF then
@@ -9993,35 +9999,46 @@ do
                 return
             end
             comprando = true
-            falaStatus("Procurando o NPC de " .. e.nome .. "...", COR_TEXTO_SUB)
+            -- Ao confirmar a compra, a telinha fecha e volta para a aba Shop normal
+            popup.Visible = false
+            pendente = nil
             -- Seguranca: se algo travar, libera os botoes depois de 30s.
             task.delay(30, function() comprando = false end)
             task.spawn(function()
               local okTudo, errTudo = pcall(function()
-                local npc = acharNpc(e, root)
-                local voltarPara = root.CFrame
-                local foi = false
-                if npc then
-                    falaStatus("Indo falar com " .. npc.modelo.Name .. "...", COR_TEXTO_SUB)
-                    pcall(function()
-                        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-                        root.CFrame = CFrame.new(npc.pos + Vector3.new(0, 3, 4))
+                -- Dispara a compra no servidor de onde você estiver (não precisa estar perto do NPC)
+                local function tentarCompra()
+                    local feito, res = false, nil
+                    local th = task.spawn(function()
+                        local ok, r = pcall(function() return commF:InvokeServer(table.unpack(e.args)) end)
+                        res = ok and r or nil
+                        feito = true
                     end)
-                    foi = true
-                    task.wait(0.8)
+                    local t0 = os.clock()
+                    while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
+                    if not feito then pcall(task.cancel, th) end
+                    task.wait(1)
+                    return feito, res
                 end
 
-                falaStatus("Comprando " .. e.nome .. "...", COR_TEXTO_SUB)
-                local feito, res = false, nil
-                local th = task.spawn(function()
-                    local ok, r = pcall(function() return commF:InvokeServer(table.unpack(e.args)) end)
-                    res = ok and r or nil
-                    feito = true
-                end)
-                local t0 = os.clock()
-                while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
-                if not feito then pcall(task.cancel, th) end
-                task.wait(1)
+                local voltarPara = root.CFrame
+                local foi = false
+                local npc = nil
+                local feito, res = tentarCompra()
+
+                -- Só se a compra direta não funcionou: vai até o NPC e tenta de novo
+                if not possui(e) then
+                    npc = acharNpc(e, root)
+                    if npc then
+                        pcall(function()
+                            root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                            root.CFrame = CFrame.new(npc.pos + Vector3.new(0, 3, 4))
+                        end)
+                        foi = true
+                        task.wait(0.8)
+                        feito, res = tentarCompra()
+                    end
+                end
 
                 -- Volta para onde voce estava
                 if foi then
