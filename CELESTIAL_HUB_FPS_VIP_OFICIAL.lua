@@ -121,6 +121,8 @@ do
             local e = Hub.instancias[i]
             pcall(function() e[1]:Destroy() end)
         end
+        -- 3b) fecha a janela do Admin 1 (pode estar direto no RobloxGui, fora de uma ScreenGui própria)
+        if type(_G.CelestialHubAdmin1Unload) == "function" then pcall(_G.CelestialHubAdmin1Unload) end
         -- 4) varredura final de interfaces com o nome do Hub
         Hub.limparGuis()
         -- 5) estado global
@@ -160,6 +162,20 @@ do
         if type(v) == "function" then return function(_, ...) return v(real, ...) end end
         return v
     end})
+
+    -- Serviços com eventos (UserInputService, Players): os Connect também ficam registrados,
+    -- assim o Refresh desliga atalhos e eventos da versão antiga
+    function Hub.servico(serv)
+        return setmetatable({}, {
+            __index = function(_, k)
+                local v = serv[k]
+                if typeof(v) == "RBXScriptSignal" then return envolver(v) end
+                if type(v) == "function" then return function(_, ...) return v(serv, ...) end end
+                return v
+            end,
+            __newindex = function(_, k, v) serv[k] = v end,
+        })
+    end
 end
 
 -- task/Instance com registro (todo o resto do script usa estes dois automaticamente)
@@ -182,7 +198,7 @@ local VirtualUser = game:GetService("VirtualUser")
 local TweenService = game:GetService("TweenService")
 local PlayersService = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
-local UserInputService = game:GetService("UserInputService")
+local UserInputService = Hub.servico(game:GetService("UserInputService"))
 local UserGameSettings = UserSettings():GetService("UserGameSettings")
 
 -- ===================== PROTEÇÃO ANT BAN (GUI HIDDEN) =====================
@@ -10207,7 +10223,7 @@ Services = setmetatable({}, {
 	end
 })
 
-Players = Services.Players
+Players = Hub.servico(Services.Players)
 UserInputService = Services.UserInputService
 TweenService = Services.TweenService
 HttpService = Services.HttpService
