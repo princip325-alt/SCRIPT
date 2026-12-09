@@ -4547,322 +4547,6 @@ do
             end)
         end)
     end
-
-    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
- local molduraBarco = criarMoldura(containerMar, 250, 100, "Velocidade do Barco")
-    local barcoInput = Instance.new("TextBox", molduraBarco)
-    barcoInput.Size = UDim2.new(0, 130, 0, 30)
-    barcoInput.Position = UDim2.new(0, 10, 0, 38)
-    barcoInput.BackgroundColor3 = COR_CARD
- barcoInput.TextColor3 = COR_TEXTO
- barcoInput.PlaceholderText = "1-400"
-    barcoInput.PlaceholderColor3 = COR_TEXTO_SUB
- barcoInput.Text = "400"
-    barcoInput.Font = FONTE_TEXTO
- barcoInput.TextSize = 11
-    barcoInput.ClearTextOnFocus = true
-    Instance.new("UICorner", barcoInput).CornerRadius = UDim.new(0, 6)
-    addWhiteStroke(barcoInput)
-    local barcoOkBtn = Instance.new("TextButton", molduraBarco)
-    barcoOkBtn.Size = UDim2.new(0, 90, 0, 30)
-    barcoOkBtn.Position = UDim2.new(1, -100, 0, 38)
-    barcoOkBtn.BackgroundColor3 = COR_BOTAO_ATIVO
- barcoOkBtn.Text = "OK"
- barcoOkBtn.TextColor3 = COR_TEXTO
-    barcoOkBtn.Font = FONTE_TEXTO
- barcoOkBtn.TextSize = 13
-    Instance.new("UICorner", barcoOkBtn).CornerRadius = UDim.new(0, 6)
-    addWhiteStroke(barcoOkBtn)
-    local barcoMsgLabel = Instance.new("TextLabel", molduraBarco)
-    barcoMsgLabel.Size = UDim2.new(1, -20, 0, 20)
-    barcoMsgLabel.Position = UDim2.new(0, 10, 0, 72)
-    barcoMsgLabel.BackgroundTransparency = 1
- barcoMsgLabel.Text = ""
- barcoMsgLabel.TextColor3 = COR_TEXTO
-    barcoMsgLabel.Font = FONTE_TEXTO
- barcoMsgLabel.TextSize = 11
- barcoMsgLabel.TextWrapped = true
- barcoMsgLabel.TextXAlignment = Enum.TextXAlignment.Center
-    local BARCO_MAX = 400
-    local barcoValue = 0
-    local barcoAtivo = false
-    local barcoLoop = nil
-    local origBarcoSpeed = {}
-    local function acharBarcoSeat()
-        local char = player.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then return hum.SeatPart end
-        local boats = workspace:FindFirstChild("Boats")
-        if boats then
-            for _, boat in ipairs(boats:GetChildren()) do
-                local owner = boat:FindFirstChild("Owner")
-                if owner then
-                    local v = owner.Value
-                    if v == player or v == player.Name or v == player.UserId then
-                        local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
-                        if seat then return seat end
-                    end
-                end
-            end
-        end
-        return nil
-    end
-    local function restaurarBarcos()
-        for seat, vel in pairs(origBarcoSpeed) do pcall(function() if seat and seat.Parent then seat.MaxSpeed = vel end end) end
-        origBarcoSpeed = {}
-    end
-    local function aplicarBarco()
-        local seat = acharBarcoSeat()
-        if seat then
-            if origBarcoSpeed[seat] == nil then origBarcoSpeed[seat] = seat.MaxSpeed end
-            if seat.MaxSpeed ~= barcoValue then seat.MaxSpeed = barcoValue end
-        end
-    end
-    local function desativarBarco()
-        barcoAtivo = false
-        BarcoShared.ativo = false
-        if barcoLoop then barcoLoop:Disconnect(); barcoLoop = nil end
-        restaurarBarcos()
-    end
-    barcoOkBtn.MouseButton1Click:Connect(function()
-        vibrar()
-        if barcoAtivo then
-            desativarBarco()
- barcoMsgLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
- barcoMsgLabel.Text = "Barco normal"
-            return
-        end
-        if not acharBarcoSeat() then
- barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
- barcoMsgLabel.Text = "Compre/chame seu barco primeiro!"
-            return
-        end
- local v = tonumber(barcoInput.Text)
-        if v and v > 0 then
-            if v > BARCO_MAX then
- barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
- barcoMsgLabel.Text = "Valor máximo é " .. BARCO_MAX .. "!"
-                return
-            end
-            barcoValue = v
-            barcoAtivo = true
-            BarcoShared.valor = v
-            BarcoShared.ativo = true
-            aplicarBarco()
-            barcoLoop = RunService.Heartbeat:Connect(aplicarBarco)
- barcoMsgLabel.TextColor3 = Color3.fromRGB(0, 220, 0)
- barcoMsgLabel.Text = "Barco " .. v .. " ativado"
-        else
- barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
- barcoMsgLabel.Text = "Valor invalido!"
-        end
-    end)
-
-    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
-    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
- local molduraAltura = criarMoldura(containerMar, 365, 105, "Altura do Barco")
-    local alturaInput = Instance.new("TextBox", molduraAltura)
-    alturaInput.Size = UDim2.new(0, 90, 0, 30)
-    alturaInput.Position = UDim2.new(0, 10, 0, 38)
-    alturaInput.BackgroundColor3 = COR_CARD
- alturaInput.TextColor3 = COR_TEXTO
- alturaInput.PlaceholderText = "1-175"
-    alturaInput.PlaceholderColor3 = COR_TEXTO_SUB
- alturaInput.Text = "175"
-    alturaInput.Font = FONTE_TEXTO
- alturaInput.TextSize = 11
-    alturaInput.ClearTextOnFocus = true
-    Instance.new("UICorner", alturaInput).CornerRadius = UDim.new(0, 6)
-    addWhiteStroke(alturaInput)
-    local alturaBox, alturaBtn = criarToggleDireita(molduraAltura, 33)
-    local alturaCircle = alturaBox:FindFirstChild("Circle")
-    local alturaMsg = Instance.new("TextLabel", molduraAltura)
-    alturaMsg.Size = UDim2.new(1, -20, 0, 18)
-    alturaMsg.Position = UDim2.new(0, 10, 0, 80)
-    alturaMsg.BackgroundTransparency = 1
- alturaMsg.Text = ""
- alturaMsg.TextColor3 = COR_TEXTO
-    alturaMsg.Font = FONTE_TEXTO
- alturaMsg.TextSize = 11
- alturaMsg.TextWrapped = true
- alturaMsg.TextXAlignment = Enum.TextXAlignment.Center
-    local alturaAtivo = false
-    local alturaValue = 0
-    local alturaLoop = nil
-    local alturaModelo = nil
-    local alturaBaseY = 0
-
-    -- Altura: sobe o barco SO no eixo Y (como na versao que funcionava) e, se a Velocidade do Barco estiver ligada,
-    -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
-    local function limparAlturaFisica() end
-
-    local function atualizarAltura()
-        local char = player.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local seat = hum and hum.SeatPart
-        local modelo = seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat)
-        if not modelo then
-            alturaModelo = nil
-            return
-        end
-        if modelo ~= alturaModelo then
-            alturaModelo = modelo
-            alturaBaseY = modelo:GetPivot().Position.Y
-        end
-        aplicarAltura(modelo, seat, alturaBaseY + alturaValue)
-
-        if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
-            local throttle = seat.Throttle
-            if throttle ~= 0 then
-                local look = seat.CFrame.LookVector
-                local flat = Vector3.new(look.X, 0, look.Z)
-                if flat.Magnitude > 0.01 then
-                    local dir = flat.Unit * (throttle > 0 and 1 or -1)
-                    local v = seat.AssemblyLinearVelocity
-                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * BarcoShared.valor, v.Y, dir.Z * BarcoShared.valor)
-                end
-            end
-        end
-    end
-
-    alturaBtn.MouseButton1Click:Connect(function()
-        vibrar()
-        if alturaAtivo then
-            alturaAtivo = false
-            if alturaLoop then alturaLoop:Disconnect(); alturaLoop = nil end
-            alturaModelo = nil
-            limparAlturaFisica()
-            TweenService:Create(alturaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(60, 60, 70)}):Play()
-            if alturaCircle then TweenService:Create(alturaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 3, 0.5, -10)}):Play() end
- alturaMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
- alturaMsg.Text = "Altura normal"
-            return
-        end
- local v = tonumber(alturaInput.Text)
-        if v and v > 0 then
-            if v > 175 then
- alturaMsg.TextColor3 = COR_ERRO_AZUL
- alturaMsg.Text = "Valor máximo é 175!"
- task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Valor máximo é 175!" then alturaMsg.Text = "" end end)
-                return
-            end
-            alturaValue = v
-            alturaAtivo = true
-            TweenService:Create(alturaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(0, 120, 220)}):Play()
-            if alturaCircle then TweenService:Create(alturaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 25, 0.5, -10)}):Play() end
-            alturaLoop = RunService.Heartbeat:Connect(atualizarAltura)
- alturaMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
- alturaMsg.Text = "Altura " .. v .. " ativada (velocidade preservada)"
-        else
- alturaMsg.TextColor3 = COR_ERRO_AZUL
- alturaMsg.Text = "Valor inválido!"
- task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Valor inválido!" then alturaMsg.Text = "" end end)
-        end
-    end)
-
-    -- Contador de pessoas no barco (aba SEA/CIA Event)
-    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
-    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
- local molduraBring = criarMoldura(containerMar, 585, 80, "Bring Barco")
-    local bringBox, bringBtn = criarToggle(molduraBring)
-    local bringCircle = bringBox:FindFirstChild("Circle")
-
-    local bringMsg = Instance.new("TextLabel", molduraBring)
-    bringMsg.Size = UDim2.new(1, -20, 0, 16)
-    bringMsg.Position = UDim2.new(0, 10, 0, 60)
-    bringMsg.BackgroundTransparency = 1
- bringMsg.Text = ""
- bringMsg.TextColor3 = COR_TEXTO
-    bringMsg.Font = FONTE_TEXTO
- bringMsg.TextSize = 10
- bringMsg.TextWrapped = true
- bringMsg.TextXAlignment = Enum.TextXAlignment.Center
-
-    local bringTentando = false
-    local bringToken = 0
-
-    local function setBringButton(ativo)
-        TweenService:Create(bringBox, TweenInfo.new(0.15), {
-            BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)
-        }):Play()
-        if bringCircle then
-            TweenService:Create(bringCircle, TweenInfo.new(0.15), {
-                Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
-            }):Play()
-        end
-    end
-
-    local function trazerBarco()
-        if not Dono.sel or not Dono.sel.Parent then
-            Dono.sel = nil
-            donoBtn.Text = "Selecionar jogador ▼"
-            bringMsg.TextColor3 = COR_ALERTA
-            bringMsg.Text = "Selecione um jogador."
-            return
-        end
-        bringToken = bringToken + 1
-        local myToken = bringToken
-        bringTentando = true
-        setBringButton(true)
- bringMsg.TextColor3 = Color3.fromRGB(255, 200, 80)
- bringMsg.Text = "Procurando " .. Dono.sel.Name .. "..."
-        task.spawn(function()
-            local inicio = tick()
-            local sentou, achou = false, false
-            while bringTentando and bringToken == myToken and tick() - inicio < 5 do
-                local char = player.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
-                    sentou = true
-                    break
-                end
-                local seat = Dono.acharSeat(Dono.sel)
-                if seat and root and hum then
-                    achou = true
-                    root.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
-                    pcall(function() seat:Sit(hum) end)
-                end
-                task.wait(0.25)
-            end
-            if bringToken ~= myToken then return end
-            local cancelado = not bringTentando
-            bringTentando = false
-            if sentou then
- bringMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
- bringMsg.Text = " No barco! Desativando..."
-                task.wait(1)
-                if bringToken ~= myToken then return end
-                setBringButton(false)
- bringMsg.Text = ""
-            else
-                setBringButton(false)
-                if cancelado then
- bringMsg.Text = ""
-                elseif achou then
- bringMsg.Text = "Cheguei, mas nao sentou"
-                else
- bringMsg.Text = "Barco nao encontrado!"
-                end
-            end
-        end)
-    end
-
-    local function alternarBringBoat()
-        vibrar()
-        if bringTentando then
-            bringTentando = false
-            bringToken = bringToken + 1
-            setBringButton(false)
-            bringMsg.Text = ""
-        else
-            trazerBarco()
-        end
-    end
-
-    bringBtn.MouseButton1Click:Connect(alternarBringBoat)
-
-    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Auto Comprar Barco (seletor ▼ + botão Comprar)
         local molduraComprar = criarMoldura(containerMar, 0, 204, "Auto Comprar Barco")
 
@@ -5293,6 +4977,322 @@ do
             end
         end)
     end
+
+    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
+ local molduraBarco = criarMoldura(containerMar, 250, 100, "Velocidade do Barco")
+    local barcoInput = Instance.new("TextBox", molduraBarco)
+    barcoInput.Size = UDim2.new(0, 130, 0, 30)
+    barcoInput.Position = UDim2.new(0, 10, 0, 38)
+    barcoInput.BackgroundColor3 = COR_CARD
+ barcoInput.TextColor3 = COR_TEXTO
+ barcoInput.PlaceholderText = "1-400"
+    barcoInput.PlaceholderColor3 = COR_TEXTO_SUB
+ barcoInput.Text = "400"
+    barcoInput.Font = FONTE_TEXTO
+ barcoInput.TextSize = 11
+    barcoInput.ClearTextOnFocus = true
+    Instance.new("UICorner", barcoInput).CornerRadius = UDim.new(0, 6)
+    addWhiteStroke(barcoInput)
+    local barcoOkBtn = Instance.new("TextButton", molduraBarco)
+    barcoOkBtn.Size = UDim2.new(0, 90, 0, 30)
+    barcoOkBtn.Position = UDim2.new(1, -100, 0, 38)
+    barcoOkBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+ barcoOkBtn.Text = "OK"
+ barcoOkBtn.TextColor3 = COR_TEXTO
+    barcoOkBtn.Font = FONTE_TEXTO
+ barcoOkBtn.TextSize = 13
+    Instance.new("UICorner", barcoOkBtn).CornerRadius = UDim.new(0, 6)
+    addWhiteStroke(barcoOkBtn)
+    local barcoMsgLabel = Instance.new("TextLabel", molduraBarco)
+    barcoMsgLabel.Size = UDim2.new(1, -20, 0, 20)
+    barcoMsgLabel.Position = UDim2.new(0, 10, 0, 72)
+    barcoMsgLabel.BackgroundTransparency = 1
+ barcoMsgLabel.Text = ""
+ barcoMsgLabel.TextColor3 = COR_TEXTO
+    barcoMsgLabel.Font = FONTE_TEXTO
+ barcoMsgLabel.TextSize = 11
+ barcoMsgLabel.TextWrapped = true
+ barcoMsgLabel.TextXAlignment = Enum.TextXAlignment.Center
+    local BARCO_MAX = 400
+    local barcoValue = 0
+    local barcoAtivo = false
+    local barcoLoop = nil
+    local origBarcoSpeed = {}
+    local function acharBarcoSeat()
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then return hum.SeatPart end
+        local boats = workspace:FindFirstChild("Boats")
+        if boats then
+            for _, boat in ipairs(boats:GetChildren()) do
+                local owner = boat:FindFirstChild("Owner")
+                if owner then
+                    local v = owner.Value
+                    if v == player or v == player.Name or v == player.UserId then
+                        local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                        if seat then return seat end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+    local function restaurarBarcos()
+        for seat, vel in pairs(origBarcoSpeed) do pcall(function() if seat and seat.Parent then seat.MaxSpeed = vel end end) end
+        origBarcoSpeed = {}
+    end
+    local function aplicarBarco()
+        local seat = acharBarcoSeat()
+        if seat then
+            if origBarcoSpeed[seat] == nil then origBarcoSpeed[seat] = seat.MaxSpeed end
+            if seat.MaxSpeed ~= barcoValue then seat.MaxSpeed = barcoValue end
+        end
+    end
+    local function desativarBarco()
+        barcoAtivo = false
+        BarcoShared.ativo = false
+        if barcoLoop then barcoLoop:Disconnect(); barcoLoop = nil end
+        restaurarBarcos()
+    end
+    barcoOkBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        if barcoAtivo then
+            desativarBarco()
+ barcoMsgLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
+ barcoMsgLabel.Text = "Barco normal"
+            return
+        end
+        if not acharBarcoSeat() then
+ barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
+ barcoMsgLabel.Text = "Compre/chame seu barco primeiro!"
+            return
+        end
+ local v = tonumber(barcoInput.Text)
+        if v and v > 0 then
+            if v > BARCO_MAX then
+ barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
+ barcoMsgLabel.Text = "Valor máximo é " .. BARCO_MAX .. "!"
+                return
+            end
+            barcoValue = v
+            barcoAtivo = true
+            BarcoShared.valor = v
+            BarcoShared.ativo = true
+            aplicarBarco()
+            barcoLoop = RunService.Heartbeat:Connect(aplicarBarco)
+ barcoMsgLabel.TextColor3 = Color3.fromRGB(0, 220, 0)
+ barcoMsgLabel.Text = "Barco " .. v .. " ativado"
+        else
+ barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
+ barcoMsgLabel.Text = "Valor invalido!"
+        end
+    end)
+
+    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
+ local molduraAltura = criarMoldura(containerMar, 365, 105, "Altura do Barco")
+    local alturaInput = Instance.new("TextBox", molduraAltura)
+    alturaInput.Size = UDim2.new(0, 90, 0, 30)
+    alturaInput.Position = UDim2.new(0, 10, 0, 38)
+    alturaInput.BackgroundColor3 = COR_CARD
+ alturaInput.TextColor3 = COR_TEXTO
+ alturaInput.PlaceholderText = "1-175"
+    alturaInput.PlaceholderColor3 = COR_TEXTO_SUB
+ alturaInput.Text = "175"
+    alturaInput.Font = FONTE_TEXTO
+ alturaInput.TextSize = 11
+    alturaInput.ClearTextOnFocus = true
+    Instance.new("UICorner", alturaInput).CornerRadius = UDim.new(0, 6)
+    addWhiteStroke(alturaInput)
+    local alturaBox, alturaBtn = criarToggleDireita(molduraAltura, 33)
+    local alturaCircle = alturaBox:FindFirstChild("Circle")
+    local alturaMsg = Instance.new("TextLabel", molduraAltura)
+    alturaMsg.Size = UDim2.new(1, -20, 0, 18)
+    alturaMsg.Position = UDim2.new(0, 10, 0, 80)
+    alturaMsg.BackgroundTransparency = 1
+ alturaMsg.Text = ""
+ alturaMsg.TextColor3 = COR_TEXTO
+    alturaMsg.Font = FONTE_TEXTO
+ alturaMsg.TextSize = 11
+ alturaMsg.TextWrapped = true
+ alturaMsg.TextXAlignment = Enum.TextXAlignment.Center
+    local alturaAtivo = false
+    local alturaValue = 0
+    local alturaLoop = nil
+    local alturaModelo = nil
+    local alturaBaseY = 0
+
+    -- Altura: sobe o barco SO no eixo Y (como na versao que funcionava) e, se a Velocidade do Barco estiver ligada,
+    -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
+    local function limparAlturaFisica() end
+
+    local function atualizarAltura()
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local seat = hum and hum.SeatPart
+        local modelo = seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat)
+        if not modelo then
+            alturaModelo = nil
+            return
+        end
+        if modelo ~= alturaModelo then
+            alturaModelo = modelo
+            alturaBaseY = modelo:GetPivot().Position.Y
+        end
+        aplicarAltura(modelo, seat, alturaBaseY + alturaValue)
+
+        if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
+            local throttle = seat.Throttle
+            if throttle ~= 0 then
+                local look = seat.CFrame.LookVector
+                local flat = Vector3.new(look.X, 0, look.Z)
+                if flat.Magnitude > 0.01 then
+                    local dir = flat.Unit * (throttle > 0 and 1 or -1)
+                    local v = seat.AssemblyLinearVelocity
+                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * BarcoShared.valor, v.Y, dir.Z * BarcoShared.valor)
+                end
+            end
+        end
+    end
+
+    alturaBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        if alturaAtivo then
+            alturaAtivo = false
+            if alturaLoop then alturaLoop:Disconnect(); alturaLoop = nil end
+            alturaModelo = nil
+            limparAlturaFisica()
+            TweenService:Create(alturaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(60, 60, 70)}):Play()
+            if alturaCircle then TweenService:Create(alturaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 3, 0.5, -10)}):Play() end
+ alturaMsg.TextColor3 = Color3.fromRGB(255, 80, 80)
+ alturaMsg.Text = "Altura normal"
+            return
+        end
+ local v = tonumber(alturaInput.Text)
+        if v and v > 0 then
+            if v > 175 then
+ alturaMsg.TextColor3 = COR_ERRO_AZUL
+ alturaMsg.Text = "Valor máximo é 175!"
+ task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Valor máximo é 175!" then alturaMsg.Text = "" end end)
+                return
+            end
+            alturaValue = v
+            alturaAtivo = true
+            TweenService:Create(alturaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(0, 120, 220)}):Play()
+            if alturaCircle then TweenService:Create(alturaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 25, 0.5, -10)}):Play() end
+            alturaLoop = RunService.Heartbeat:Connect(atualizarAltura)
+ alturaMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
+ alturaMsg.Text = "Altura " .. v .. " ativada (velocidade preservada)"
+        else
+ alturaMsg.TextColor3 = COR_ERRO_AZUL
+ alturaMsg.Text = "Valor inválido!"
+ task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Valor inválido!" then alturaMsg.Text = "" end end)
+        end
+    end)
+
+    -- Contador de pessoas no barco (aba SEA/CIA Event)
+    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+    do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
+ local molduraBring = criarMoldura(containerMar, 585, 80, "Bring Barco")
+    local bringBox, bringBtn = criarToggle(molduraBring)
+    local bringCircle = bringBox:FindFirstChild("Circle")
+
+    local bringMsg = Instance.new("TextLabel", molduraBring)
+    bringMsg.Size = UDim2.new(1, -20, 0, 16)
+    bringMsg.Position = UDim2.new(0, 10, 0, 60)
+    bringMsg.BackgroundTransparency = 1
+ bringMsg.Text = ""
+ bringMsg.TextColor3 = COR_TEXTO
+    bringMsg.Font = FONTE_TEXTO
+ bringMsg.TextSize = 10
+ bringMsg.TextWrapped = true
+ bringMsg.TextXAlignment = Enum.TextXAlignment.Center
+
+    local bringTentando = false
+    local bringToken = 0
+
+    local function setBringButton(ativo)
+        TweenService:Create(bringBox, TweenInfo.new(0.15), {
+            BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)
+        }):Play()
+        if bringCircle then
+            TweenService:Create(bringCircle, TweenInfo.new(0.15), {
+                Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+            }):Play()
+        end
+    end
+
+    local function trazerBarco()
+        if not Dono.sel or not Dono.sel.Parent then
+            Dono.sel = nil
+            donoBtn.Text = "Selecionar jogador ▼"
+            bringMsg.TextColor3 = COR_ALERTA
+            bringMsg.Text = "Selecione um jogador."
+            return
+        end
+        bringToken = bringToken + 1
+        local myToken = bringToken
+        bringTentando = true
+        setBringButton(true)
+ bringMsg.TextColor3 = Color3.fromRGB(255, 200, 80)
+ bringMsg.Text = "Procurando " .. Dono.sel.Name .. "..."
+        task.spawn(function()
+            local inicio = tick()
+            local sentou, achou = false, false
+            while bringTentando and bringToken == myToken and tick() - inicio < 5 do
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
+                    sentou = true
+                    break
+                end
+                local seat = Dono.acharSeat(Dono.sel)
+                if seat and root and hum then
+                    achou = true
+                    root.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
+                    pcall(function() seat:Sit(hum) end)
+                end
+                task.wait(0.25)
+            end
+            if bringToken ~= myToken then return end
+            local cancelado = not bringTentando
+            bringTentando = false
+            if sentou then
+ bringMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
+ bringMsg.Text = " No barco! Desativando..."
+                task.wait(1)
+                if bringToken ~= myToken then return end
+                setBringButton(false)
+ bringMsg.Text = ""
+            else
+                setBringButton(false)
+                if cancelado then
+ bringMsg.Text = ""
+                elseif achou then
+ bringMsg.Text = "Cheguei, mas nao sentou"
+                else
+ bringMsg.Text = "Barco nao encontrado!"
+                end
+            end
+        end)
+    end
+
+    local function alternarBringBoat()
+        vibrar()
+        if bringTentando then
+            bringTentando = false
+            bringToken = bringToken + 1
+            setBringButton(false)
+            bringMsg.Text = ""
+        else
+            trazerBarco()
+        end
+    end
+
+    bringBtn.MouseButton1Click:Connect(alternarBringBoat)
+
+    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
     local molduraPessoas = criarMoldura(containerMar, 475, 68, "Pessoas no barco")
     local pessoasBox, pessoasBtn = criarToggleDireita(molduraPessoas, 35)
