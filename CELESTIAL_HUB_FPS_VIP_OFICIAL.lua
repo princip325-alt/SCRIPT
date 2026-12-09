@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.215
+-- VERSÃO: 1.216
 -- DATA: 09/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -9176,6 +9176,130 @@ do
         local precoTabela = {}
         for _, f in ipairs(FRUTAS) do precoTabela[baseDaChave(chaveFruta(f[1]))] = f[2] end
 
+        -- ===== Comprar fruta da Miragem (de qualquer lugar do mapa): pergunta Sim/Não =====
+        local compradasMiragem = {}
+        local comprandoMiragem = false
+        local frutaAlvoMiragem = nil
+        local ultimaListaMiragem = nil
+        local renderizarMiragem -- declarada antes para a compra poder atualizar a lista
+
+        local miragemConfirmaFrame = Instance.new("Frame", miragemPopup)
+        miragemConfirmaFrame.Size = UDim2.new(1, -24, 0, 112)
+        miragemConfirmaFrame.Position = UDim2.new(0, 12, 0.5, -56)
+        miragemConfirmaFrame.BackgroundColor3 = COR_PAINEL
+        miragemConfirmaFrame.BorderSizePixel = 0
+        miragemConfirmaFrame.Visible = false
+        miragemConfirmaFrame.ZIndex = 10010
+        Instance.new("UICorner", miragemConfirmaFrame).CornerRadius = UDim.new(0, 10)
+        addWhiteStroke(miragemConfirmaFrame)
+
+        local miragemConfirmaTexto = Instance.new("TextLabel", miragemConfirmaFrame)
+        miragemConfirmaTexto.Size = UDim2.new(1, -16, 0, 56)
+        miragemConfirmaTexto.Position = UDim2.new(0, 8, 0, 6)
+        miragemConfirmaTexto.BackgroundTransparency = 1
+        miragemConfirmaTexto.Text = ""
+        miragemConfirmaTexto.TextColor3 = COR_TEXTO
+        miragemConfirmaTexto.Font = FONTE_TEXTO
+        miragemConfirmaTexto.TextSize = 14
+        miragemConfirmaTexto.TextWrapped = true
+        miragemConfirmaTexto.ZIndex = 10011
+
+        local miragemConfirmaSim = Instance.new("TextButton", miragemConfirmaFrame)
+        miragemConfirmaSim.Size = UDim2.new(0.5, -14, 0, 32)
+        miragemConfirmaSim.Position = UDim2.new(0, 8, 1, -40)
+        miragemConfirmaSim.BackgroundColor3 = Color3.fromRGB(40, 150, 70)
+        miragemConfirmaSim.Text = "Sim"
+        miragemConfirmaSim.TextColor3 = COR_TEXTO
+        miragemConfirmaSim.Font = FONTE_TEXTO
+        miragemConfirmaSim.TextSize = 15
+        miragemConfirmaSim.ZIndex = 10011
+        Instance.new("UICorner", miragemConfirmaSim).CornerRadius = UDim.new(0, 8)
+
+        local miragemConfirmaNao = Instance.new("TextButton", miragemConfirmaFrame)
+        miragemConfirmaNao.Size = UDim2.new(0.5, -14, 0, 32)
+        miragemConfirmaNao.Position = UDim2.new(0.5, 6, 1, -40)
+        miragemConfirmaNao.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+        miragemConfirmaNao.Text = "Não"
+        miragemConfirmaNao.TextColor3 = COR_TEXTO
+        miragemConfirmaNao.Font = FONTE_TEXTO
+        miragemConfirmaNao.TextSize = 15
+        miragemConfirmaNao.ZIndex = 10011
+        Instance.new("UICorner", miragemConfirmaNao).CornerRadius = UDim.new(0, 8)
+
+        -- A compra vai direto ao servidor (CommF_), então funciona de qualquer lugar do mapa,
+        -- com ou sem a ilha da Miragem no servidor. O 3º argumento (true) escolhe a loja da Miragem.
+        local function comprarFrutaMiragem(l)
+            if comprandoMiragem then return end
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if not commF then
+                miragemStatus.TextColor3 = COR_ALERTA
+                miragemStatus.Text = "Loja não encontrada neste servidor."
+                return
+            end
+            comprandoMiragem = true
+            miragemStatus.TextColor3 = COR_TEXTO_SUB
+            miragemStatus.Text = "Comprando " .. l.nomeCurto .. "..."
+            task.spawn(function()
+                local interno = l.nomeReal
+                local antes = beliAtual()
+                local feito, res = false, nil
+                local th = task.spawn(function()
+                    local ok, r = pcall(function() return commF:InvokeServer("PurchaseRawFruit", interno, true) end)
+                    res = ok and r or nil
+                    feito = true
+                end)
+                local t0 = os.clock()
+                while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
+                if not feito then pcall(task.cancel, th) end
+                task.wait(1)
+                local depois = beliAtual()
+                if antes and depois and depois < antes then
+                    compradasMiragem[l.chave] = true
+                    miragemStatus.TextColor3 = COR_BOLINHA_VERDE
+                    miragemStatus.Text = l.nomeCurto .. " comprada!"
+                    pcall(renderizarMiragem, ultimaListaMiragem)
+                elseif not feito then
+                    miragemStatus.TextColor3 = COR_ALERTA
+                    miragemStatus.Text = "O jogo não respondeu. Tente de novo."
+                else
+                    miragemStatus.TextColor3 = COR_ALERTA
+                    if antes and l.preco and antes < l.preco then
+                        miragemStatus.Text = "Beli insuficiente para " .. l.nomeCurto .. "."
+                    else
+                        local extra = (type(res) == "string" and #res > 0 and #res < 60) and (" (" .. res .. ")") or ""
+                        miragemStatus.Text = "Não comprou " .. l.nomeCurto .. ": fruta fora da loja da Miragem ou a compra foi recusada." .. extra
+                    end
+                end
+                comprandoMiragem = false
+            end)
+        end
+
+        miragemConfirmaSim.MouseButton1Click:Connect(function()
+            vibrar()
+            miragemConfirmaFrame.Visible = false
+            local l = frutaAlvoMiragem
+            frutaAlvoMiragem = nil
+            if l then comprarFrutaMiragem(l) end
+        end)
+        miragemConfirmaNao.MouseButton1Click:Connect(function()
+            vibrar()
+            miragemConfirmaFrame.Visible = false
+            frutaAlvoMiragem = nil
+        end)
+
+        local function pedirCompraMiragem(l)
+            if comprandoMiragem then return end
+            if compradasMiragem[l.chave] then
+                miragemStatus.TextColor3 = COR_BOLINHA_VERDE
+                miragemStatus.Text = l.nomeCurto .. " já foi comprada nesta sessão."
+                return
+            end
+            frutaAlvoMiragem = l
+            miragemConfirmaTexto.Text = "Deseja comprar a fruta " .. l.nomeCurto .. " por " .. formatarBeli(l.preco) .. "?"
+            miragemConfirmaFrame.Visible = true
+        end
+
         -- Lê uma loja (GetFruits) e devolve só a lista com a flag OnSale; nil se não respondeu.
         local function lerLojaFrutas(commF, args)
             local ok, res = comTimeout(function() return commF:InvokeServer(table.unpack(args)) end, 6)
@@ -9214,9 +9338,10 @@ do
             return ok and achou
         end
 
-        local function renderizarMiragem(lista)
+        function renderizarMiragem(lista)
+            ultimaListaMiragem = lista
             for _, c in ipairs(miragemLista:GetChildren()) do
-                if c:IsA("TextLabel") then c:Destroy() end
+                if c:IsA("TextLabel") or c:IsA("TextButton") then c:Destroy() end
             end
             local naLoja = {}
             for _, l in ipairs(lista or {}) do
@@ -9228,10 +9353,14 @@ do
             end)
             for _, l in ipairs(naLoja) do
                 local nomeCurto = string.match(l.nomeReal, "^(.-)%-") or l.nomeReal
-                local item = Instance.new("TextLabel", miragemLista)
+                l.nomeCurto = nomeCurto
+                local item = Instance.new("TextButton", miragemLista)
+                item.RichText = true
+                item.AutoButtonColor = true
                 item.Size = UDim2.new(1, -6, 0, 26)
                 item.BackgroundColor3 = Color3.fromRGB(60, 40, 80)
-                item.Text = nomeCurto .. "  -  " .. formatarBeli(l.preco)
+                local nomeTxt = compradasMiragem[l.chave] and ("<s>" .. nomeCurto .. "</s>") or nomeCurto
+                item.Text = nomeTxt .. "  -  " .. formatarBeli(l.preco)
                 item.TextColor3 = COR_BOLINHA_VERDE
                 item.Font = FONTE_TEXTO
                 item.TextSize = 15
@@ -9240,6 +9369,10 @@ do
                 item.ZIndex = 10002
                 Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
                 Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+                item.MouseButton1Click:Connect(function()
+                    vibrar()
+                    pedirCompraMiragem(l)
+                end)
             end
             return #naLoja
         end
@@ -9290,6 +9423,8 @@ do
 
         abrirMiragemBtn.MouseButton1Click:Connect(function()
             vibrar()
+            miragemConfirmaFrame.Visible = false
+            frutaAlvoMiragem = nil
             if miragemPopup.Visible then
                 miragemPopup.Visible = false
             else
@@ -9303,6 +9438,8 @@ do
         end)
         miragemVoltarBtn.MouseButton1Click:Connect(function()
             vibrar()
+            miragemConfirmaFrame.Visible = false
+            frutaAlvoMiragem = nil
             miragemPopup.Visible = false
         end)
         miragemAtualizarBtn.MouseButton1Click:Connect(function()
@@ -39552,10 +39689,25 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
                     return
                 end
-                pcall(function() vim:SendMouseMoveEvent(p.X, p.Y, game) end)
-                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1) end)
+                -- Leva o mouse até a bolinha e confere ONDE o jogo realmente colocou o cursor.
+                -- Se houver desvio (ex.: a barra superior deslocando o clique para cima), corrige
+                -- antes de clicar, para o clique cair exatamente na bolinha vermelha.
+                local alvo = p
+                local antes = UserInputService:GetMouseLocation()
+                pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
                 task.wait(0.05)
-                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1) end)
+                local depois = UserInputService:GetMouseLocation()
+                if (depois - antes).Magnitude > 8 then
+                    local erro = p - depois
+                    if erro.Magnitude > 0.5 and math.abs(erro.X) <= 100 and math.abs(erro.Y) <= 100 then
+                        alvo = p + erro
+                        pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
+                        task.wait(0.03)
+                    end
+                end
+                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, true, game, 1) end)
+                task.wait(0.05)
+                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, false, game, 1) end)
             end
 
             local function criarMouseVirtual()
@@ -39629,29 +39781,37 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 addWhiteStroke(clicar)
 
                 -- Arrastar pelo botão ✥
-                local arrastando, toqueInicial, posInicial = false, nil, nil
+                -- Usa só o movimento (Delta) do MESMO dedo/mouse que apertou o ✥. Assim outro
+                -- dedo na tela (câmera/joystick) não puxa a seta e não há desvio de coordenadas.
+                local arrastando, entradaArrasto = false, nil
                 Cx(mover.InputBegan, function(input)
+                    if arrastando then return end
                     if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
                         arrastando = true
-                        toqueInicial = Vector2.new(input.Position.X, input.Position.Y)
-                        posInicial = w.AbsolutePosition
-                        Cx(input.Changed, function()
-                            if input.UserInputState == Enum.UserInputState.End then arrastando = false end
-                        end)
+                        entradaArrasto = input
                     end
                 end)
                 Cx(UserInputService.InputChanged, function(input)
-                    if arrastando and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                        local d = Vector2.new(input.Position.X, input.Position.Y) - toqueInicial
+                    if not arrastando or not entradaArrasto then return end
+                    local mesmo = false
+                    if entradaArrasto.UserInputType == Enum.UserInputType.Touch then
+                        mesmo = (input == entradaArrasto)
+                    else
+                        mesmo = (input.UserInputType == Enum.UserInputType.MouseMovement)
+                    end
+                    if mesmo then
                         local tela = gui.AbsoluteSize
-                        local x = math.clamp(posInicial.X + d.X, 0, math.max(0, tela.X - 20))
-                        local y = math.clamp(posInicial.Y + d.Y, 0, math.max(0, tela.Y - 20))
+                        local x = math.clamp(w.Position.X.Offset + input.Delta.X, 0, math.max(0, tela.X - 20))
+                        local y = math.clamp(w.Position.Y.Offset + input.Delta.Y, 0, math.max(0, tela.Y - 20))
                         w.Position = UDim2.new(0, x, 0, y)
                     end
                 end)
                 Cx(UserInputService.InputEnded, function(input)
-                    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+                    if not arrastando or not entradaArrasto then return end
+                    if input == entradaArrasto
+                        or (entradaArrasto.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1) then
                         arrastando = false
+                        entradaArrasto = nil
                     end
                 end)
 
