@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.216
+-- VERSÃO: 1.218
 -- DATA: 09/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -1099,6 +1099,18 @@ do
         avisoIdioma.TextSize = 11
         avisoIdioma.TextWrapped = true
         avisoIdioma.TextYAlignment = Enum.TextYAlignment.Top
+
+        -- Contorno da aba de idiomas (igual ao das outras abas)
+        local contornoIdiomas = Instance.new("Frame", contIdiomas)
+        contornoIdiomas.Name = "ContornoIdiomas"
+        contornoIdiomas.Position = UDim2.new(0, 4, 0, 4)
+        contornoIdiomas.Size = UDim2.new(1, -8, 0, 224)
+        contornoIdiomas.BackgroundTransparency = 1
+        contornoIdiomas.BorderSizePixel = 0
+        contornoIdiomas.Active = false
+        contornoIdiomas.ZIndex = 0
+        Instance.new("UICorner", contornoIdiomas).CornerRadius = UDim.new(0, 10)
+        addWhiteStroke(contornoIdiomas)
 
         local dropdownIdioma = Instance.new("Frame", gui)
         dropdownIdioma.Name = "DropdownIdiomas"
@@ -39689,25 +39701,10 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
                     return
                 end
-                -- Leva o mouse até a bolinha e confere ONDE o jogo realmente colocou o cursor.
-                -- Se houver desvio (ex.: a barra superior deslocando o clique para cima), corrige
-                -- antes de clicar, para o clique cair exatamente na bolinha vermelha.
-                local alvo = p
-                local antes = UserInputService:GetMouseLocation()
-                pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
+                pcall(function() vim:SendMouseMoveEvent(p.X, p.Y, game) end)
+                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1) end)
                 task.wait(0.05)
-                local depois = UserInputService:GetMouseLocation()
-                if (depois - antes).Magnitude > 8 then
-                    local erro = p - depois
-                    if erro.Magnitude > 0.5 and math.abs(erro.X) <= 100 and math.abs(erro.Y) <= 100 then
-                        alvo = p + erro
-                        pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
-                        task.wait(0.03)
-                    end
-                end
-                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, true, game, 1) end)
-                task.wait(0.05)
-                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, false, game, 1) end)
+                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1) end)
             end
 
             local function criarMouseVirtual()
@@ -39726,7 +39723,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 local seta = Instance.new("TextLabel")
                 seta.Name = "Seta"
                 seta.Size = UDim2.new(0, 30, 0, 30)
-                seta.Position = UDim2.new(0, -2, 0, -4)
+                seta.Position = UDim2.new(0, -1, 0, -12)
                 seta.BackgroundTransparency = 1
                 seta.Text = "↖"
                 seta.TextColor3 = Color3.fromRGB(255, 255, 255)
