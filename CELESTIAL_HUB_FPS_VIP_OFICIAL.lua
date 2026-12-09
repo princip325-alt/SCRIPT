@@ -1629,9 +1629,11 @@ do
         end)
 
         -- ===== Conteúdo da aba =====
-        local temaAtualLabel = Instance.new("TextLabel", contTemas)
-        temaAtualLabel.Size = UDim2.new(1, -20, 0, 34)
-        temaAtualLabel.Position = UDim2.new(0, 10, 0, 48)
+        local molduraTemas = criarMoldura(contTemas, 48, 196, "Temas")
+
+        local temaAtualLabel = Instance.new("TextLabel", molduraTemas)
+        temaAtualLabel.Size = UDim2.new(1, -20, 0, 26)
+        temaAtualLabel.Position = UDim2.new(0, 10, 0, 32)
         temaAtualLabel.BackgroundTransparency = 1
         temaAtualLabel.Text = "Tema atual: " .. temaAtual.nome
         temaAtualLabel.TextColor3 = COR_TEXTO_SUB
@@ -1639,9 +1641,9 @@ do
         temaAtualLabel.TextSize = 12
         temaAtualLabel.TextWrapped = true
 
-        local escolherTemaBtn = Instance.new("TextButton", contTemas)
+        local escolherTemaBtn = Instance.new("TextButton", molduraTemas)
         escolherTemaBtn.Size = UDim2.new(1, -20, 0, 42)
-        escolherTemaBtn.Position = UDim2.new(0, 10, 0, 92)
+        escolherTemaBtn.Position = UDim2.new(0, 10, 0, 64)
         escolherTemaBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         escolherTemaBtn.BackgroundTransparency = 1
         escolherTemaBtn.Text = "Selecionar tema  ▼"
@@ -1651,9 +1653,9 @@ do
         Instance.new("UICorner", escolherTemaBtn).CornerRadius = UDim.new(0, 8)
         addWhiteStroke(escolherTemaBtn)
 
-        local avisoTema = Instance.new("TextLabel", contTemas)
+        local avisoTema = Instance.new("TextLabel", molduraTemas)
         avisoTema.Size = UDim2.new(1, -20, 0, 72)
-        avisoTema.Position = UDim2.new(0, 10, 0, 145)
+        avisoTema.Position = UDim2.new(0, 10, 0, 114)
         avisoTema.BackgroundTransparency = 1
         avisoTema.Text = "Escolha um tema para mudar as cores do menu. O tema escolhido fica salvo para a próxima vez."
         avisoTema.TextColor3 = COR_TEXTO_SUB
@@ -1662,7 +1664,7 @@ do
         avisoTema.TextWrapped = true
         avisoTema.TextXAlignment = Enum.TextXAlignment.Left
         avisoTema.TextYAlignment = Enum.TextYAlignment.Top
-        contTemas.CanvasSize = UDim2.new(0, 0, 0, 235)
+        contTemas.CanvasSize = UDim2.new(0, 0, 0, 275)
 
         -- ===== Pop-up do seletor (mesmo padrão dos outros seletores com seta) =====
         local temaPopup = Instance.new("Frame", gui)
@@ -9171,9 +9173,21 @@ do
         Instance.new("UICorner", miragemAtualizarBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(miragemAtualizarBtn)
 
+        local miragemContador = Instance.new("TextLabel", miragemPopup)
+        miragemContador:SetAttribute("NaoTraduzir", true)
+        miragemContador.Name = "ContadorTrocaMiragem"
+        miragemContador.Size = UDim2.new(1, -12, 0, 18)
+        miragemContador.Position = UDim2.new(0, 6, 0, 108)
+        miragemContador.BackgroundTransparency = 1
+        miragemContador.Text = "Proxima troca: --:--:--"
+        miragemContador.TextColor3 = COR_TEXTO_SUB
+        miragemContador.Font = FONTE_TEXTO
+        miragemContador.TextSize = 12
+        miragemContador.ZIndex = 10001
+
         local miragemLista = Instance.new("ScrollingFrame", miragemPopup)
-        miragemLista.Size = UDim2.new(1, -12, 1, -116)
-        miragemLista.Position = UDim2.new(0, 6, 0, 110)
+        miragemLista.Size = UDim2.new(1, -12, 1, -136)
+        miragemLista.Position = UDim2.new(0, 6, 0, 130)
         miragemLista.BackgroundTransparency = 1
         miragemLista.BorderSizePixel = 0
         miragemLista.ScrollBarThickness = 3
@@ -9432,6 +9446,36 @@ do
             end)
             -- Segurança: libera o botão se algo travar
             task.delay(20, function() carregandoMiragem = false end)
+        end
+
+        -- Contador: a loja da Miragem troca a cada 2h (7200s), alinhada ao relógio do servidor.
+        -- Ao virar o ciclo, espera 5s e recarrega a lista sozinho (se estiver aberta).
+        do
+            local CICLO_MIRAGEM = 7200
+            local function agoraServidorMiragem()
+                local ok, t = pcall(function() return workspace:GetServerTimeNow() end)
+                if ok and type(t) == "number" then return t end
+                return os.time()
+            end
+            local cicloMiragem = math.floor(agoraServidorMiragem() / CICLO_MIRAGEM)
+            task.spawn(function()
+                while miragemPopup.Parent do
+                    local t = agoraServidorMiragem()
+                    local ciclo = math.floor(t / CICLO_MIRAGEM)
+                    if ciclo ~= cicloMiragem then
+                        cicloMiragem = ciclo
+                        task.delay(5, function()
+                            if miragemPopup.Visible then carregarMiragem() end
+                        end)
+                    end
+                    if miragemPopup.Visible then
+                        local resta = math.max(0, (ciclo + 1) * CICLO_MIRAGEM - t)
+                        miragemContador.Text = string.format("Proxima troca: %02d:%02d:%02d",
+                            math.floor(resta / 3600), math.floor((resta % 3600) / 60), math.floor(resta % 60))
+                    end
+                    task.wait(1)
+                end
+            end)
         end
 
         abrirMiragemBtn.MouseButton1Click:Connect(function()
@@ -39693,6 +39737,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             -- =====================================================
             local mouseWidget
             local MOUSE_PONTA = Vector2.new(3, 3) -- ponto exato do clique (bolinha vermelha)
+            local CLIQUE_TOQUE_ID = 7
             local AUTO_CLIQUE_INTERVALO = 5 -- segundos entre cada clique automático
             local autoCliqueAtivo = false
             local autoCliqueId = 0
@@ -39757,41 +39802,22 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 -- 1) Botão da tela sob a bolinha: aciona direto.
                 local okBtn, acionou = pcall(acionarBotaoSob, p)
                 if okBtn and acionou then return end
-                -- 2) Senão, clique do mouse virtual, com o cursor do Roblox desligado.
+                -- 2) Senão, toque virtual na posição da bolinha.
                 local ok, vim = pcall(function() return game:GetService("VirtualInputManager") end)
                 if not ok or not vim then
                     warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
                     return
                 end
-                local iconeAntes = nil
-                if not autoCliqueAtivo then
-                    pcall(function()
-                        iconeAntes = UserInputService.MouseIconEnabled
-                        UserInputService.MouseIconEnabled = false
-                    end)
-                end
-                -- Leva o mouse até a bolinha e confere onde o jogo realmente colocou o cursor.
-                -- Se houver desvio, corrige antes de clicar para o clique cair na bolinha.
-                local alvo = p
-                local antes = UserInputService:GetMouseLocation()
-                pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
-                task.wait(0.05)
-                local depois = UserInputService:GetMouseLocation()
-                if (depois - antes).Magnitude > 8 then
-                    local erro = p - depois
-                    if erro.Magnitude > 0.5 and math.abs(erro.X) <= 250 and math.abs(erro.Y) <= 250 then
-                        alvo = p + erro
-                        pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
-                        task.wait(0.03)
-                    end
-                end
-                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, true, game, 1) end)
-                task.wait(0.05)
-                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, false, game, 1) end)
-                task.wait(0.05)
-                pcall(function()
-                    if iconeAntes ~= nil then UserInputService.MouseIconEnabled = iconeAntes end
+                -- Toque virtual exatamente na bolinha vermelha. Não move o cursor do mouse,
+                -- então nenhuma segunda seta aparece na tela.
+                local okToque = pcall(function()
+                    vim:SendTouchEvent(CLIQUE_TOQUE_ID, 0, p.X, p.Y)
+                    task.wait(0.06)
+                    vim:SendTouchEvent(CLIQUE_TOQUE_ID, 2, p.X, p.Y)
                 end)
+                if not okToque then
+                    warn("[Celestial Hub MOUSE] Este executor não aceita toque virtual.")
+                end
             end
 
             local function criarMouseVirtual()
@@ -39977,11 +40003,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     autoCliqueAtivo = true
                     autoCliqueId = autoCliqueId + 1
                     local meuId = autoCliqueId
-                    -- Mantém o cursor do Roblox desligado durante todo o autoclique.
-                    pcall(function()
-                        iconeAntesAuto = UserInputService.MouseIconEnabled
-                        UserInputService.MouseIconEnabled = false
-                    end)
                     clicar.Text = "CLICANDO"
                     clicar.BackgroundColor3 = COR_CLICAR_ATIVO
                     task.spawn(function()
