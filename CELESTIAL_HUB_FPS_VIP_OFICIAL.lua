@@ -1878,7 +1878,8 @@ local function definirAreaScroll(pos)
     areaScrollAtiva = alvo
     sidebar.ScrollingEnabled = (alvo == sidebar)
     for _, cont in ipairs(contentScrolls) do
-        cont.ScrollingEnabled = (alvo == cont)
+        -- Aba visível nunca fica travada quando o toque não caiu em nenhuma área.
+        cont.ScrollingEnabled = (alvo == cont) or (alvo == nil and cont.Visible)
     end
 end
 
@@ -39692,6 +39693,11 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             -- =====================================================
             local mouseWidget
             local MOUSE_PONTA = Vector2.new(3, 3) -- ponto exato do clique (bolinha vermelha)
+            local AUTO_CLIQUE_INTERVALO = 5 -- segundos entre cada clique automático
+            local autoCliqueAtivo = false
+            local autoCliqueId = 0
+            local iconeAntesAuto = nil
+            local pararAutoClique -- definido dentro do mouse virtual
 
             -- Aciona direto um botão da tela que esteja sob a bolinha vermelha.
             -- Não move cursor nenhum e não depende de coordenadas do mouse virtual.
@@ -39758,10 +39764,12 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     return
                 end
                 local iconeAntes = nil
-                pcall(function()
-                    iconeAntes = UserInputService.MouseIconEnabled
-                    UserInputService.MouseIconEnabled = false
-                end)
+                if not autoCliqueAtivo then
+                    pcall(function()
+                        iconeAntes = UserInputService.MouseIconEnabled
+                        UserInputService.MouseIconEnabled = false
+                    end)
+                end
                 -- Leva o mouse até a bolinha e confere onde o jogo realmente colocou o cursor.
                 -- Se houver desvio, corrige antes de clicar para o clique cair na bolinha.
                 local alvo = p
@@ -39789,7 +39797,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             local function criarMouseVirtual()
                 local w = Instance.new("Frame")
                 w.Name = "CelestialHubMouse"
-                w.Size = UDim2.new(0, 130, 0, 124)
+                w.Size = UDim2.new(0, 150, 0, 124)
                 w.AnchorPoint = Vector2.new(0, 0)
                 w.Position = UDim2.new(0, math.floor(gui.AbsoluteSize.X * 0.5), 0, math.floor(gui.AbsoluteSize.Y * 0.5))
                 w.BackgroundTransparency = 1
@@ -39830,7 +39838,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 local mover = Instance.new("TextButton")
                 mover.Name = "Mover"
                 mover.Size = UDim2.new(0, 80, 0, 36)
-                mover.Position = UDim2.new(0, 50, 0, 86)
+                mover.Position = UDim2.new(0, 35, 0, 82)
                 mover.BackgroundColor3 = COR_BOTAO_ATIVO
                 mover.Text = "MOVER"
                 mover.TextColor3 = COR_TEXTO
@@ -39844,8 +39852,8 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
 
                 local clicar = Instance.new("TextButton")
                 clicar.Name = "Clicar"
-                clicar.Size = UDim2.new(0, 80, 0, 36)
-                clicar.Position = UDim2.new(0, 42, 0, 38)
+                clicar.Size = UDim2.new(0, 68, 0, 36)
+                clicar.Position = UDim2.new(0, 6, 0, 38)
                 clicar.BackgroundColor3 = Color3.fromRGB(0, 150, 70)
                 clicar.Text = "CLICAR"
                 clicar.TextColor3 = COR_TEXTO
@@ -39855,6 +39863,20 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 clicar.Parent = w
                 Instance.new("UICorner", clicar).CornerRadius = UDim.new(0, 8)
                 addWhiteStroke(clicar)
+
+                local parar = Instance.new("TextButton")
+                parar.Name = "Parar"
+                parar.Size = UDim2.new(0, 68, 0, 36)
+                parar.Position = UDim2.new(0, 76, 0, 38)
+                parar.BackgroundColor3 = Color3.fromRGB(190, 45, 45)
+                parar.Text = "PARAR"
+                parar.TextColor3 = COR_TEXTO
+                parar.Font = FONTE_TITULO
+                parar.TextSize = 12
+                parar.ZIndex = 302
+                parar.Parent = w
+                Instance.new("UICorner", parar).CornerRadius = UDim.new(0, 8)
+                addWhiteStroke(parar)
 
                 -- Arrastar pelo botão MOVER
                 -- Usa só o movimento (Delta) do MESMO dedo/mouse que apertou o MOVER. Assim outro
@@ -39927,18 +39949,64 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                         arrastando = false
                         entradaArrasto = nil
                         liberarJogo()
+                        if pararAutoClique then pararAutoClique() end
                     end
                 end)
 
-                -- Clique na posição da seta
+                -- AUTOCLIQUE: CLICAR liga e clica a cada 5s onde a seta estiver; PARAR desliga.
+                local COR_CLICAR = Color3.fromRGB(0, 150, 70)
+                local COR_CLICAR_ATIVO = Color3.fromRGB(0, 210, 100)
+
+                pararAutoClique = function()
+                    if not autoCliqueAtivo then return end
+                    autoCliqueAtivo = false
+                    autoCliqueId = autoCliqueId + 1
+                    pcall(function()
+                        if iconeAntesAuto ~= nil then UserInputService.MouseIconEnabled = iconeAntesAuto end
+                    end)
+                    iconeAntesAuto = nil
+                    if clicar and clicar.Parent then
+                        clicar.Text = "CLICAR"
+                        clicar.BackgroundColor3 = COR_CLICAR
+                    end
+                    if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50) end
+                end
+
+                local function iniciarAutoClique()
+                    if autoCliqueAtivo then return end
+                    autoCliqueAtivo = true
+                    autoCliqueId = autoCliqueId + 1
+                    local meuId = autoCliqueId
+                    -- Mantém o cursor do Roblox desligado durante todo o autoclique.
+                    pcall(function()
+                        iconeAntesAuto = UserInputService.MouseIconEnabled
+                        UserInputService.MouseIconEnabled = false
+                    end)
+                    clicar.Text = "CLICANDO"
+                    clicar.BackgroundColor3 = COR_CLICAR_ATIVO
+                    task.spawn(function()
+                        while autoCliqueAtivo and autoCliqueId == meuId and w and w.Parent and w.Visible do
+                            if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(80, 255, 120) end
+                            pcall(clicarNaSeta)
+                            task.wait(0.15)
+                            if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50) end
+                            -- Espera o intervalo em fatias curtas para o PARAR responder na hora.
+                            local t0 = os.clock()
+                            while autoCliqueAtivo and autoCliqueId == meuId and os.clock() - t0 < AUTO_CLIQUE_INTERVALO do
+                                task.wait(0.1)
+                            end
+                        end
+                        if autoCliqueId == meuId then pararAutoClique() end
+                    end)
+                end
+
                 Cx(clicar.MouseButton1Click, function()
                     vibrar()
-                    ponto.BackgroundColor3 = Color3.fromRGB(80, 255, 120)
-                    task.spawn(function()
-                        clicarNaSeta()
-                        task.wait(0.15)
-                        if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50) end
-                    end)
+                    iniciarAutoClique()
+                end)
+                Cx(parar.MouseButton1Click, function()
+                    vibrar()
+                    pararAutoClique()
                 end)
 
                 return w
@@ -40396,7 +40464,25 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             if definirPuloSegurado then
                 definirPuloSegurado(true, true)
             end
-            multiTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(multiTab) + 5)
+            -- Canvas calculado pelo conteúdo real (o valor fixo antigo podia cortar o fim da aba).
+            local function ajustarCanvasMulti()
+                local fundo = 0
+                for _, ch in ipairs(multiTab:GetChildren()) do
+                    if ch:IsA("GuiObject") and ch.Name ~= "CustomTrack" then
+                        local b = ch.Position.Y.Offset + ch.Size.Y.Offset
+                        if b > fundo then fundo = b end
+                    end
+                end
+                multiTab.CanvasSize = UDim2.new(0, 0, 0, fundo + 30)
+                multiTab.ScrollingDirection = Enum.ScrollingDirection.Y
+                multiTab.ScrollingEnabled = true
+            end
+            ajustarCanvasMulti()
+            -- Recalcula sempre que a aba é aberta ou o conteúdo muda de tamanho.
+            Cx(multiTab:GetPropertyChangedSignal("Visible"), function()
+                if multiTab.Visible then ajustarCanvasMulti() end
+            end)
+            Cx(multiTab.ChildAdded, function() task.defer(ajustarCanvasMulti) end)
         end
 
         -- PVP: Anti-Fling + mira visual FOV (somente indicador na tela).
