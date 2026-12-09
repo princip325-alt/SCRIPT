@@ -558,16 +558,16 @@ sairSimBtn.MouseButton1Click:Connect(function()
 end)
 
 local openBtn = Instance.new("TextButton", gui)
-openBtn.Size = UDim2.new(0, 150, 0, 30)
+openBtn.Size = UDim2.new(0, 130, 0, 30)
 openBtn.Position = UDim2.new(0, 35, 0, 78)
-openBtn.BackgroundTransparency = 1
-openBtn.Text = "CELESTIAL HUB"
+openBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
+openBtn.BorderSizePixel = 0
+openBtn.Text = "Celestial Hub"
 openBtn.TextScaled = true
 openBtn.Font = FONTE_TITULO
 openBtn.TextColor3 = COR_TEXTO
-openBtn.TextStrokeTransparency = 0
-openBtn.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 openBtn.Visible = false
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
 
 local padding = Instance.new("UIPadding", openBtn)
 padding.PaddingTop = UDim.new(0, 4)
