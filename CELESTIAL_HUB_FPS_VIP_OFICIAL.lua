@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.219
+-- VERSÃO: 1.221
 -- DATA: 09/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -39696,20 +39696,28 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             -- Aciona direto um botão da tela que esteja sob a bolinha vermelha.
             -- Não move cursor nenhum e não depende de coordenadas do mouse virtual.
             local function dispararBotao(btn)
+                local temGet = type(getconnections) == "function"
+                local temFire = type(firesignal) == "function"
+                if not temGet and not temFire then return false end
                 local total = 0
                 for _, nome in ipairs({"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated"}) do
-                    local ok, conexoes = pcall(function() return getconnections(btn[nome]) end)
-                    if ok and type(conexoes) == "table" then
-                        for _, c in ipairs(conexoes) do
-                            if pcall(function() c:Fire() end) then total = total + 1 end
+                    local sinal = btn[nome]
+                    if temGet then
+                        local ok, conexoes = pcall(getconnections, sinal)
+                        if ok and type(conexoes) == "table" then
+                            for _, c in ipairs(conexoes) do
+                                if pcall(function() c:Fire() end) then total = total + 1 end
+                            end
                         end
+                    else
+                        if pcall(firesignal, sinal) then total = total + 1 end
                     end
                 end
                 return total > 0
             end
 
             local function acionarBotaoSob(p)
-                if type(getconnections) ~= "function" then return false end
+                if type(getconnections) ~= "function" and type(firesignal) ~= "function" then return false end
                 local ponta = mouseWidget and mouseWidget:FindFirstChild("Ponta")
                 if not ponta then return false end
                 local GuiServ = game:GetService("GuiService")
@@ -39750,12 +39758,19 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 -- 1) Botão da tela sob a bolinha: aciona direto.
                 local okBtn, acionou = pcall(acionarBotaoSob, p)
                 if okBtn and acionou then return end
-                -- 2) Senão, clique do mouse virtual (sem mostrar o cursor do Roblox).
+                -- 2) Senão, um toque virtual na posição da bolinha (toque não desenha cursor).
                 local ok, vim = pcall(function() return game:GetService("VirtualInputManager") end)
                 if not ok or not vim then
                     warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
                     return
                 end
+                local tocou = pcall(function() vim:SendTouchEvent(10, 0, p.X, p.Y) end)
+                if tocou then
+                    task.wait(0.05)
+                    pcall(function() vim:SendTouchEvent(10, 2, p.X, p.Y) end)
+                    return
+                end
+                -- 3) Último recurso: clique do mouse virtual, com o cursor do Roblox desligado.
                 local iconeAntes = nil
                 pcall(function()
                     iconeAntes = UserInputService.MouseIconEnabled
@@ -39774,7 +39789,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             local function criarMouseVirtual()
                 local w = Instance.new("Frame")
                 w.Name = "CelestialHubMouse"
-                w.Size = UDim2.new(0, 124, 0, 116)
+                w.Size = UDim2.new(0, 130, 0, 124)
                 w.AnchorPoint = Vector2.new(0, 0)
                 w.Position = UDim2.new(0, math.floor(gui.AbsoluteSize.X * 0.5), 0, math.floor(gui.AbsoluteSize.Y * 0.5))
                 w.BackgroundTransparency = 1
@@ -39815,7 +39830,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 local mover = Instance.new("TextButton")
                 mover.Name = "Mover"
                 mover.Size = UDim2.new(0, 80, 0, 36)
-                mover.Position = UDim2.new(0, 42, 0, 78)
+                mover.Position = UDim2.new(0, 50, 0, 86)
                 mover.BackgroundColor3 = COR_BOTAO_ATIVO
                 mover.Text = "MOVER"
                 mover.TextColor3 = COR_TEXTO
@@ -39841,15 +39856,45 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 Instance.new("UICorner", clicar).CornerRadius = UDim.new(0, 8)
                 addWhiteStroke(clicar)
 
-                -- Arrastar pelo botão ✥
-                -- Usa só o movimento (Delta) do MESMO dedo/mouse que apertou o ✥. Assim outro
+                -- Arrastar pelo botão MOVER
+                -- Usa só o movimento (Delta) do MESMO dedo/mouse que apertou o MOVER. Assim outro
                 -- dedo na tela (câmera/joystick) não puxa a seta e não há desvio de coordenadas.
-                local arrastando, entradaArrasto = false, nil
+                -- Enquanto arrasta, os toques são "engolidos" para a câmera do jogo não mexer junto.
+                local ACAO_ARRASTO = "CelestialHubMouseArrasto"
+                local function bloquearJogo()
+                    pcall(function()
+                        game:GetService("ContextActionService"):BindActionAtPriority(
+                            ACAO_ARRASTO,
+                            function() return Enum.ContextActionResult.Sink end,
+                            false, 9999,
+                            Enum.UserInputType.Touch, Enum.UserInputType.MouseMovement,
+                            Enum.UserInputType.MouseButton1, Enum.UserInputType.MouseWheel
+                        )
+                    end)
+                end
+                local function liberarJogo()
+                    pcall(function() game:GetService("ContextActionService"):UnbindAction(ACAO_ARRASTO) end)
+                end
+
+                local arrastando, entradaArrasto, idArrasto = false, nil, 0
                 Cx(mover.InputBegan, function(input)
                     if arrastando then return end
                     if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
                         arrastando = true
                         entradaArrasto = input
+                        idArrasto = idArrasto + 1
+                        local meuId = idArrasto
+                        bloquearJogo()
+                        -- Segurança: se o fim do toque nunca chegar, libera o jogo depois de 30s.
+                        task.spawn(function()
+                            local t0 = os.clock()
+                            while arrastando and idArrasto == meuId and os.clock() - t0 < 30 do task.wait(0.25) end
+                            if idArrasto == meuId then
+                                arrastando = false
+                                entradaArrasto = nil
+                                liberarJogo()
+                            end
+                        end)
                     end
                 end)
                 Cx(UserInputService.InputChanged, function(input)
@@ -39873,6 +39918,15 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                         or (entradaArrasto.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1) then
                         arrastando = false
                         entradaArrasto = nil
+                        liberarJogo()
+                    end
+                end)
+                -- Se o mouse virtual for fechado no meio do arrasto, solta o jogo.
+                Cx(w:GetPropertyChangedSignal("Visible"), function()
+                    if not w.Visible then
+                        arrastando = false
+                        entradaArrasto = nil
+                        liberarJogo()
                     end
                 end)
 
