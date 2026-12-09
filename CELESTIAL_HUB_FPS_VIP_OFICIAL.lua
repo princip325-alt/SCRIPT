@@ -558,13 +558,15 @@ sairSimBtn.MouseButton1Click:Connect(function()
 end)
 
 local openBtn = Instance.new("TextButton", gui)
-openBtn.Size = UDim2.new(0, 40, 0, 40)
+openBtn.Size = UDim2.new(0, 150, 0, 30)
 openBtn.Position = UDim2.new(0, 35, 0, 78)
 openBtn.BackgroundTransparency = 1
-openBtn.Text = "⛩️"
+openBtn.Text = "CELESTIAL HUB"
 openBtn.TextScaled = true
-openBtn.Font = FONTE_TEXTO
+openBtn.Font = FONTE_TITULO
 openBtn.TextColor3 = COR_TEXTO
+openBtn.TextStrokeTransparency = 0
+openBtn.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 openBtn.Visible = false
 
 local padding = Instance.new("UIPadding", openBtn)
@@ -1870,7 +1872,25 @@ local function pontoDentroDoObjeto(pos, objeto)
        and pos.Y >= canto.Y and pos.Y <= canto.Y + tamanho.Y
 end
 
+-- Telinhas abertas (popups) ficam acima da interface: ao rolar dentro delas, nada de fundo se mexe.
+local function pontoEmPopupAberto(pos)
+    for _, filho in ipairs(gui:GetChildren()) do
+        if filho:IsA("GuiObject") and filho.Visible and filho.ZIndex >= 9000 and pontoDentroDoObjeto(pos, filho) then
+            return true
+        end
+    end
+    return false
+end
+
 local function definirAreaScroll(pos)
+    if pontoEmPopupAberto(pos) then
+        areaScrollAtiva = nil
+        sidebar.ScrollingEnabled = false
+        for _, cont in ipairs(contentScrolls) do
+            cont.ScrollingEnabled = false
+        end
+        return
+    end
     local alvo = nil
     if pontoDentroDoObjeto(pos, sidebar) then
         alvo = sidebar
@@ -6903,15 +6923,31 @@ do
             end)
             return
         end
+        -- Só funciona com uma arma, espada ou estilo de luta equipado na hotbar
+        local function temFerramentaEquipada()
+            local char = player.Character
+            return char ~= nil and char:FindFirstChildOfClass("Tool") ~= nil
+        end
+        if not temFerramentaEquipada() then
+            acBtn.Text = "Equipe uma arma ou estilo"
+            task.delay(1.5, function()
+                if acBtn and acBtn.Parent and not acAtivo then acBtn.Text = "ATIVAR AUTO CLICK" end
+            end)
+            return
+        end
+
         acAtivo = true
         acBtn.Text = "PARAR AUTO CLICK"
         acBtn.BackgroundColor3 = Color3.fromRGB(180, 75, 75)
         acLoop = task.spawn(function()
             while acAtivo do
-                pcall(function()
-                    vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-                    vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
-                end)
+                -- Sem ferramenta equipada, não clica (espera a próxima volta)
+                if temFerramentaEquipada() then
+                    pcall(function()
+                        vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+                        vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+                    end)
+                end
                 task.wait(acIntervalo())
             end
         end)
@@ -9205,6 +9241,11 @@ do
                     end
                 end
                 comprandoFruta = false
+                -- Mostra o resultado por 3 segundos e depois fecha a telinha das frutas
+                task.delay(3, function()
+                    local tela = gui:FindFirstChild("FrutasPopup")
+                    if tela then tela.Visible = false end
+                end)
             end)
         end
 
@@ -9607,6 +9648,11 @@ do
                     end
                 end
                 comprandoMiragem = false
+                -- Mostra o resultado por 3 segundos e depois fecha a telinha da Miragem
+                task.delay(3, function()
+                    local tela = gui:FindFirstChild("MiragemPopup")
+                    if tela then tela.Visible = false end
+                end)
             end)
         end
 
@@ -10168,6 +10214,15 @@ do
             task.spawn(function()
               local okTudo, errTudo = pcall(function()
                 -- Dispara a compra no servidor de onde você estiver (não precisa estar perto do NPC)
+                local antesBeli, antesFrag = valorDado("Beli"), valorDado("Fragments")
+                local function comprou()
+                    if possui(e) then return true end
+                    local b, f = valorDado("Beli"), valorDado("Fragments")
+                    if antesBeli and b and b < antesBeli then return true end
+                    if antesFrag and f and f < antesFrag then return true end
+                    return false
+                end
+
                 local function tentarCompra()
                     local feito, res = false, nil
                     local th = task.spawn(function()
@@ -10178,7 +10233,9 @@ do
                     local t0 = os.clock()
                     while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
                     if not feito then pcall(task.cancel, th) end
-                    task.wait(1)
+                    -- Espera a ferramenta/saldo atualizar antes de decidir se comprou
+                    local t1 = os.clock()
+                    while not comprou() and os.clock() - t1 < 4 do task.wait(0.2) end
                     return feito, res
                 end
 
@@ -10188,7 +10245,7 @@ do
                 local feito, res = tentarCompra()
 
                 -- Só se a compra direta não funcionou: vai até o NPC e tenta de novo
-                if not possui(e) then
+                if not comprou() then
                     npc = acharNpc(e, root)
                     if npc then
                         pcall(function()
@@ -10211,7 +10268,7 @@ do
                     end)
                 end
 
-                if possui(e) then
+                if comprou() then
                     falaStatus(e.nome .. " comprado!", COR_BOLINHA_VERDE)
                 elseif not feito then
                     falaStatus("O jogo não respondeu. Tente de novo.", COR_ALERTA)
