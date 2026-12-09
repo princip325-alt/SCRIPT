@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.221
+-- VERSÃO: 1.222
 -- DATA: 09/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -39696,28 +39696,21 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             -- Aciona direto um botão da tela que esteja sob a bolinha vermelha.
             -- Não move cursor nenhum e não depende de coordenadas do mouse virtual.
             local function dispararBotao(btn)
-                local temGet = type(getconnections) == "function"
-                local temFire = type(firesignal) == "function"
-                if not temGet and not temFire then return false end
+                if type(getconnections) ~= "function" then return false end
                 local total = 0
                 for _, nome in ipairs({"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated"}) do
-                    local sinal = btn[nome]
-                    if temGet then
-                        local ok, conexoes = pcall(getconnections, sinal)
-                        if ok and type(conexoes) == "table" then
-                            for _, c in ipairs(conexoes) do
-                                if pcall(function() c:Fire() end) then total = total + 1 end
-                            end
+                    local ok, conexoes = pcall(getconnections, btn[nome])
+                    if ok and type(conexoes) == "table" then
+                        for _, c in ipairs(conexoes) do
+                            if pcall(function() c:Fire() end) then total = total + 1 end
                         end
-                    else
-                        if pcall(firesignal, sinal) then total = total + 1 end
                     end
                 end
                 return total > 0
             end
 
             local function acionarBotaoSob(p)
-                if type(getconnections) ~= "function" and type(firesignal) ~= "function" then return false end
+                if type(getconnections) ~= "function" then return false end
                 local ponta = mouseWidget and mouseWidget:FindFirstChild("Ponta")
                 if not ponta then return false end
                 local GuiServ = game:GetService("GuiService")
@@ -39758,28 +39751,35 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 -- 1) Botão da tela sob a bolinha: aciona direto.
                 local okBtn, acionou = pcall(acionarBotaoSob, p)
                 if okBtn and acionou then return end
-                -- 2) Senão, um toque virtual na posição da bolinha (toque não desenha cursor).
+                -- 2) Senão, clique do mouse virtual, com o cursor do Roblox desligado.
                 local ok, vim = pcall(function() return game:GetService("VirtualInputManager") end)
                 if not ok or not vim then
                     warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
                     return
                 end
-                local tocou = pcall(function() vim:SendTouchEvent(10, 0, p.X, p.Y) end)
-                if tocou then
-                    task.wait(0.05)
-                    pcall(function() vim:SendTouchEvent(10, 2, p.X, p.Y) end)
-                    return
-                end
-                -- 3) Último recurso: clique do mouse virtual, com o cursor do Roblox desligado.
                 local iconeAntes = nil
                 pcall(function()
                     iconeAntes = UserInputService.MouseIconEnabled
                     UserInputService.MouseIconEnabled = false
                 end)
-                pcall(function() vim:SendMouseMoveEvent(p.X, p.Y, game) end)
-                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1) end)
+                -- Leva o mouse até a bolinha e confere onde o jogo realmente colocou o cursor.
+                -- Se houver desvio, corrige antes de clicar para o clique cair na bolinha.
+                local alvo = p
+                local antes = UserInputService:GetMouseLocation()
+                pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
                 task.wait(0.05)
-                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1) end)
+                local depois = UserInputService:GetMouseLocation()
+                if (depois - antes).Magnitude > 8 then
+                    local erro = p - depois
+                    if erro.Magnitude > 0.5 and math.abs(erro.X) <= 250 and math.abs(erro.Y) <= 250 then
+                        alvo = p + erro
+                        pcall(function() vim:SendMouseMoveEvent(alvo.X, alvo.Y, game) end)
+                        task.wait(0.03)
+                    end
+                end
+                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, true, game, 1) end)
+                task.wait(0.05)
+                pcall(function() vim:SendMouseButtonEvent(alvo.X, alvo.Y, 0, false, game, 1) end)
                 task.wait(0.05)
                 pcall(function()
                     if iconeAntes ~= nil then UserInputService.MouseIconEnabled = iconeAntes end
