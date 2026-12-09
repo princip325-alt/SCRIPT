@@ -6813,6 +6813,111 @@ do
         end
     end)
 
+    do -- [AUTO CLICK] escopo próprio (evita estourar o limite de variáveis locais)
+    -- AUTO CLICK (intervalo configurável: ms / seg / min)
+    local molduraAutoClick = criarMoldura(contMulti, 0, 115, "AUTO CLICK")
+
+    local acBox = Instance.new("TextBox", molduraAutoClick)
+    acBox.Size = UDim2.new(0.6, -15, 0, 30)
+    acBox.Position = UDim2.new(0, 10, 0, 32)
+    acBox.BackgroundColor3 = COR_CARD
+    acBox.TextColor3 = COR_TEXTO
+    acBox.PlaceholderText = "Valor"
+    acBox.PlaceholderColor3 = COR_TEXTO_SUB
+    acBox.Text = "100"
+    acBox.Font = FONTE_TEXTO
+    acBox.TextSize = 13
+    acBox.ClearTextOnFocus = false
+    acBox.ZIndex = 3
+    Instance.new("UICorner", acBox).CornerRadius = UDim.new(0, 6)
+    addWhiteStroke(acBox)
+
+    local acUnidades = {
+        {nome = "ms", fator = 0.001},
+        {nome = "seg", fator = 1},
+        {nome = "min", fator = 60},
+    }
+    local acUnidadeIdx = 1
+
+    local acUnidadeBtn = Instance.new("TextButton", molduraAutoClick)
+    acUnidadeBtn.Size = UDim2.new(0.4, -15, 0, 30)
+    acUnidadeBtn.Position = UDim2.new(0.6, 5, 0, 32)
+    acUnidadeBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+    acUnidadeBtn.Text = acUnidades[acUnidadeIdx].nome
+    acUnidadeBtn.TextColor3 = COR_TEXTO
+    acUnidadeBtn.Font = FONTE_TEXTO
+    acUnidadeBtn.TextSize = 13
+    acUnidadeBtn.ZIndex = 3
+    Instance.new("UICorner", acUnidadeBtn).CornerRadius = UDim.new(0, 6)
+    addWhiteStroke(acUnidadeBtn)
+
+    acUnidadeBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        acUnidadeIdx = acUnidadeIdx % #acUnidades + 1
+        acUnidadeBtn.Text = acUnidades[acUnidadeIdx].nome
+    end)
+
+    acBox.FocusLost:Connect(function()
+        if not tonumber(acBox.Text) then acBox.Text = "100" end
+    end)
+
+    local acBtn = Instance.new("TextButton", molduraAutoClick)
+    acBtn.Size = UDim2.new(1, -20, 0, 32)
+    acBtn.Position = UDim2.new(0, 10, 0, 72)
+    acBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+    acBtn.Text = "ATIVAR AUTO CLICK"
+    acBtn.TextColor3 = COR_TEXTO
+    acBtn.Font = FONTE_TEXTO
+    acBtn.TextSize = 13
+    acBtn.ZIndex = 5
+    Instance.new("UICorner", acBtn).CornerRadius = UDim.new(0, 6)
+    addWhiteStroke(acBtn)
+
+    local acAtivo = false
+    local acLoop = nil
+
+    local function acIntervalo()
+        local valor = tonumber(acBox.Text) or 0
+        local fator = acUnidades[acUnidadeIdx].fator
+        return math.max(valor * fator, 0.01)
+    end
+
+    local function acParar()
+        acAtivo = false
+        if acLoop then task.cancel(acLoop); acLoop = nil end
+        acBtn.Text = "ATIVAR AUTO CLICK"
+        acBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+    end
+
+    acBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        if acAtivo then
+            acParar()
+            return
+        end
+        local okVim, vim = pcall(function() return game:GetService("VirtualInputManager") end)
+        if not okVim or not vim then
+            acBtn.Text = "Auto click não suportado"
+            task.delay(1.5, function()
+                if acBtn and acBtn.Parent and not acAtivo then acBtn.Text = "ATIVAR AUTO CLICK" end
+            end)
+            return
+        end
+        acAtivo = true
+        acBtn.Text = "PARAR AUTO CLICK"
+        acBtn.BackgroundColor3 = Color3.fromRGB(180, 75, 75)
+        acLoop = task.spawn(function()
+            while acAtivo do
+                pcall(function()
+                    vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+                    vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+                end)
+                task.wait(acIntervalo())
+            end
+        end)
+    end)
+
+    end -- [AUTO CLICK] fim do escopo
     contMulti.CanvasSize = UDim2.new(0, 0, 0, 1105)
 
     -- FLY LOGIC (adaptado do Infinite Yield; mantém o botão original)
@@ -9887,6 +9992,65 @@ do
 
         local botoes = {}
         local pendente, comprando = nil, false
+        local estiloAlvo = nil
+        local comprar -- declarada antes para a caixinha Sim / Não poder chamar
+
+        -- Caixinha de confirmação (mesmo padrão da compra de fruta: Sim / Não)
+        local confirmaEstilo = Instance.new("Frame", popup)
+        confirmaEstilo.Size = UDim2.new(1, -24, 0, 112)
+        confirmaEstilo.Position = UDim2.new(0, 12, 0.5, -56)
+        confirmaEstilo.BackgroundColor3 = COR_PAINEL
+        confirmaEstilo.BorderSizePixel = 0
+        confirmaEstilo.Visible = false
+        confirmaEstilo.ZIndex = 10010
+        Instance.new("UICorner", confirmaEstilo).CornerRadius = UDim.new(0, 10)
+        addWhiteStroke(confirmaEstilo)
+
+        local confirmaEstiloTexto = Instance.new("TextLabel", confirmaEstilo)
+        confirmaEstiloTexto.Size = UDim2.new(1, -16, 0, 56)
+        confirmaEstiloTexto.Position = UDim2.new(0, 8, 0, 6)
+        confirmaEstiloTexto.BackgroundTransparency = 1
+        confirmaEstiloTexto.Text = ""
+        confirmaEstiloTexto.TextColor3 = COR_TEXTO
+        confirmaEstiloTexto.Font = FONTE_TEXTO
+        confirmaEstiloTexto.TextSize = 14
+        confirmaEstiloTexto.TextWrapped = true
+        confirmaEstiloTexto.ZIndex = 10011
+
+        local confirmaEstiloSim = Instance.new("TextButton", confirmaEstilo)
+        confirmaEstiloSim.Size = UDim2.new(0.5, -14, 0, 32)
+        confirmaEstiloSim.Position = UDim2.new(0, 8, 1, -40)
+        confirmaEstiloSim.BackgroundColor3 = Color3.fromRGB(40, 150, 70)
+        confirmaEstiloSim.Text = "Sim"
+        confirmaEstiloSim.TextColor3 = COR_TEXTO
+        confirmaEstiloSim.Font = FONTE_TEXTO
+        confirmaEstiloSim.TextSize = 15
+        confirmaEstiloSim.ZIndex = 10011
+        Instance.new("UICorner", confirmaEstiloSim).CornerRadius = UDim.new(0, 8)
+
+        local confirmaEstiloNao = Instance.new("TextButton", confirmaEstilo)
+        confirmaEstiloNao.Size = UDim2.new(0.5, -14, 0, 32)
+        confirmaEstiloNao.Position = UDim2.new(0.5, 6, 1, -40)
+        confirmaEstiloNao.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+        confirmaEstiloNao.Text = "Não"
+        confirmaEstiloNao.TextColor3 = COR_TEXTO
+        confirmaEstiloNao.Font = FONTE_TEXTO
+        confirmaEstiloNao.TextSize = 15
+        confirmaEstiloNao.ZIndex = 10011
+        Instance.new("UICorner", confirmaEstiloNao).CornerRadius = UDim.new(0, 8)
+
+        confirmaEstiloSim.MouseButton1Click:Connect(function()
+            vibrar()
+            confirmaEstilo.Visible = false
+            local alvo = estiloAlvo
+            estiloAlvo = nil
+            if alvo then comprar(alvo) end
+        end)
+        confirmaEstiloNao.MouseButton1Click:Connect(function()
+            vibrar()
+            confirmaEstilo.Visible = false
+            estiloAlvo = nil
+        end)
 
         local function atualizarMarcas()
             for _, item in ipairs(botoes) do
@@ -9975,7 +10139,7 @@ do
             return melhor
         end
 
-        local function comprar(e)
+        function comprar(e)
             if comprando then return end
             if possui(e) then
                 falaStatus("Você já tem " .. e.nome .. ".", COR_BOLINHA_VERDE)
@@ -9999,9 +10163,6 @@ do
                 return
             end
             comprando = true
-            -- Ao confirmar a compra, a telinha fecha e volta para a aba Shop normal
-            popup.Visible = false
-            pendente = nil
             -- Seguranca: se algo travar, libera os botoes depois de 30s.
             task.delay(30, function() comprando = false end)
             task.spawn(function()
@@ -10081,6 +10242,10 @@ do
                 pcall(atualizarMarcas)
               end
               comprando = false
+              -- Mostra o resultado por 3 segundos e depois fecha a telinha
+              task.delay(3, function()
+                if popup and popup.Parent then popup.Visible = false end
+              end)
             end)
         end
 
@@ -10099,23 +10264,13 @@ do
             botao.MouseButton1Click:Connect(function()
                 vibrar()
                 if comprando then return end
-                -- Confirmacao: 1o toque pede confirmacao, 2o toque (em ate 4s) compra. Evita compra por toque sem querer ao rolar a lista.
-                if pendente == e then
-                    pendente = nil
-                    atualizarMarcas()
-                    comprar(e)
-                else
-                    pendente = e
-                    atualizarMarcas()
-                    botao.Text = "Toque de novo p/ comprar" .. "\n" .. textoPreco(e)
-                    botao.TextColor3 = COR_BOLINHA_VERDE
-                    local det = "Confirmar: " .. e.nome .. " (" .. textoPreco(e) .. "). NPC: " .. e.onde .. "."
-                    if e.req then det = det .. " Requisitos: " .. e.req .. "." end
-                    falaStatus(det, COR_TEXTO_SUB)
-                    task.delay(4, function()
-                        if pendente == e then pendente = nil; atualizarMarcas() end
-                    end)
+                if possui(e) then
+                    falaStatus("Você já tem " .. e.nome .. ".", COR_BOLINHA_VERDE)
+                    return
                 end
+                estiloAlvo = e
+                confirmaEstiloTexto.Text = "Deseja comprar o estilo " .. e.nome .. " por " .. textoPreco(e) .. "?"
+                confirmaEstilo.Visible = true
             end)
         end
 
@@ -40395,12 +40550,13 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     if ch:IsA("Frame") and ch.Name ~= "CustomTrack" then table.insert(cartoes, ch) end
                 end
                 table.sort(cartoes, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
-                local arma, haki, fly, noclip, aura
+                local arma, haki, fly, noclip, aura, autoclick
                 for _, c in ipairs(cartoes) do
                     local t = tituloDoCartao(c)
                     if c.Name == "ToggleNoclipPersonagem" then noclip = c
                     elseif t == "Auto Equipar Arma" then arma = c
                     elseif t == "KILL AURA" then aura = c
+                    elseif t == "AUTO CLICK" then autoclick = c
                     elseif t == "Auto Haki (Buso)" then haki = c
                     elseif t == "Voar (Fly)" then fly = c end
                 end
@@ -40423,6 +40579,11 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 if aura and haki then
                     tirar(aura)
                     table.insert(cartoes, indiceDe(haki) or 1, aura)
+                end
+                -- AUTO CLICK fica logo abaixo do KILL AURA.
+                if autoclick and aura then
+                    tirar(autoclick)
+                    table.insert(cartoes, (indiceDe(aura) or #cartoes) + 1, autoclick)
                 end
                 if noclip and fly then
                     tirar(noclip)
