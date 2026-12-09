@@ -1,7 +1,7 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.212
--- DATA: 18/11/2026
+-- VERSÃO: 1.215
+-- DATA: 09/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
 
@@ -9,18 +9,145 @@ local player = game.Players.LocalPlayer
 local HapticService = game:GetService("HapticService")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
--- [ADMIN/REFRESH] Guarda as conexoes de Heartbeat/RenderStepped/Stepped para o botao Refresh poder desligar os loops da versao antiga.
+-- =====================================================
+-- [INSTÂNCIA ÚNICA / REFRESH]
+-- Registra tudo que o script cria (conexões, tarefas e objetos do jogo) para
+-- que o Refresh -- ou uma nova execução -- feche a instância antiga POR
+-- COMPLETO antes de abrir a nova. Assim existe sempre uma única instância.
+-- =====================================================
+local Hub = { vivo = true, conexoes = {}, threads = {}, instancias = {} }
+local taskReal = task
+local InstanceReal = Instance
+local GENV = (type(getgenv) == "function" and getgenv()) or _G
+
 do
+    local function compactar(lista, manter)
+        local j, n = 0, #lista
+        for i = 1, n do
+            local v = lista[i]
+            if manter(v) then j = j + 1; lista[j] = v end
+        end
+        for i = j + 1, n do lista[i] = nil end
+    end
+
+    local limiteC, limiteT, limiteI = 300, 200, 600
+
+    function Hub.conexao(c)
+        if Hub.vivo and c ~= nil then
+            local l = Hub.conexoes
+            l[#l + 1] = c
+            if #l >= limiteC then
+                compactar(l, function(x)
+                    local ok, ligada = pcall(function() return x.Connected end)
+                    return (not ok) or ligada
+                end)
+                limiteC = math.max(300, #l * 2)
+            end
+        end
+        return c
+    end
+
+    function Hub.thread(t)
+        if Hub.vivo and type(t) == "thread" then
+            local l = Hub.threads
+            l[#l + 1] = t
+            if #l >= limiteT then
+                compactar(l, function(x) return coroutine.status(x) ~= "dead" end)
+                limiteT = math.max(200, #l * 2)
+            end
+        end
+        return t
+    end
+
+    -- Peças de interface comuns morrem junto com a ScreenGui; não precisam ser registradas.
+    local CLASSES_UI = {
+        Frame = true, TextLabel = true, TextButton = true, TextBox = true,
+        ImageLabel = true, ImageButton = true, ScrollingFrame = true, CanvasGroup = true,
+        ViewportFrame = true, UICorner = true, UIStroke = true, UIListLayout = true,
+        UIGridLayout = true, UIPadding = true, UIGradient = true, UIScale = true,
+        UIAspectRatioConstraint = true, UISizeConstraint = true,
+        UITextSizeConstraint = true, UIPageLayout = true, UITableLayout = true,
+    }
+
+    function Hub.instancia(obj, classe)
+        if Hub.vivo and obj ~= nil and not CLASSES_UI[classe] then
+            local l = Hub.instancias
+            l[#l + 1] = { obj, os.clock() }
+            if #l >= limiteI then
+                local agora = os.clock()
+                compactar(l, function(e)
+                    local ok, pai = pcall(function() return e[1].Parent end)
+                    return ok and (pai ~= nil or agora - e[2] < 60)
+                end)
+                limiteI = math.max(600, #l * 2)
+            end
+        end
+        return obj
+    end
+
+    -- Remove qualquer interface do Hub que tenha ficado aberta (inclusive de versões antigas)
+    function Hub.limparGuis()
+        local pastas = {}
+        pcall(function() pastas[#pastas + 1] = game:GetService("CoreGui") end)
+        pcall(function() if type(gethui) == "function" then pastas[#pastas + 1] = gethui() end end)
+        pcall(function()
+            local pg = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
+            if pg then pastas[#pastas + 1] = pg end
+        end)
+        for _, pasta in ipairs(pastas) do
+            pcall(function()
+                for _, filho in ipairs(pasta:GetChildren()) do
+                    if filho.Name == "Settings_Config" and filho:IsA("ScreenGui") then
+                        pcall(function() filho:Destroy() end)
+                    end
+                end
+            end)
+        end
+    end
+
+    -- Fecha esta instância por completo
+    function Hub.Encerrar()
+        if not Hub.vivo then return end
+        Hub.vivo = false
+        -- 1) desliga todas as conexões
+        for _, c in ipairs(Hub.conexoes) do pcall(function() c:Disconnect() end) end
+        -- 2) cancela todas as tarefas/loops (menos a que está executando este fechamento)
+        local atual = coroutine.running()
+        for _, t in ipairs(Hub.threads) do
+            if t ~= atual and coroutine.status(t) ~= "dead" then pcall(taskReal.cancel, t) end
+        end
+        -- 3) destrói tudo que o script criou no jogo (interface, ESP, plataformas, fly...)
+        for i = #Hub.instancias, 1, -1 do
+            local e = Hub.instancias[i]
+            pcall(function() e[1]:Destroy() end)
+        end
+        -- 4) varredura final de interfaces com o nome do Hub
+        Hub.limparGuis()
+        -- 5) estado global
+        _G.AutoDevilFruit = false
+        _G.AutoStoreFruit = false
+        _G.ACHubToggleFly = nil
+        if GENV.CelestialHubEncerrar == Hub.Encerrar then GENV.CelestialHubEncerrar = nil end
+        Hub.conexoes, Hub.threads, Hub.instancias = {}, {}, {}
+    end
+
+    -- Se já existir uma instância aberta (execução repetida ou Refresh), fecha antes de continuar
+    local anterior = GENV.CelestialHubEncerrar
+    if type(anterior) == "function" then pcall(anterior) end
+    -- Compatibilidade com versões antigas, que só guardavam as conexões do RunService
+    if type(shared.CelestialConexoes) == "table" then
+        for _, c in ipairs(shared.CelestialConexoes) do pcall(function() c:Disconnect() end) end
+    end
+    shared.CelestialConexoes = nil
+    Hub.limparGuis()
+    GENV.CelestialHubEncerrar = Hub.Encerrar
+
+    -- RunService com as conexões registradas
     local real = RunService
-    shared.CelestialConexoes = {}
     local function envolver(sinal)
         return setmetatable({}, {__index = function(_, k)
             if k == "Connect" or k == "connect" then
-                return function(_, fn)
-                    local c = sinal:Connect(fn)
-                    table.insert(shared.CelestialConexoes, c)
-                    return c
-                end
+                return function(_, fn) return Hub.conexao(sinal:Connect(fn)) end
             end
             local v = sinal[k]
             if type(v) == "function" then return function(_, ...) return v(sinal, ...) end end
@@ -34,6 +161,22 @@ do
         return v
     end})
 end
+
+-- task/Instance com registro (todo o resto do script usa estes dois automaticamente)
+local task = setmetatable({
+    spawn = function(f, ...) return Hub.thread(taskReal.spawn(f, ...)) end,
+    defer = function(f, ...) return Hub.thread(taskReal.defer(f, ...)) end,
+    delay = function(t, f, ...) return Hub.thread(taskReal.delay(t, f, ...)) end,
+}, { __index = taskReal })
+local Instance = setmetatable({
+    new = function(classe, pai)
+        local obj
+        if pai ~= nil then obj = InstanceReal.new(classe, pai) else obj = InstanceReal.new(classe) end
+        return Hub.instancia(obj, classe)
+    end,
+}, { __index = InstanceReal })
+-- Conecta um sinal e registra a conexão para o Refresh poder desligá-la
+local function Cx(sinal, fn) return Hub.conexao(sinal:Connect(fn)) end
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VirtualUser = game:GetService("VirtualUser")
 local TweenService = game:GetService("TweenService")
@@ -492,7 +635,7 @@ do
     local modoArraste = nil -- "barra" enquanto arrasta a barra de abas
     local inicioX, inicioCanvas = 0, 0
 
-    UserInputService.InputBegan:Connect(function(input)
+    Cx(UserInputService.InputBegan, function(input)
         if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
         if not frame.Visible then return end
         local pos = input.Position
@@ -504,7 +647,7 @@ do
             inicioCanvas = ab.x
         end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    Cx(UserInputService.InputChanged, function(input)
         if not modoArraste then return end
         if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
         do
@@ -513,7 +656,7 @@ do
             ab.definirX(inicioCanvas - (input.Position.X - inicioX))
         end
     end)
-    UserInputService.InputEnded:Connect(function(input)
+    Cx(UserInputService.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
             modoArraste = nil
             if ab.arrastou then
@@ -522,7 +665,7 @@ do
             end
         end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    Cx(UserInputService.InputChanged, function(input)
         if input.UserInputType == Enum.UserInputType.MouseWheel and frame.Visible
             and dentro(UserInputService:GetMouseLocation(), sidebar) then
             ab.definirX(ab.x - input.Position.Z * 61)
@@ -863,13 +1006,10 @@ do
                 end
                 aviso("Reiniciando...", Color3.fromRGB(0, 220, 0))
                 task.wait(0.4)
-                -- Desliga os loops da versao antiga e fecha a interface atual
-                for _, c in ipairs(shared.CelestialConexoes or {}) do
-                    pcall(function() c:Disconnect() end)
-                end
-                shared.CelestialConexoes = {}
-                pcall(function() gui:Destroy() end)
-                task.defer(fn)
+                -- Fecha a instância atual POR COMPLETO (conexões, loops, objetos e interface)
+                Hub.Encerrar()
+                -- Abre a nova instância (apenas uma)
+                taskReal.defer(fn)
             end)
         end)
     end
@@ -1737,7 +1877,7 @@ for _, cont in ipairs(contentScrolls) do
     cont.ScrollingEnabled = false
 end
 
-UserInputService.InputBegan:Connect(function(input)
+Cx(UserInputService.InputBegan, function(input)
     if input.UserInputType == Enum.UserInputType.Touch
         or input.UserInputType == Enum.UserInputType.MouseButton1 then
         definirAreaScroll(input.Position)
@@ -1745,13 +1885,13 @@ UserInputService.InputBegan:Connect(function(input)
 end)
 
 -- A roda do mouse também é direcionada à área sob o cursor.
-UserInputService.InputChanged:Connect(function(input)
+Cx(UserInputService.InputChanged, function(input)
     if input.UserInputType == Enum.UserInputType.MouseWheel then
         definirAreaScroll(UserInputService:GetMouseLocation())
     end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
+Cx(UserInputService.InputEnded, function(input)
     if input.UserInputType == Enum.UserInputType.Touch
         or input.UserInputType == Enum.UserInputType.MouseButton1 then
         -- Mantém as áreas não selecionadas bloqueadas após soltar o toque.
@@ -1825,7 +1965,7 @@ fpsOverlay.InputBegan:Connect(function(input)
     end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
+Cx(UserInputService.InputChanged, function(input)
     if not fpsArrastando then return end
     if input.UserInputType ~= Enum.UserInputType.MouseMovement
         and input.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -2666,7 +2806,7 @@ do
                 end
             end)
 
-            semBrilhoDescendantConn = workspace.DescendantAdded:Connect(function(obj)
+            semBrilhoDescendantConn = Cx(workspace.DescendantAdded, function(obj)
                 if semBrilhoAtivo then
                     task.defer(function()
                         aplicarSemBrilho(obj)
@@ -3095,7 +3235,7 @@ do
  lbl.TextSize = 14
                                 local tag = { bb = bb, lbl = lbl, alvo = alvo, nome = NOMES_BAU[obj.Name] }
                                 -- Remove o ESP assim que o baú for destruído/coletado.
-                                tag.destroyConn = obj.Destroying:Connect(function()
+                                tag.destroyConn = Cx(obj.Destroying, function()
                                     pcall(function() bb:Destroy() end)
                                     bausTags[obj] = nil
                                 end)
@@ -3331,14 +3471,14 @@ do
         end
         local function observarPlayer(p)
             if p == player or spawnConns[p] then return end
-            spawnConns[p] = p.CharacterAdded:Connect(function() task.spawn(criarTag, p) end)
+            spawnConns[p] = Cx(p.CharacterAdded, function() task.spawn(criarTag, p) end)
             if p.Character then task.spawn(criarTag, p) end
         end
         local function ativarSpawn()
             spawnAtivo = true
             for _, p in ipairs(PlayersService:GetPlayers()) do observarPlayer(p) end
-            spawnAddedConn = PlayersService.PlayerAdded:Connect(observarPlayer)
-            spawnRemovingConn = PlayersService.PlayerRemoving:Connect(function(p)
+            spawnAddedConn = Cx(PlayersService.PlayerAdded, observarPlayer)
+            spawnRemovingConn = Cx(PlayersService.PlayerRemoving, function(p)
                 removerTag(p)
                 if spawnConns[p] then spawnConns[p]:Disconnect(); spawnConns[p] = nil end
             end)
@@ -3726,7 +3866,7 @@ do
 
         local function observarSpawnNew(p)
             if p == player or spawnNewConns[p] then return end
-            spawnNewConns[p] = p.CharacterAdded:Connect(function()
+            spawnNewConns[p] = Cx(p.CharacterAdded, function()
                 task.spawn(criarTagSpawnNew, p)
             end)
             if p.Character then task.spawn(criarTagSpawnNew, p) end
@@ -3735,8 +3875,8 @@ do
         local function ativarSpawnNew()
             spawnNewAtivo = true
             for _, p in ipairs(PlayersService:GetPlayers()) do observarSpawnNew(p) end
-            spawnNewAddedConn = PlayersService.PlayerAdded:Connect(observarSpawnNew)
-            spawnNewRemovingConn = PlayersService.PlayerRemoving:Connect(function(p)
+            spawnNewAddedConn = Cx(PlayersService.PlayerAdded, observarSpawnNew)
+            spawnNewRemovingConn = Cx(PlayersService.PlayerRemoving, function(p)
                 removerTagSpawnNew(p)
                 if spawnNewConns[p] then
                     spawnNewConns[p]:Disconnect()
@@ -5069,7 +5209,7 @@ do
             local frag = dados and dados:WaitForChild("Fragments", 30)
             if not frag then return end
             local anterior = tonumber(frag.Value) or 0
-            frag.Changed:Connect(function(novo)
+            Cx(frag.Changed, function(novo)
                 novo = tonumber(novo) or anterior
                 local gasto = anterior - novo
                 anterior = novo
@@ -5209,7 +5349,7 @@ do
     pessoasPopup.InputChanged:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then popupDragInput = input end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    Cx(UserInputService.InputChanged, function(input)
         if popupDragging and input == popupDragInput then
             local delta = input.Position - popupDragStart
             pessoasPopup.Position = UDim2.new(popupStartPos.X.Scale, popupStartPos.X.Offset + delta.X, popupStartPos.Y.Scale, popupStartPos.Y.Offset + delta.Y)
@@ -5463,7 +5603,7 @@ do
         for _, obj in ipairs(playerGui:GetDescendants()) do
             observarTextoSpy(obj, playerGui)
         end
-        playerGui.DescendantAdded:Connect(function(obj)
+        Cx(playerGui.DescendantAdded, function(obj)
             observarTextoSpy(obj, playerGui)
         end)
     end)
@@ -5486,7 +5626,7 @@ do
         local frag = dados and dados:WaitForChild("Fragments", 30)
         if not frag then return end
         local anterior = tonumber(frag.Value) or 0
-        frag.Changed:Connect(function(novo)
+        Cx(frag.Changed, function(novo)
             novo = tonumber(novo) or anterior
             local gasto = anterior - novo
             anterior = novo
@@ -5662,18 +5802,18 @@ do
         if not string.find(string.lower(modelo.Name), "leviathan", 1, true) then return end
         leviatasObservados[modelo] = true
         local hum = modelo:FindFirstChildOfClass("Humanoid")
-        if hum then hum.Died:Connect(leviataTerminou) end
+        if hum then Cx(hum.Died, leviataTerminou) end
         for _, desc in ipairs(modelo:GetDescendants()) do
             if desc:IsA("NumberValue") or desc:IsA("IntValue") then
                 local nome = string.lower(desc.Name)
                 if nome == "health" or nome == "hp" then
-                    desc.Changed:Connect(function(v)
+                    Cx(desc.Changed, function(v)
                         if tonumber(v) and tonumber(v) <= 0 then leviataTerminou() end
                     end)
                 end
             end
         end
-        modelo.AncestryChanged:Connect(function(_, novoPai)
+        Cx(modelo.AncestryChanged, function(_, novoPai)
             if novoPai == nil then leviataTerminou() end
         end)
     end
@@ -5697,14 +5837,14 @@ do
                 else
                     membro.ultimaVida = obj.Health
                     membro.vidaFracao = obj.Health / math.max(obj.MaxHealth, 1)
-                    table.insert(dados.conexoes, obj.HealthChanged:Connect(function(h)
+                    table.insert(dados.conexoes, Cx(obj.HealthChanged, function(h)
                         if membro.ultimaVida and h < membro.ultimaVida then
                             registrarDanoMaritimo(membro, modelo)
                         end
                         membro.ultimaVida = h
                         membro.vidaFracao = h / math.max(obj.MaxHealth, 1)
                     end))
-                    table.insert(dados.conexoes, obj.Died:Connect(function()
+                    table.insert(dados.conexoes, Cx(obj.Died, function()
                         marcarMembroDerrotado(grupo, membro)
                     end))
                 end
@@ -5718,7 +5858,7 @@ do
             if dados[obj] then return end
             local vidaAnterior = tonumber(obj.Value) or 0
             dados[obj] = true
-            table.insert(dados.conexoes, obj.Changed:Connect(function(novoValor)
+            table.insert(dados.conexoes, Cx(obj.Changed, function(novoValor)
                 local vidaAtual = tonumber(novoValor)
                 if vidaAtual and vidaAtual < vidaAnterior then
                     registrarDanoMaritimo(membro, modelo)
@@ -5736,11 +5876,11 @@ do
             conectarVida(desc)
         end
         conectarHumanoid(modelo:FindFirstChildOfClass("Humanoid"))
-        table.insert(dados.conexoes, modelo.DescendantAdded:Connect(function(desc)
+        table.insert(dados.conexoes, Cx(modelo.DescendantAdded, function(desc)
             conectarHumanoid(desc)
             conectarVida(desc)
         end))
-        table.insert(dados.conexoes, modelo.AncestryChanged:Connect(function(_, novoPai)
+        table.insert(dados.conexoes, Cx(modelo.AncestryChanged, function(_, novoPai)
             if novoPai == nil then
                 -- Modelo removido: encerra a participação, mas só conta se você o atacou.
                 marcarMembroDerrotado(grupo, membro, true)
@@ -5756,7 +5896,7 @@ do
         for _, inimigo in ipairs(pasta:GetChildren()) do
             observarEventoMaritimo(inimigo)
         end
-        pasta.ChildAdded:Connect(function(inimigo)
+        Cx(pasta.ChildAdded, function(inimigo)
             task.defer(function() observarEventoMaritimo(inimigo) end)
         end)
     end
@@ -5767,7 +5907,7 @@ do
     for _, obj in ipairs(workspace:GetChildren()) do
         if obj:IsA("Model") then observarEventoMaritimo(obj) end
     end
-    workspace.ChildAdded:Connect(function(obj)
+    Cx(workspace.ChildAdded, function(obj)
         if obj.Name == "Enemies" or obj.Name == "SeaBeasts" then
             conectarPastaInimigosMar(obj)
         elseif obj:IsA("Model") then
@@ -5824,10 +5964,10 @@ do
     end
     cooldownSpy.definir(false)
 
-    workspace.DescendantAdded:Connect(function(obj)
+    Cx(workspace.DescendantAdded, function(obj)
         if obj:IsA("Model") and string.find(normalizarNomeLeviata(obj.Name), "leviathan", 1, true) then
             reiniciarContadorPorLeviata(obj)
-            obj.AncestryChanged:Connect(function(_, novoPai)
+            Cx(obj.AncestryChanged, function(_, novoPai)
                 if novoPai == nil then
                     -- A remoção do mesmo modelo não reinicia o contador de novo.
                     reiniciarContadorPorLeviata(obj)
@@ -6313,7 +6453,7 @@ do
         if lavaAtivo then
             procurarLava()
 
-            table.insert(lavaConexoes, workspace.DescendantAdded:Connect(function(instancia)
+            table.insert(lavaConexoes, Cx(workspace.DescendantAdded, function(instancia)
                 if lavaAtivo then
                     task.defer(function()
                         prepararLava(instancia)
@@ -6709,12 +6849,12 @@ do
         bg.Parent = hrp
         flyBodyGyro = bg
 
-        flyInputBegan = UserInputService.InputBegan:Connect(function(input, processed)
+        flyInputBegan = Cx(UserInputService.InputBegan, function(input, processed)
             if processed then return end
             if input.KeyCode == Enum.KeyCode.E then flyVertical = 1
             elseif input.KeyCode == Enum.KeyCode.Q then flyVertical = -1 end
         end)
-        flyInputEnded = UserInputService.InputEnded:Connect(function(input)
+        flyInputEnded = Cx(UserInputService.InputEnded, function(input)
             if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.Q then flyVertical = 0 end
         end)
 
@@ -6753,7 +6893,7 @@ do
     _G.ACHubToggleFly = alternarFlyAC
     flyBtn.MouseButton1Click:Connect(alternarFlyAC)
     
-    player.CharacterAdded:Connect(function() if flyAtivo then task.wait(0.5); iniciarFly() end end)
+    Cx(player.CharacterAdded, function() if flyAtivo then task.wait(0.5); iniciarFly() end end)
 
     puloBtn.MouseButton1Click:Connect(function()
         vibrar()
@@ -7570,7 +7710,7 @@ do
             end)
         end)
 
-        player.CharacterAdded:Connect(function()
+        Cx(player.CharacterAdded, function()
             if tpPlayerDropdown and tpPlayerDropdown.Parent then
                 fecharDropdownTP()
             end
@@ -7744,7 +7884,7 @@ do
                             observarCharacterConn = nil
                         end
                         observarSelecionado = p
-                        observarCharacterConn = p.CharacterAdded:Connect(function(novoChar)
+                        observarCharacterConn = Cx(p.CharacterAdded, function(novoChar)
                             if not observandoPlayer then return end
                             local novoHumanoid = novoChar:WaitForChild("Humanoid", 5)
                             if novoHumanoid and observandoPlayer and observarSelecionado == p then
@@ -7846,7 +7986,7 @@ do
             observarAcaoBtn.BackgroundColor3 = Color3.fromRGB(180, 75, 75)
         end)
 
-        PlayersService.PlayerRemoving:Connect(function(saiu)
+        Cx(PlayersService.PlayerRemoving, function(saiu)
             if saiu == observarSelecionado then
                 if observandoPlayer then pararDeObservar() end
                 observarSelecionado = nil
@@ -7860,13 +8000,13 @@ do
             end
         end)
 
-        PlayersService.PlayerAdded:Connect(function()
+        Cx(PlayersService.PlayerAdded, function()
             if observarDropdown.Visible then
                 atualizarListaObservar(observarSearch.Text)
             end
         end)
 
-        player.CharacterAdded:Connect(function()
+        Cx(player.CharacterAdded, function()
             if observarDropdown and observarDropdown.Parent then
                 fecharDropdownObservar()
             end
@@ -8926,6 +9066,8 @@ do
             else
                 local outro = gui:FindFirstChild("EstilosPopup")
                 if outro then outro.Visible = false end
+                local miragemAberta = gui:FindFirstChild("MiragemPopup")
+                if miragemAberta then miragemAberta.Visible = false end
                 frutasPopup.Visible = true
                 carregarFrutas()
             end
@@ -8939,23 +9081,270 @@ do
             vibrar()
             carregarFrutas()
         end)
+
+        -- =====================================================
+        -- LISTA DE FRUTAS NA MIRAGEM (loja do Advanced Fruit Dealer)
+        -- Mostra as frutas à venda na ilha da Miragem, de qualquer lugar do mapa.
+        -- =====================================================
+        local molduraMiragem = criarMoldura(contShop, 325, 70, "Lista de Frutas na Miragem")
+        local abrirMiragemBtn = Instance.new("TextButton", molduraMiragem)
+        abrirMiragemBtn.Size = UDim2.new(1, -20, 0, 32)
+        abrirMiragemBtn.Position = UDim2.new(0, 10, 0, 32)
+        abrirMiragemBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        abrirMiragemBtn.Text = "Lista de frutas na Miragem"
+        abrirMiragemBtn.TextColor3 = COR_TEXTO
+        abrirMiragemBtn.Font = FONTE_TEXTO
+        abrirMiragemBtn.TextSize = 15
+        abrirMiragemBtn.ZIndex = 3
+        Instance.new("UICorner", abrirMiragemBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(abrirMiragemBtn)
+
+        local miragemPopup = Instance.new("Frame", gui)
+        miragemPopup.Name = "MiragemPopup"
+        miragemPopup.Size = UDim2.new(0, 280, 0, 340)
+        miragemPopup.Position = UDim2.new(0.5, -140, 0.5, -170)
+        miragemPopup.BackgroundColor3 = COR_FUNDO
+        miragemPopup.BorderSizePixel = 0
+        miragemPopup.Visible = false
+        miragemPopup.Active = true
+        miragemPopup.ClipsDescendants = true
+        miragemPopup.ZIndex = 10000
+        Instance.new("UICorner", miragemPopup).CornerRadius = UDim.new(0, 10)
+        addWhiteStroke(miragemPopup)
+
+        local miragemTitulo = Instance.new("TextLabel", miragemPopup)
+        miragemTitulo.Size = UDim2.new(1, -12, 0, 22)
+        miragemTitulo.Position = UDim2.new(0, 6, 0, 6)
+        miragemTitulo.BackgroundTransparency = 1
+        miragemTitulo.Text = "Frutas na Miragem"
+        miragemTitulo.TextColor3 = COR_TEXTO
+        miragemTitulo.Font = FONTE_TITULO
+        miragemTitulo.TextSize = 15
+        miragemTitulo.ZIndex = 10001
+
+        local miragemStatus = Instance.new("TextLabel", miragemPopup)
+        miragemStatus.Size = UDim2.new(1, -12, 0, 44)
+        miragemStatus.Position = UDim2.new(0, 6, 0, 30)
+        miragemStatus.BackgroundTransparency = 1
+        miragemStatus.Text = ""
+        miragemStatus.TextColor3 = COR_TEXTO_SUB
+        miragemStatus.Font = FONTE_TEXTO
+        miragemStatus.TextSize = 11
+        miragemStatus.TextWrapped = true
+        miragemStatus.TextYAlignment = Enum.TextYAlignment.Top
+        miragemStatus.ZIndex = 10001
+
+        local miragemVoltarBtn = Instance.new("TextButton", miragemPopup)
+        miragemVoltarBtn.Size = UDim2.new(0.5, -11, 0, 28)
+        miragemVoltarBtn.Position = UDim2.new(0, 6, 0, 78)
+        miragemVoltarBtn.BackgroundColor3 = COR_CARD
+        miragemVoltarBtn.Text = "‹ Voltar"
+        miragemVoltarBtn.TextColor3 = COR_TEXTO
+        miragemVoltarBtn.Font = FONTE_TEXTO
+        miragemVoltarBtn.TextSize = 15
+        miragemVoltarBtn.ZIndex = 10001
+        Instance.new("UICorner", miragemVoltarBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(miragemVoltarBtn)
+
+        local miragemAtualizarBtn = Instance.new("TextButton", miragemPopup)
+        miragemAtualizarBtn.Size = UDim2.new(0.5, -11, 0, 28)
+        miragemAtualizarBtn.Position = UDim2.new(0.5, 5, 0, 78)
+        miragemAtualizarBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        miragemAtualizarBtn.Text = "Atualizar"
+        miragemAtualizarBtn.TextColor3 = COR_TEXTO
+        miragemAtualizarBtn.Font = FONTE_TEXTO
+        miragemAtualizarBtn.TextSize = 15
+        miragemAtualizarBtn.ZIndex = 10001
+        Instance.new("UICorner", miragemAtualizarBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(miragemAtualizarBtn)
+
+        local miragemLista = Instance.new("ScrollingFrame", miragemPopup)
+        miragemLista.Size = UDim2.new(1, -12, 1, -116)
+        miragemLista.Position = UDim2.new(0, 6, 0, 110)
+        miragemLista.BackgroundTransparency = 1
+        miragemLista.BorderSizePixel = 0
+        miragemLista.ScrollBarThickness = 3
+        miragemLista.ZIndex = 10001
+        miragemLista.ClipsDescendants = true
+        miragemLista.CanvasSize = UDim2.new(0, 0, 0, 0)
+        miragemLista.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        miragemLista.ScrollingDirection = Enum.ScrollingDirection.Y
+        miragemLista.ElasticBehavior = Enum.ElasticBehavior.Never
+        Instance.new("UIListLayout", miragemLista).Padding = UDim.new(0, 3)
+
+        local carregandoMiragem = false
+        local precoTabela = {}
+        for _, f in ipairs(FRUTAS) do precoTabela[baseDaChave(chaveFruta(f[1]))] = f[2] end
+
+        -- Lê uma loja (GetFruits) e devolve só a lista com a flag OnSale; nil se não respondeu.
+        local function lerLojaFrutas(commF, args)
+            local ok, res = comTimeout(function() return commF:InvokeServer(table.unpack(args)) end, 6)
+            if not ok or type(res) ~= "table" then return nil end
+            local lista, temFlag = {}, false
+            for _, e in pairs(res) do
+                if type(e) == "table" and e.Name ~= nil then
+                    if e.OnSale ~= nil then temFlag = true end
+                    local chave = baseDaChave(chaveFruta(e.Name))
+                    table.insert(lista, {
+                        nomeReal = tostring(e.Name),
+                        chave = chave,
+                        preco = tonumber(e.Price) or precoTabela[chave] or 0,
+                        disp = e.OnSale == true,
+                    })
+                end
+            end
+            if #lista == 0 or not temFlag then return nil end
+            return lista
+        end
+
+        local function chavesNaLoja(lista)
+            local t = {}
+            for _, l in ipairs(lista or {}) do
+                if l.disp then table.insert(t, l.chave) end
+            end
+            table.sort(t)
+            return table.concat(t, ",")
+        end
+
+        local function miragemNoMapa()
+            local ok, achou = pcall(function()
+                local mapa = workspace:FindFirstChild("Map")
+                return mapa ~= nil and mapa:FindFirstChild("MirageIsland") ~= nil
+            end)
+            return ok and achou
+        end
+
+        local function renderizarMiragem(lista)
+            for _, c in ipairs(miragemLista:GetChildren()) do
+                if c:IsA("TextLabel") then c:Destroy() end
+            end
+            local naLoja = {}
+            for _, l in ipairs(lista or {}) do
+                if l.disp then table.insert(naLoja, l) end
+            end
+            table.sort(naLoja, function(a, b)
+                if a.preco ~= b.preco then return a.preco > b.preco end
+                return a.nomeReal < b.nomeReal
+            end)
+            for _, l in ipairs(naLoja) do
+                local nomeCurto = string.match(l.nomeReal, "^(.-)%-") or l.nomeReal
+                local item = Instance.new("TextLabel", miragemLista)
+                item.Size = UDim2.new(1, -6, 0, 26)
+                item.BackgroundColor3 = Color3.fromRGB(60, 40, 80)
+                item.Text = nomeCurto .. "  -  " .. formatarBeli(l.preco)
+                item.TextColor3 = COR_BOLINHA_VERDE
+                item.Font = FONTE_TEXTO
+                item.TextSize = 15
+                item.TextXAlignment = Enum.TextXAlignment.Left
+                item.TextTruncate = Enum.TextTruncate.AtEnd
+                item.ZIndex = 10002
+                Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
+                Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+            end
+            return #naLoja
+        end
+
+        local function carregarMiragem()
+            if carregandoMiragem then return end
+            carregandoMiragem = true
+            miragemStatus.TextColor3 = COR_TEXTO_SUB
+            miragemStatus.Text = "Carregando a loja da Miragem..."
+            task.spawn(function()
+                local okTudo, erro = pcall(function()
+                    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                    local commF = remotes and remotes:FindFirstChild("CommF_")
+                    if not commF then
+                        renderizarMiragem(nil)
+                        miragemStatus.TextColor3 = COR_ALERTA
+                        miragemStatus.Text = "Loja não encontrada neste servidor."
+                        return
+                    end
+                    local miragem = lerLojaFrutas(commF, {"GetFruits", true})
+                    if not miragem then
+                        renderizarMiragem(nil)
+                        miragemStatus.TextColor3 = COR_ALERTA
+                        miragemStatus.Text = "Não consegui ler a loja da Miragem agora (o jogo não respondeu). Toque em Atualizar."
+                        return
+                    end
+                    local qtd = renderizarMiragem(miragem)
+                    local ilha = miragemNoMapa() and "A ilha da Miragem está no mapa agora." or "A ilha da Miragem não está no mapa deste servidor agora (a loja é a mesma em todos os servidores)."
+                    -- Confere se o jogo devolveu mesmo uma loja diferente da normal
+                    local normal = lerLojaFrutas(commF, {"GetFruits", false})
+                    local aviso = ""
+                    if normal and chavesNaLoja(normal) == chavesNaLoja(miragem) then
+                        aviso = " Atenção: veio igual à loja normal, então pode não ser a da Miragem."
+                    end
+                    miragemStatus.TextColor3 = aviso ~= "" and COR_ALERTA or COR_TEXTO_SUB
+                    miragemStatus.Text = "Na loja da Miragem agora: " .. qtd .. " frutas. " .. ilha .. aviso
+                end)
+                if not okTudo then
+                    miragemStatus.TextColor3 = COR_ALERTA
+                    miragemStatus.Text = "Erro ao ler a loja da Miragem. Toque em Atualizar."
+                    warn("[Celestial Hub MIRAGEM] " .. tostring(erro))
+                end
+                carregandoMiragem = false
+            end)
+            -- Segurança: libera o botão se algo travar
+            task.delay(20, function() carregandoMiragem = false end)
+        end
+
+        abrirMiragemBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            if miragemPopup.Visible then
+                miragemPopup.Visible = false
+            else
+                local o1 = gui:FindFirstChild("FrutasPopup")
+                if o1 then o1.Visible = false end
+                local o2 = gui:FindFirstChild("EstilosPopup")
+                if o2 then o2.Visible = false end
+                miragemPopup.Visible = true
+                carregarMiragem()
+            end
+        end)
+        miragemVoltarBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            miragemPopup.Visible = false
+        end)
+        miragemAtualizarBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            carregarMiragem()
+        end)
     end
 
     -- ===================== LISTA DE ESTILOS DE LUTA (comprar com 1 toque + confirmacao) =====================
     do
         -- args = chamada do CommF_ para comprar; antigos = nomes antigos do Tool (para detectar se ja tem o estilo)
+        -- mares = mares onde o NPC existe; ilha = onde fica (1o mar em que aparece); onde = texto completo; req = requisitos alem do dinheiro/fragmentos
         local ESTILOS = {
-            {nome = "Dark Step",       antigos = {"Black Leg"},       beli = 150000,  frag = 0,    args = {"BuyBlackLeg"}, npc = {"dark step", "black leg"}},
-            {nome = "Electric",        antigos = {"Electro"},         beli = 500000,  frag = 0,    args = {"BuyElectro"}, npc = {"mad scientist", "electro"}},
-            {nome = "Water Kung Fu",   antigos = {"Fishman Karate"},  beli = 750000,  frag = 0,    args = {"BuyFishmanKarate"}, npc = {"water kung fu", "kung fu", "fishman karate"}},
-            {nome = "Dragon Breath",   antigos = {"Dragon Claw"},     beli = 0,       frag = 1500, args = {"BlackbeardReward", "DragonClaw", "2"}, npc = {"sabi"}},
-            {nome = "Superhuman",      antigos = {},                  beli = 3000000, frag = 0,    args = {"BuySuperhuman"}, npc = {"martial arts master", "superhuman"}},
-            {nome = "Death Step",      antigos = {},                  beli = 2500000, frag = 5000, args = {"BuyDeathStep"}, npc = {"phoeyu", "death step"}},
-            {nome = "Sharkman Karate", antigos = {},                  beli = 2500000, frag = 5000, args = {"BuySharkmanKarate"}, npc = {"daigrock", "sharkman"}},
-            {nome = "Electric Claw",   antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyElectricClaw"}, npc = {"previous hero", "electric claw"}},
-            {nome = "Dragon Talon",    antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyDragonTalon"}, npc = {"uzoth", "dragon talon"}},
-            {nome = "Godhuman",        antigos = {},                  beli = 5000000, frag = 5000, args = {"BuyGodhuman"}, npc = {"ancient monk", "godhuman"},    extra = "+ materiais"},
-            {nome = "Sanguine Art",    antigos = {},                  beli = 5000000, frag = 5000, args = {"BuySanguineArt"}, npc = {"shafi", "sanguine"}, extra = "+ materiais"},
+            {nome = "Dark Step",       antigos = {"Black Leg"},       beli = 150000,  frag = 0,    args = {"BuyBlackLeg"}, npc = {"dark step", "black leg"},
+             mares = {1, 2, 3}, ilha = "Pirate Village", onde = "Pirate Village (Mar 1), Hot and Cold (Mar 2) ou Castle on the Sea (Mar 3)"},
+            {nome = "Electric",        antigos = {"Electro"},         beli = 500000,  frag = 0,    args = {"BuyElectro"}, npc = {"mad scientist", "electro"},
+             mares = {1, 2, 3}, ilha = "Skylands", onde = "Skylands (Mar 1), Hot and Cold (Mar 2) ou Castle on the Sea (Mar 3)"},
+            {nome = "Water Kung Fu",   antigos = {"Fishman Karate"},  beli = 750000,  frag = 0,    args = {"BuyFishmanKarate"}, npc = {"water kung fu", "kung fu", "fishman karate"},
+             mares = {1, 2, 3}, ilha = "Underwater City", onde = "Underwater City (Mar 1), Hot and Cold (Mar 2) ou Castle on the Sea (Mar 3)"},
+            {nome = "Dragon Breath",   antigos = {"Dragon Claw"},     beli = 0,       frag = 1500, args = {"BlackbeardReward", "DragonClaw", "2"}, npc = {"sabi"},
+             mares = {2, 3}, ilha = "Kingdom of Rose", onde = "Kingdom of Rose (Mar 2) ou Castle on the Sea (Mar 3)"},
+            {nome = "Superhuman",      antigos = {},                  beli = 3000000, frag = 0,    args = {"BuySuperhuman"}, npc = {"martial arts master", "superhuman"},
+             mares = {2, 3}, ilha = "Snow Mountain", onde = "Snow Mountain (Mar 2) ou Castle on the Sea (Mar 3)",
+             extra = "+ req.", req = "300 de maestria em Dark Step, Electric, Water Kung Fu e Dragon Breath"},
+            {nome = "Death Step",      antigos = {},                  beli = 2500000, frag = 5000, args = {"BuyDeathStep"}, npc = {"phoeyu", "death step"},
+             mares = {2, 3}, ilha = "Ice Castle", onde = "Ice Castle (Mar 2) ou Castle on the Sea (Mar 3)",
+             extra = "+ req.", req = "400 de maestria no Dark Step e a Library Key"},
+            {nome = "Sharkman Karate", antigos = {},                  beli = 2500000, frag = 5000, args = {"BuySharkmanKarate"}, npc = {"daigrock", "sharkman"},
+             mares = {2, 3}, ilha = "Forgotten Island", onde = "Forgotten Island (Mar 2) ou Castle on the Sea (Mar 3)",
+             extra = "+ req.", req = "400 de maestria no Water Kung Fu e a Water Key"},
+            {nome = "Electric Claw",   antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyElectricClaw"}, npc = {"previous hero", "electric claw"},
+             mares = {3}, ilha = "Floating Turtle", onde = "Floating Turtle (Mar 3)",
+             extra = "+ req.", req = "400 de maestria no Electric e a missão cronometrada do Previous Hero"},
+            {nome = "Dragon Talon",    antigos = {},                  beli = 3000000, frag = 5000, args = {"BuyDragonTalon"}, npc = {"uzoth", "dragon talon"},
+             mares = {3}, ilha = "Hydra Island", onde = "Hydra Island (Mar 3)",
+             extra = "+ req.", req = "400 de maestria no Dragon Breath e entregar Fire Essence"},
+            {nome = "Godhuman",        antigos = {},                  beli = 5000000, frag = 5000, args = {"BuyGodhuman"}, npc = {"ancient monk", "godhuman"},
+             mares = {3}, ilha = "Floating Turtle (área secreta)", onde = "área secreta na Floating Turtle (Mar 3)",
+             extra = "+ materiais", req = "400 de maestria em Superhuman, Death Step, Electric Claw, Sharkman Karate e Dragon Talon, mais materiais específicos"},
+            {nome = "Sanguine Art",    antigos = {},                  beli = 5000000, frag = 5000, args = {"BuySanguineArt"}, npc = {"shafi", "sanguine"},
+             mares = {3}, ilha = "Tiki Outpost", onde = "Tiki Outpost (Mar 3)",
+             extra = "+ materiais", req = "Leviathan Heart e materiais específicos"},
         }
 
         local function fmt(v)
@@ -8973,6 +9362,23 @@ do
             return t
         end
         local function norm(t) return (string.gsub(string.lower(tostring(t or "")), "[^%a]", "")) end
+
+        -- Mar atual pelo PlaceId do Blox Fruits (nil se nao reconhecer; ai nao bloqueia nada)
+        local MARES_POR_PLACE = {[2753915549] = 1, [4442272183] = 2, [7449423635] = 3}
+        local marAtual = MARES_POR_PLACE[game.PlaceId]
+        local function textoMares(e)
+            local t = {}
+            for _, m in ipairs(e.mares) do table.insert(t, tostring(m)) end
+            return table.concat(t, ", ")
+        end
+        local function noMarAtual(e)
+            if not marAtual then return true end
+            for _, m in ipairs(e.mares) do if m == marAtual then return true end end
+            return false
+        end
+        local corSubHex = "D2C8DC"
+        pcall(function() corSubHex = COR_TEXTO_SUB:ToHex() end)
+        local TXT_INICIAL = "Toque em um estilo para ver os detalhes. Se você já comprou antes, trocar de volta é grátis."
 
         -- Ja tem o estilo? (procura o Tool com o nome novo ou antigo na mochila/personagem)
         local function possui(e)
@@ -9011,8 +9417,8 @@ do
 
         local popup = Instance.new("Frame", gui)
         popup.Name = "EstilosPopup"
-        popup.Size = UDim2.new(0, 280, 0, 340)
-        popup.Position = UDim2.new(0.5, -140, 0.5, -170)
+        popup.Size = UDim2.new(0, 280, 0, 380)
+        popup.Position = UDim2.new(0.5, -140, 0.5, -190)
         popup.BackgroundColor3 = COR_FUNDO
         popup.BorderSizePixel = 0
         popup.Visible = false
@@ -9033,10 +9439,11 @@ do
         titulo.ZIndex = 10001
 
         local status = Instance.new("TextLabel", popup)
-        status.Size = UDim2.new(1, -12, 0, 30)
+        status.Size = UDim2.new(1, -12, 0, 52)
         status.Position = UDim2.new(0, 6, 0, 30)
         status.BackgroundTransparency = 1
-        status.Text = "Toque em um estilo para comprar."
+        status.TextYAlignment = Enum.TextYAlignment.Top
+        status.Text = TXT_INICIAL
         status.TextColor3 = COR_TEXTO_SUB
         status.Font = FONTE_TEXTO
         status.TextSize = 11
@@ -9045,7 +9452,7 @@ do
 
         local voltarBtn = Instance.new("TextButton", popup)
         voltarBtn.Size = UDim2.new(0.5, -11, 0, 28)
-        voltarBtn.Position = UDim2.new(0, 6, 0, 64)
+        voltarBtn.Position = UDim2.new(0, 6, 0, 86)
         voltarBtn.BackgroundColor3 = COR_CARD
         voltarBtn.Text = "‹ Voltar"
         voltarBtn.TextColor3 = COR_TEXTO
@@ -9057,7 +9464,7 @@ do
 
         local atualizarBtn = Instance.new("TextButton", popup)
         atualizarBtn.Size = UDim2.new(0.5, -11, 0, 28)
-        atualizarBtn.Position = UDim2.new(0.5, 5, 0, 64)
+        atualizarBtn.Position = UDim2.new(0.5, 5, 0, 86)
         atualizarBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         atualizarBtn.Text = "Atualizar"
         atualizarBtn.TextColor3 = COR_TEXTO
@@ -9068,8 +9475,8 @@ do
         addWhiteStroke(atualizarBtn)
 
         local lista = Instance.new("ScrollingFrame", popup)
-        lista.Size = UDim2.new(1, -12, 1, -100)
-        lista.Position = UDim2.new(0, 6, 0, 96)
+        lista.Size = UDim2.new(1, -12, 1, -122)
+        lista.Position = UDim2.new(0, 6, 0, 118)
         lista.BackgroundTransparency = 1
         lista.BorderSizePixel = 0
         lista.ScrollBarThickness = 3
@@ -9088,7 +9495,7 @@ do
             for _, item in ipairs(botoes) do
                 local tem = possui(item.estilo)
                 local nome = tem and ("<s>" .. item.estilo.nome .. "</s>") or item.estilo.nome
-                item.botao.Text = nome .. "\n" .. textoPreco(item.estilo)
+                item.botao.Text = nome .. "\n" .. textoPreco(item.estilo) .. "\n<font size=\"10\" color=\"#" .. corSubHex .. "\">" .. item.estilo.ilha .. " · Mar " .. textoMares(item.estilo) .. "</font>"
                 item.botao.TextColor3 = tem and COR_TEXTO_SUB or COR_TEXTO
             end
         end
@@ -9177,6 +9584,10 @@ do
                 falaStatus("Você já tem " .. e.nome .. ".", COR_BOLINHA_VERDE)
                 return
             end
+            if not noMarAtual(e) then
+                falaStatus(e.nome .. " só é ensinado no Mar " .. textoMares(e) .. ": " .. e.onde .. ". Você está no Mar " .. tostring(marAtual) .. ".", COR_ALERTA)
+                return
+            end
             local remotes = ReplicatedStorage:FindFirstChild("Remotes")
             local commF = remotes and remotes:FindFirstChild("CommF_")
             if not commF then
@@ -9251,7 +9662,11 @@ do
                             falaStatus("NPC nao achado neste mar.", COR_ALERTA)
                         end
                     else
-                        falaStatus("Nao comprou. Veja requisitos.", COR_ALERTA)
+                        if e.req then
+                            falaStatus("Não comprou. Requisitos: " .. e.req .. ".", COR_ALERTA)
+                        else
+                            falaStatus("Não comprou. Veja os requisitos.", COR_ALERTA)
+                        end
                     end
                 end
                 atualizarMarcas()
@@ -9268,7 +9683,7 @@ do
         for _, e in ipairs(ESTILOS) do
             local botao = Instance.new("TextButton", lista)
             botao.RichText = true
-            botao.Size = UDim2.new(1, -6, 0, 46)
+            botao.Size = UDim2.new(1, -6, 0, 58)
             botao.BackgroundColor3 = COR_PAINEL
             botao.TextColor3 = COR_TEXTO
             botao.Font = FONTE_TEXTO
@@ -9290,7 +9705,9 @@ do
                     atualizarMarcas()
                     botao.Text = "Toque de novo p/ comprar" .. "\n" .. textoPreco(e)
                     botao.TextColor3 = COR_BOLINHA_VERDE
-                    falaStatus("Confirmar compra: " .. e.nome .. " (" .. textoPreco(e) .. ")", COR_TEXTO_SUB)
+                    local det = "Confirmar: " .. e.nome .. " (" .. textoPreco(e) .. "). NPC: " .. e.onde .. "."
+                    if e.req then det = det .. " Requisitos: " .. e.req .. "." end
+                    falaStatus(det, COR_TEXTO_SUB)
                     task.delay(4, function()
                         if pendente == e then pendente = nil; atualizarMarcas() end
                     end)
@@ -9305,9 +9722,11 @@ do
             else
                 local outro = gui:FindFirstChild("FrutasPopup")
                 if outro then outro.Visible = false end
+                local miragemAberta = gui:FindFirstChild("MiragemPopup")
+                if miragemAberta then miragemAberta.Visible = false end
                 pendente = nil
                 atualizarMarcas()
-                falaStatus("Toque em um estilo para comprar.", COR_TEXTO_SUB)
+                falaStatus(TXT_INICIAL, COR_TEXTO_SUB)
                 popup.Visible = true
             end
         end)
@@ -9321,7 +9740,7 @@ do
         atualizarMarcas()
     end
 
-    contShop.CanvasSize = UDim2.new(0, 0, 0, 430)
+    contShop.CanvasSize = UDim2.new(0, 0, 0, 515)
 end
 -- ===================== FIM AUTO BUY BAIT =====================
 
@@ -39115,6 +39534,152 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 end, 82
             )
             openKeyboardButton.Text = "ABRIR TECLADO"
+            -- Contorno do cartão (igual ao das outras abas)
+            addWhiteStroke(keyboardCard)
+
+            -- =====================================================
+            -- MOUSE VIRTUAL: seta que você arrasta até o ponto desejado
+            -- e, ao apertar CLICAR, o clique acontece onde a seta está.
+            -- =====================================================
+            local mouseWidget
+            local MOUSE_PONTA = Vector2.new(3, 3) -- ponto exato do clique (bolinha vermelha)
+
+            local function clicarNaSeta()
+                if not mouseWidget then return end
+                local p = mouseWidget.AbsolutePosition + MOUSE_PONTA
+                local ok, vim = pcall(function() return game:GetService("VirtualInputManager") end)
+                if not ok or not vim then
+                    warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
+                    return
+                end
+                pcall(function() vim:SendMouseMoveEvent(p.X, p.Y, game) end)
+                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1) end)
+                task.wait(0.05)
+                pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1) end)
+            end
+
+            local function criarMouseVirtual()
+                local w = Instance.new("Frame")
+                w.Name = "CelestialHubMouse"
+                w.Size = UDim2.new(0, 124, 0, 76)
+                w.AnchorPoint = Vector2.new(0, 0)
+                w.Position = UDim2.new(0, math.floor(gui.AbsoluteSize.X * 0.5), 0, math.floor(gui.AbsoluteSize.Y * 0.5))
+                w.BackgroundTransparency = 1
+                w.BorderSizePixel = 0
+                w.Active = false
+                w.Visible = false
+                w.ZIndex = 300
+                w.Parent = gui
+
+                local seta = Instance.new("TextLabel")
+                seta.Name = "Seta"
+                seta.Size = UDim2.new(0, 30, 0, 30)
+                seta.Position = UDim2.new(0, -2, 0, -4)
+                seta.BackgroundTransparency = 1
+                seta.Text = "↖"
+                seta.TextColor3 = Color3.fromRGB(255, 255, 255)
+                seta.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+                seta.TextStrokeTransparency = 0
+                seta.Font = FONTE_TITULO
+                seta.TextSize = 34
+                seta.TextXAlignment = Enum.TextXAlignment.Left
+                seta.TextYAlignment = Enum.TextYAlignment.Top
+                seta.Active = false
+                seta.ZIndex = 301
+                seta.Parent = w
+
+                local ponto = Instance.new("Frame")
+                ponto.Name = "Ponta"
+                ponto.Size = UDim2.new(0, 6, 0, 6)
+                ponto.Position = UDim2.new(0, 0, 0, 0)
+                ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+                ponto.BorderSizePixel = 0
+                ponto.Active = false
+                ponto.ZIndex = 302
+                ponto.Parent = w
+                Instance.new("UICorner", ponto).CornerRadius = UDim.new(1, 0)
+
+                local mover = Instance.new("TextButton")
+                mover.Name = "Mover"
+                mover.Size = UDim2.new(0, 38, 0, 36)
+                mover.Position = UDim2.new(0, 0, 0, 38)
+                mover.BackgroundColor3 = COR_BOTAO_ATIVO
+                mover.Text = "✥"
+                mover.TextColor3 = COR_TEXTO
+                mover.Font = FONTE_TITULO
+                mover.TextSize = 18
+                mover.AutoButtonColor = true
+                mover.ZIndex = 302
+                mover.Parent = w
+                Instance.new("UICorner", mover).CornerRadius = UDim.new(0, 8)
+                addWhiteStroke(mover)
+
+                local clicar = Instance.new("TextButton")
+                clicar.Name = "Clicar"
+                clicar.Size = UDim2.new(0, 80, 0, 36)
+                clicar.Position = UDim2.new(0, 42, 0, 38)
+                clicar.BackgroundColor3 = Color3.fromRGB(0, 150, 70)
+                clicar.Text = "CLICAR"
+                clicar.TextColor3 = COR_TEXTO
+                clicar.Font = FONTE_TITULO
+                clicar.TextSize = 12
+                clicar.ZIndex = 302
+                clicar.Parent = w
+                Instance.new("UICorner", clicar).CornerRadius = UDim.new(0, 8)
+                addWhiteStroke(clicar)
+
+                -- Arrastar pelo botão ✥
+                local arrastando, toqueInicial, posInicial = false, nil, nil
+                Cx(mover.InputBegan, function(input)
+                    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        arrastando = true
+                        toqueInicial = Vector2.new(input.Position.X, input.Position.Y)
+                        posInicial = w.AbsolutePosition
+                        Cx(input.Changed, function()
+                            if input.UserInputState == Enum.UserInputState.End then arrastando = false end
+                        end)
+                    end
+                end)
+                Cx(UserInputService.InputChanged, function(input)
+                    if arrastando and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                        local d = Vector2.new(input.Position.X, input.Position.Y) - toqueInicial
+                        local tela = gui.AbsoluteSize
+                        local x = math.clamp(posInicial.X + d.X, 0, math.max(0, tela.X - 20))
+                        local y = math.clamp(posInicial.Y + d.Y, 0, math.max(0, tela.Y - 20))
+                        w.Position = UDim2.new(0, x, 0, y)
+                    end
+                end)
+                Cx(UserInputService.InputEnded, function(input)
+                    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        arrastando = false
+                    end
+                end)
+
+                -- Clique na posição da seta
+                Cx(clicar.MouseButton1Click, function()
+                    vibrar()
+                    ponto.BackgroundColor3 = Color3.fromRGB(80, 255, 120)
+                    task.spawn(function()
+                        clicarNaSeta()
+                        task.wait(0.15)
+                        if ponto and ponto.Parent then ponto.BackgroundColor3 = Color3.fromRGB(255, 50, 50) end
+                    end)
+                end)
+
+                return w
+            end
+
+            local mouseCard, mouseButton = criarAcaoUI(
+                keyboardTab, "AbrirMouseCelestial", "Mouse virtual Celestial Hub", proximoY(keyboardTab),
+                function(btn)
+                    if not mouseWidget then mouseWidget = criarMouseVirtual() end
+                    mouseWidget.Visible = not mouseWidget.Visible
+                    btn.Text = mouseWidget.Visible and "FECHAR MOUSE" or "ABRIR MOUSE"
+                end, 82
+            )
+            mouseButton.Text = "ABRIR MOUSE"
+            addWhiteStroke(mouseCard)
+
             keyboardTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(keyboardTab) + 5)
         end
 
@@ -39184,7 +39749,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             end
         end)
 
-        UserInputService.InputChanged:Connect(function(input)
+        Cx(UserInputService.InputChanged, function(input)
             if not draggingKeyboard then return end
             if input.UserInputType == Enum.UserInputType.MouseMovement
                 or input.UserInputType == Enum.UserInputType.Touch then
@@ -39198,7 +39763,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             end
         end)
 
-        UserInputService.InputEnded:Connect(function(input)
+        Cx(UserInputService.InputEnded, function(input)
             if draggingKeyboard and (
                 input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch
@@ -39472,7 +40037,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             end
         end)
 
-        UserInputService.InputChanged:Connect(function(input)
+        Cx(UserInputService.InputChanged, function(input)
             if not resizingKeyboard then return end
             if input.UserInputType == Enum.UserInputType.MouseMovement
                 or input.UserInputType == Enum.UserInputType.Touch then
@@ -39487,7 +40052,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             end
         end)
 
-        UserInputService.InputEnded:Connect(function(input)
+        Cx(UserInputService.InputEnded, function(input)
             if resizingKeyboard and (
                 input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch
@@ -39760,7 +40325,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 if not ativo then for plr in pairs(espObjects) do clearESP(plr) end end
                 return true
             end, 68)
-            PlayersService.PlayerRemoving:Connect(clearESP)
+            Cx(PlayersService.PlayerRemoving, clearESP)
             RunService.RenderStepped:Connect(updateESP)
 
             -- Assistência local de câmera ao tocar/clicar: mira no jogador mais próximo
@@ -39791,7 +40356,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 end
                 if best then camera.CFrame = CFrame.lookAt(camera.CFrame.Position,best.Position) end
             end
-            UserInputService.InputBegan:Connect(function(input, processed)
+            Cx(UserInputService.InputBegan, function(input, processed)
                 if processed then return end
                 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                     aimAtNearest()
