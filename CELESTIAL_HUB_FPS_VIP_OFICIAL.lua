@@ -558,7 +558,7 @@ sairSimBtn.MouseButton1Click:Connect(function()
 end)
 
 local openBtn = Instance.new("TextButton", gui)
-openBtn.Size = UDim2.new(0, 165, 0, 42)
+openBtn.Size = UDim2.new(0, 130, 0, 42)
 openBtn.Position = UDim2.new(0, 35, 0, 78)
 openBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
 openBtn.BorderSizePixel = 0
@@ -569,6 +569,10 @@ openBtn.Font = FONTE_TITULO
 openBtn.TextColor3 = COR_TEXTO
 openBtn.Visible = false
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
+-- Texto com cor RGB que muda continuamente
+Cx(RunService.Heartbeat, function()
+    openBtn.TextColor3 = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
+end)
 
 local padding = Instance.new("UIPadding", openBtn)
 padding.PaddingTop = UDim.new(0, 0)
