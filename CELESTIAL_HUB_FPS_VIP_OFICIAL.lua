@@ -5347,7 +5347,7 @@ do
     pessoasTexto.Size = UDim2.new(1, -16, 1, -8)
     pessoasTexto.Position = UDim2.new(0, 8, 0, 4)
     pessoasTexto.BackgroundTransparency = 1
-    pessoasTexto.Text = "TOTAL: 0\nEm pé: 0\nSentado: 0"
+    pessoasTexto.Text = "TOTAL - 0\nEM PÉ - 0\nSENTADO - 0"
     pessoasTexto.TextColor3 = Color3.fromRGB(255, 255, 255)
     pessoasTexto.Font = FONTE_TEXTO
     pessoasTexto.TextSize = 11
@@ -5498,8 +5498,8 @@ do
             local function atualizarContagem()
                 if not pessoasAtivo then return end
                 local total, emPe, sentado = contarPessoasNoBarco()
-                pessoasTexto.Text = "TOTAL: " .. tostring(total)
-                    .. "\nEm pé: " .. tostring(emPe) .. "\nSentado: " .. tostring(sentado)
+                pessoasTexto.Text = "TOTAL - " .. tostring(total)
+                    .. "\nEM PÉ - " .. tostring(emPe) .. "\nSENTADO - " .. tostring(sentado)
             end
             atualizarContagem()
             pessoasLoop = RunService.Heartbeat:Connect(atualizarContagem)
@@ -5513,8 +5513,8 @@ do
     pessoasLoop = RunService.Heartbeat:Connect(function()
         if not pessoasAtivo then return end
         local total, emPe, sentado = contarPessoasNoBarco()
-        pessoasTexto.Text = "TOTAL: " .. tostring(total)
-            .. "\nEm pé: " .. tostring(emPe) .. "\nSentado: " .. tostring(sentado)
+        pessoasTexto.Text = "TOTAL - " .. tostring(total)
+            .. "\nEM PÉ - " .. tostring(emPe) .. "\nSENTADO - " .. tostring(sentado)
     end)
 
     -- Contador local por OCORRÊNCIA marítima (não por criatura individual).
