@@ -6805,6 +6805,11 @@ do
             if auraLoop then task.cancel(auraLoop); auraLoop = nil end
             local char = player.Character
             if char then local currentTool = char:FindFirstChildOfClass("Tool") if currentTool then currentTool.Enabled = true end end
+            -- Desmarca a ferramenta da hotbar (soco/arma) ao desligar o Kill Aura; ela volta para a mochila.
+            pcall(function()
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum then hum:UnequipTools() end
+            end)
         end
     end)
 
@@ -8038,6 +8043,64 @@ do
             end
         end)
         -- ===================== FIM OBSERVAR PLAYER =====================
+
+        -- ===================== SEGUIR JOGADOR =====================
+        -- Usa o jogador escolhido em "Teleport Player". Mantém seu personagem sempre atrás do alvo.
+        local molduraSeguir = criarMoldura(contPvp, 40, 70, "Seguir Jogador")
+        local seguindoPlayer = false
+        local seguirConn = nil
+
+        local seguirBtn = Instance.new("TextButton", molduraSeguir)
+        seguirBtn.Size = UDim2.new(1, -20, 0, 32)
+        seguirBtn.Position = UDim2.new(0, 10, 0, 30)
+        seguirBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        seguirBtn.Text = "SEGUIR JOGADOR"
+        seguirBtn.TextColor3 = COR_TEXTO
+        seguirBtn.Font = FONTE_TEXTO
+        seguirBtn.TextSize = 13
+        seguirBtn.ZIndex = 5
+        Instance.new("UICorner", seguirBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(seguirBtn)
+
+        local function pararSeguir()
+            seguindoPlayer = false
+            if seguirConn then seguirConn:Disconnect(); seguirConn = nil end
+            seguirBtn.Text = "SEGUIR JOGADOR"
+            seguirBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        end
+
+        seguirBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            if seguindoPlayer then
+                pararSeguir()
+                return
+            end
+
+            if not tpPlayerSelecionado or tpPlayerSelecionado.Parent ~= PlayersService then
+                seguirBtn.Text = "SELECIONE EM TELEPORT PLAYER"
+                task.delay(1.5, function()
+                    if seguirBtn and seguirBtn.Parent and not seguindoPlayer then
+                        seguirBtn.Text = "SEGUIR JOGADOR"
+                    end
+                end)
+                return
+            end
+
+            seguindoPlayer = true
+            seguirBtn.Text = "PARAR DE SEGUIR"
+            seguirBtn.BackgroundColor3 = Color3.fromRGB(180, 75, 75)
+            seguirConn = Cx(RunService.Heartbeat, function()
+                if not seguindoPlayer then return end
+                local alvo = tpPlayerSelecionado
+                local alvoHrp = alvo and alvo.Character and alvo.Character:FindFirstChild("HumanoidRootPart")
+                local char = player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if not alvoHrp or not hrp then return end
+                hrp.CFrame = alvoHrp.CFrame * CFrame.new(0, 0, 5)
+                hrp.AssemblyLinearVelocity = Vector3.zero
+            end)
+        end)
+        -- ===================== FIM SEGUIR JOGADOR =====================
 
         contPvp.CanvasSize = UDim2.new(0, 0, 0, 494)
     end
