@@ -6747,7 +6747,7 @@ do
     end
 
     -- KILL AURA
- local molduraAura = criarMoldura(contMulti, 0, 60, "Kill Aura (Anda Normal)")
+ local molduraAura = criarMoldura(contMulti, 0, 60, "KILL AURA")
     local auraBox, auraBtn = criarToggle(molduraAura)
     local auraCircle = auraBox:FindFirstChild("Circle")
     auraAtivo = false 
@@ -40286,7 +40286,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer√
             if definirPuloSegurado then
                 definirPuloSegurado(true, true)
             end
-            -- Ordem dos cart√µes: Auto Equipar Arma acima do Auto Haki; Noclip logo abaixo do Voar (Fly).
+            -- Ordem dos cart√µes: Auto Equipar Arma, KILL AURA, Auto Haki; Noclip logo abaixo do Voar (Fly).
             do
                 local function tituloDoCartao(fr)
                     for _, c in ipairs(fr:GetChildren()) do
@@ -40299,11 +40299,12 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer√
                     if ch:IsA("Frame") and ch.Name ~= "CustomTrack" then table.insert(cartoes, ch) end
                 end
                 table.sort(cartoes, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
-                local arma, haki, fly, noclip
+                local arma, haki, fly, noclip, aura
                 for _, c in ipairs(cartoes) do
                     local t = tituloDoCartao(c)
                     if c.Name == "ToggleNoclipPersonagem" then noclip = c
                     elseif t == "Auto Equipar Arma" then arma = c
+                    elseif t == "KILL AURA" then aura = c
                     elseif t == "Auto Haki (Buso)" then haki = c
                     elseif t == "Voar (Fly)" then fly = c end
                 end
@@ -40321,6 +40322,11 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer√
                 if arma and haki then
                     tirar(arma)
                     table.insert(cartoes, indiceDe(haki) or 1, arma)
+                end
+                -- KILL AURA fica entre Auto Equipar Arma e Auto Haki.
+                if aura and haki then
+                    tirar(aura)
+                    table.insert(cartoes, indiceDe(haki) or 1, aura)
                 end
                 if noclip and fly then
                     tirar(noclip)
