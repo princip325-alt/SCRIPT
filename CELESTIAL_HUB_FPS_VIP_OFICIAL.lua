@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.218
+-- VERSÃO: 1.219
 -- DATA: 09/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -39693,24 +39693,88 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
             local mouseWidget
             local MOUSE_PONTA = Vector2.new(3, 3) -- ponto exato do clique (bolinha vermelha)
 
+            -- Aciona direto um botão da tela que esteja sob a bolinha vermelha.
+            -- Não move cursor nenhum e não depende de coordenadas do mouse virtual.
+            local function dispararBotao(btn)
+                local total = 0
+                for _, nome in ipairs({"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated"}) do
+                    local ok, conexoes = pcall(function() return getconnections(btn[nome]) end)
+                    if ok and type(conexoes) == "table" then
+                        for _, c in ipairs(conexoes) do
+                            if pcall(function() c:Fire() end) then total = total + 1 end
+                        end
+                    end
+                end
+                return total > 0
+            end
+
+            local function acionarBotaoSob(p)
+                if type(getconnections) ~= "function" then return false end
+                local ponta = mouseWidget and mouseWidget:FindFirstChild("Ponta")
+                if not ponta then return false end
+                local GuiServ = game:GetService("GuiService")
+                local function objetosEm(q)
+                    local ok, r = pcall(function() return GuiServ:GetGuiObjectsAtPosition(q.X, q.Y) end)
+                    if ok and type(r) == "table" then return r end
+                    return {}
+                end
+                local function temPonta(lista)
+                    for _, o in ipairs(lista) do
+                        if o == ponta then return true end
+                    end
+                    return false
+                end
+                -- Descobre o espaço de coordenadas certo usando a própria bolinha como referência.
+                local inset = GuiServ:GetGuiInset()
+                local lista = nil
+                for _, d in ipairs({Vector2.new(0, 0), Vector2.new(0, inset.Y), Vector2.new(0, -inset.Y)}) do
+                    local l = objetosEm(p + d)
+                    if temPonta(l) then lista = l; break end
+                end
+                if not lista then return false end
+                for _, o in ipairs(lista) do
+                    if not o:IsDescendantOf(mouseWidget) then
+                        if o:IsA("GuiButton") then
+                            return dispararBotao(o)
+                        elseif o.Active then
+                            return false
+                        end
+                    end
+                end
+                return false
+            end
+
             local function clicarNaSeta()
                 if not mouseWidget then return end
                 local p = mouseWidget.AbsolutePosition + MOUSE_PONTA
+                -- 1) Botão da tela sob a bolinha: aciona direto.
+                local okBtn, acionou = pcall(acionarBotaoSob, p)
+                if okBtn and acionou then return end
+                -- 2) Senão, clique do mouse virtual (sem mostrar o cursor do Roblox).
                 local ok, vim = pcall(function() return game:GetService("VirtualInputManager") end)
                 if not ok or not vim then
                     warn("[Celestial Hub MOUSE] VirtualInputManager indisponível neste executor.")
                     return
                 end
+                local iconeAntes = nil
+                pcall(function()
+                    iconeAntes = UserInputService.MouseIconEnabled
+                    UserInputService.MouseIconEnabled = false
+                end)
                 pcall(function() vim:SendMouseMoveEvent(p.X, p.Y, game) end)
                 pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1) end)
                 task.wait(0.05)
                 pcall(function() vim:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1) end)
+                task.wait(0.05)
+                pcall(function()
+                    if iconeAntes ~= nil then UserInputService.MouseIconEnabled = iconeAntes end
+                end)
             end
 
             local function criarMouseVirtual()
                 local w = Instance.new("Frame")
                 w.Name = "CelestialHubMouse"
-                w.Size = UDim2.new(0, 124, 0, 76)
+                w.Size = UDim2.new(0, 124, 0, 116)
                 w.AnchorPoint = Vector2.new(0, 0)
                 w.Position = UDim2.new(0, math.floor(gui.AbsoluteSize.X * 0.5), 0, math.floor(gui.AbsoluteSize.Y * 0.5))
                 w.BackgroundTransparency = 1
@@ -39750,13 +39814,13 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
 
                 local mover = Instance.new("TextButton")
                 mover.Name = "Mover"
-                mover.Size = UDim2.new(0, 38, 0, 36)
-                mover.Position = UDim2.new(0, 0, 0, 38)
+                mover.Size = UDim2.new(0, 80, 0, 36)
+                mover.Position = UDim2.new(0, 42, 0, 78)
                 mover.BackgroundColor3 = COR_BOTAO_ATIVO
-                mover.Text = "✥"
+                mover.Text = "MOVER"
                 mover.TextColor3 = COR_TEXTO
                 mover.Font = FONTE_TITULO
-                mover.TextSize = 18
+                mover.TextSize = 15
                 mover.AutoButtonColor = true
                 mover.ZIndex = 302
                 mover.Parent = w
