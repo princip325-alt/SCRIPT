@@ -4150,6 +4150,79 @@ do
         else if tweenAtual then tweenAtual:Cancel(); tweenAtual = nil end; desligarNoclip() end
     end)
 
+    -- Auto Hop Fruta: pega as frutas do chão do servidor; sem fruta por 10s, troca de servidor e continua.
+    do
+        local molduraHopFruta = criarMoldura(containerFruit, 190, 85, "Auto Hop Fruta")
+        local hopFrutaBox, hopFrutaBtn = criarToggle(molduraHopFruta)
+        local hopFrutaCircle = hopFrutaBox:FindFirstChild("Circle")
+        local hopFrutaAtivo = false
+        local hopFrutaId = 0
+        local URL_HOP_SCRIPT = "https://raw.githubusercontent.com/princip325-alt/SCRIPT/refs/heads/main/CELESTIAL_HUB_FPS_VIP_OFICIAL.lua"
+
+        local function atualizarVisualHopFruta()
+            TweenService:Create(hopFrutaBox, TweenInfo.new(0.15), {BackgroundColor3 = hopFrutaAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if hopFrutaCircle then TweenService:Create(hopFrutaCircle, TweenInfo.new(0.15), {Position = hopFrutaAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        end
+
+        -- Liga a coleta de frutas (mesma do botão Coletar Frutas) se ainda não estiver ligada.
+        local function ligarColetaParaHop()
+            if coletaAtivo then return end
+            coletaAtivo = true
+            ignoradas = {}
+            coletaToken += 1
+            task.spawn(loopColeta, coletaToken)
+            TweenService:Create(coletaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(0, 120, 220)}):Play()
+            if coletaCircle then TweenService:Create(coletaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 25, 0.5, -10)}):Play() end
+        end
+
+        local function loopHopFruta(meuId)
+            task.wait(3) -- dá tempo do servidor carregar
+            local semFrutaDesde = nil
+            while hopFrutaAtivo and hopFrutaId == meuId do
+                local lista = listarSpawnadas()
+                if #lista > 0 then
+                    semFrutaDesde = nil
+                    ligarColetaParaHop()
+                else
+                    if not semFrutaDesde then semFrutaDesde = tick() end
+                    if tick() - semFrutaDesde >= 10 then
+                        semFrutaDesde = nil
+                        -- Se o executor suportar, mantém o Auto Hop ligado depois da troca de servidor.
+                        if queueteleport then
+                            pcall(queueteleport, "_G.CelestialAutoHopFrutaPendente = true; loadstring(game:HttpGet('" .. URL_HOP_SCRIPT .. "?t=' .. os.time()))()")
+                        end
+                        hopServer()
+                        task.wait(15)
+                    end
+                end
+                task.wait(1)
+            end
+        end
+
+        hopFrutaBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            hopFrutaAtivo = not hopFrutaAtivo
+            atualizarVisualHopFruta()
+            hopFrutaId += 1
+            if hopFrutaAtivo then
+                task.spawn(loopHopFruta, hopFrutaId)
+            end
+        end)
+
+        -- Depois de trocar de servidor, religa sozinho se estava ligado antes.
+        if _G.CelestialAutoHopFrutaPendente then
+            _G.CelestialAutoHopFrutaPendente = nil
+            task.delay(5, function()
+                if not hopFrutaAtivo then
+                    hopFrutaAtivo = true
+                    atualizarVisualHopFruta()
+                    hopFrutaId += 1
+                    task.spawn(loopHopFruta, hopFrutaId)
+                end
+            end)
+        end
+    end
+
  local molduraStore = criarMoldura(containerFruit, 240, 85, "Guardar Frutas")
     local storeBox, storeBtn = criarToggle(molduraStore)
     local storeCircle = storeBox:FindFirstChild("Circle")
@@ -5610,7 +5683,7 @@ do
     local grupoMaritimoAtual = nil
     local pastaInimigosMar = nil
 
-    local molduraEventos = criarMoldura(containerMar, 0, 172, "Eventos marítimos - Cooldown")
+    local molduraEventos = criarMoldura(containerMar, 0, 196, "Eventos marítimos - Cooldown")
     local eventosStatus = Instance.new("TextLabel", molduraEventos)
     eventosStatus.Size = UDim2.new(1, -20, 0, 22)
     eventosStatus.Position = UDim2.new(0, 10, 0, 31)
@@ -5641,10 +5714,21 @@ do
     eventosDerrotadosLbl.TextSize = 12
     eventosDerrotadosLbl.TextXAlignment = Enum.TextXAlignment.Left
 
+    -- Quantos eventos passaram da meta (aparece como -1, -2, -3...).
+    local eventosExtrasLbl = Instance.new("TextLabel", molduraEventos)
+    eventosExtrasLbl.Size = UDim2.new(1, -20, 0, 22)
+    eventosExtrasLbl.Position = UDim2.new(0, 10, 0, 106)
+    eventosExtrasLbl.BackgroundTransparency = 1
+    eventosExtrasLbl.Text = "Passou da meta: 0"
+    eventosExtrasLbl.TextColor3 = Color3.fromRGB(255, 150, 60)
+    eventosExtrasLbl.Font = FONTE_TITULO
+    eventosExtrasLbl.TextSize = 12
+    eventosExtrasLbl.TextXAlignment = Enum.TextXAlignment.Left
+
     local cooldownSpy = { emCooldown = false }
     cooldownSpy.label = Instance.new("TextLabel", molduraEventos)
     cooldownSpy.label.Size = UDim2.new(1, -20, 0, 22)
-    cooldownSpy.label.Position = UDim2.new(0, 10, 0, 106)
+    cooldownSpy.label.Position = UDim2.new(0, 10, 0, 132)
     cooldownSpy.label.BackgroundTransparency = 1
     cooldownSpy.label.Text = "Não está em cooldown"
     cooldownSpy.label.TextColor3 = Color3.fromRGB(70, 230, 120)
@@ -5654,7 +5738,7 @@ do
 
     local atualizarEventosBtn = Instance.new("TextButton", molduraEventos)
     atualizarEventosBtn.Size = UDim2.new(1, -20, 0, 28)
-    atualizarEventosBtn.Position = UDim2.new(0, 10, 0, 134)
+    atualizarEventosBtn.Position = UDim2.new(0, 10, 0, 160)
     atualizarEventosBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
     atualizarEventosBtn.BorderSizePixel = 0
     atualizarEventosBtn.Text = "ATUALIZAR"
@@ -5667,6 +5751,12 @@ do
     local function atualizarTextoEventos()
         eventosMaritimosRestantes = math.clamp(eventosMaritimosRestantes, 0, EVENTOS_MARITIMOS_META)
         eventosDerrotadosLbl.Text = "Eventos marítimos derrotados: " .. tostring(math.min(eventosMaritimosConcluidos, EVENTOS_MARITIMOS_META)) .. "/" .. EVENTOS_MARITIMOS_META
+        local extrasMar = math.max(0, eventosMaritimosConcluidos - EVENTOS_MARITIMOS_META)
+        if extrasMar > 0 then
+            eventosExtrasLbl.Text = "Passou da meta: -" .. tostring(extrasMar)
+        else
+            eventosExtrasLbl.Text = "Passou da meta: 0"
+        end
         if eventosMaritimosRestantes > 0 then
             eventosStatus.Text = "Cooldown: progresso local estimado"
             eventosStatus.TextColor3 = Color3.fromRGB(255, 205, 90)
@@ -6105,6 +6195,50 @@ do
     end)
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+    do -- Autopesca: caixinha logo acima de Remover Rochas.
+        local molduraPesca = criarMoldura(containerMar, 485, 85, "Autopesca")
+        local pescaBox, pescaBtn = criarToggleDireita(molduraPesca, 22)
+        local pescaCircle = pescaBox:FindFirstChild("Circle")
+        local pescaAtivo = false
+        local pescaLoop = nil
+
+        -- Acha a vara de pesca equipada na mão do personagem.
+        local function varaDePescaEquipada()
+            local char = player.Character
+            if not char then return nil end
+            for _, t in ipairs(char:GetChildren()) do
+                if t:IsA("Tool") then
+                    local n = string.lower(t.Name)
+                    if string.find(n, "rod", 1, true) or string.find(n, "vara", 1, true)
+                        or string.find(n, "pesca", 1, true) or string.find(n, "fish", 1, true) then
+                        return t
+                    end
+                end
+            end
+            return nil
+        end
+
+        pescaBtn.MouseButton1Click:Connect(function()
+            pescaAtivo = not pescaAtivo
+            TweenService:Create(pescaBox, TweenInfo.new(0.15), {BackgroundColor3 = pescaAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if pescaCircle then TweenService:Create(pescaCircle, TweenInfo.new(0.15), {Position = pescaAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+            vibrar()
+            if pescaAtivo then
+                pescaLoop = task.spawn(function()
+                    while pescaAtivo do
+                        local vara = varaDePescaEquipada()
+                        if vara then
+                            pcall(function() vara:Activate() end)
+                        end
+                        task.wait(1.5)
+                    end
+                end)
+            else
+                if pescaLoop then task.cancel(pescaLoop); pescaLoop = nil end
+            end
+        end)
+    end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
  local molduraRochas = criarMoldura(containerMar, 485, 85, "Remover Rochas")
     local rochaBox, rochaBtn = criarToggleDireita(molduraRochas, 22)
