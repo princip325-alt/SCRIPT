@@ -5009,6 +5009,82 @@ do
         end)
     end
 
+    do -- Auto Open Gate: caixinha logo abaixo de Leviatã Info.
+        local molduraGate = criarMoldura(containerMar, 0, 70, "Auto Open Gate")
+        local gateBtn = Instance.new("TextButton", molduraGate)
+        gateBtn.Size = UDim2.new(1, -20, 0, 28)
+        gateBtn.Position = UDim2.new(0, 10, 0, 36)
+        gateBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        gateBtn.Text = "Auto Open Gate"
+        gateBtn.TextColor3 = COR_TEXTO
+        gateBtn.Font = FONTE_TEXTO
+        gateBtn.TextSize = 15
+        gateBtn.ZIndex = 3
+        Instance.new("UICorner", gateBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(gateBtn)
+
+        local gate = { ativo = false, id = 0 }
+
+        -- Acha o Vigia Congelado (NPC do portão do Leviatã).
+        local function acharVigia()
+            local npcs = workspace:FindFirstChild("NPCs")
+            local vigia = npcs and npcs:FindFirstChild("Vigia Congelado")
+            if not vigia then vigia = workspace:FindFirstChild("Vigia Congelado", true) end
+            return vigia
+        end
+
+        -- Se estiver perto, interage com o Vigia para abrir o diálogo do portão.
+        local function interagirVigia(vigia)
+            local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            if not root then return end
+            local okPos, pos = pcall(function() return vigia:GetPivot().Position end)
+            if not okPos or (pos - root.Position).Magnitude > 150 then return end
+            local cd = vigia:FindFirstChildWhichIsA("ClickDetector", true)
+            if cd then pcall(function() fireclickdetector(cd) end) end
+            local pp = vigia:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if pp then pcall(function() fireproximityprompt(pp) end) end
+        end
+
+        -- Clica na opção "Muito bem" do diálogo do portão, se ela estiver visível.
+        local function clicarOpcaoPortao()
+            local playerGui = player:FindFirstChild("PlayerGui")
+            if not playerGui then return end
+            for _, obj in ipairs(playerGui:GetDescendants()) do
+                if obj:IsA("TextButton") and obj.Visible and obj.Text == "Muito bem" then
+                    pcall(function() firesignal(obj.MouseButton1Click) end)
+                    return
+                end
+            end
+        end
+
+        local function pararGate()
+            gate.ativo = false
+            gate.id = gate.id + 1
+            gateBtn.Text = "Auto Open Gate"
+            gateBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        end
+
+        gateBtn.MouseButton1Click:Connect(function()
+            if gate.ativo then
+                pararGate()
+                return
+            end
+            gate.ativo = true
+            gate.id = gate.id + 1
+            local meuId = gate.id
+            gateBtn.Text = "Auto Open Gate: ON"
+            gateBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 70)
+            task.spawn(function()
+                while gate.ativo and gate.id == meuId do
+                    local vigia = acharVigia()
+                    if vigia then interagirVigia(vigia) end
+                    clicarOpcaoPortao()
+                    task.wait(1.5)
+                end
+            end)
+        end)
+    end
+
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
  local molduraBarco = criarMoldura(containerMar, 250, 100, "Velocidade do Barco")
     local barcoInput = Instance.new("TextBox", molduraBarco)
