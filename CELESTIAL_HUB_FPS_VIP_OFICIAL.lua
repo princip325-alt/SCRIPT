@@ -41018,9 +41018,6 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
         -- Ações únicas ficam distribuídas nas abas de uso correspondente.
         local locationTab = frame:FindFirstChild("ContainerAba_location")
         if locationTab then
-            -- Ações pontuais usam toggle momentâneo e voltam sozinhas para desligado.
-            criarToggleAcaoUnica(locationTab, "AcaoTrocarServidor", "Trocar de servidor", "serverhop")
-
             locationTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(locationTab) + 5)
         end
 
