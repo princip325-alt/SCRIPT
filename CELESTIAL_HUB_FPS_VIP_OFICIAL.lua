@@ -2271,16 +2271,36 @@ do
  updateLabel.TextXAlignment = Enum.TextXAlignment.Center
 
         -- 3. Moldura de Versão
- local molduraVersao = criarMoldura(contInfo, 0, 85, " VERSÃO")
+ local molduraVersao = criarMoldura(contInfo, 0, 135, " VERSÃO")
         local versaoLabel = Instance.new("TextLabel", molduraVersao)
-        versaoLabel.Size = UDim2.new(1, -30, 0, 30)
-        versaoLabel.Position = UDim2.new(0, 15, 0, 45)
+        versaoLabel.Size = UDim2.new(1, -30, 0, 26)
+        versaoLabel.Position = UDim2.new(0, 15, 0, 40)
         versaoLabel.BackgroundTransparency = 1
- versaoLabel.Text = "V1.97"
+ versaoLabel.Text = "ANDROID: 2.749.1427"
  versaoLabel.TextColor3 = COR_BOLINHA_VERDE
         versaoLabel.Font = FONTE_TEXTO
  versaoLabel.TextSize = 18
  versaoLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+        local versaoIOSLabel = Instance.new("TextLabel", molduraVersao)
+        versaoIOSLabel.Size = UDim2.new(1, -30, 0, 26)
+        versaoIOSLabel.Position = UDim2.new(0, 15, 0, 72)
+        versaoIOSLabel.BackgroundTransparency = 1
+        versaoIOSLabel.Text = "IOS: 2.750.2040"
+        versaoIOSLabel.TextColor3 = COR_BOLINHA_VERDE
+        versaoIOSLabel.Font = FONTE_TEXTO
+        versaoIOSLabel.TextSize = 18
+        versaoIOSLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+        local versaoPCLabel = Instance.new("TextLabel", molduraVersao)
+        versaoPCLabel.Size = UDim2.new(1, -30, 0, 26)
+        versaoPCLabel.Position = UDim2.new(0, 15, 0, 104)
+        versaoPCLabel.BackgroundTransparency = 1
+        versaoPCLabel.Text = "PC: 0.750.2041"
+        versaoPCLabel.TextColor3 = COR_BOLINHA_VERDE
+        versaoPCLabel.Font = FONTE_TEXTO
+        versaoPCLabel.TextSize = 18
+        versaoPCLabel.TextXAlignment = Enum.TextXAlignment.Center
 
         copiadoLabel = Instance.new("TextLabel", contInfo)
         copiadoLabel.Size = UDim2.new(1, -30, 0, 22)
