@@ -4441,14 +4441,15 @@ do
         if not modelo or not seat or not seat.Parent then return end
         local cf = modelo:GetPivot()
         local diff = targetY - cf.Position.Y
-        -- Correção suave: anda uma fração da diferença por frame (com limite),
-        -- em vez de saltar direto para a altura. Isso evita a briga com a física do barco (tremida).
-        if math.abs(diff) < 0.3 then return end
-        local passo = math.clamp(diff * 0.3, -1.5, 1.5)
         local vel = seat.AssemblyLinearVelocity
         local angVel = seat.AssemblyAngularVelocity
-        modelo:PivotTo(cf + Vector3.new(0, passo, 0))
-        seat.AssemblyLinearVelocity = Vector3.new(vel.X, vel.Y * 0.5, vel.Z)
+        -- Correção suave: anda uma fração da diferença por frame (com limite), sem saltar direto para a altura.
+        if math.abs(diff) >= 0.15 then
+            local passo = math.clamp(diff * 0.3, -1.5, 1.5)
+            modelo:PivotTo(cf + Vector3.new(0, passo, 0))
+        end
+        -- Zera a velocidade vertical a cada frame, como antes, para o barco continuar flutuando.
+        seat.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
         seat.AssemblyAngularVelocity = angVel
     end
 
