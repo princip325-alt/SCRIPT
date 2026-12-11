@@ -2276,7 +2276,7 @@ do
         versaoLabel.Size = UDim2.new(1, -30, 0, 26)
         versaoLabel.Position = UDim2.new(0, 15, 0, 40)
         versaoLabel.BackgroundTransparency = 1
- versaoLabel.Text = "ANDROID: 2.749.1427"
+ versaoLabel.Text = "ANDROID - 2.749.1427"
  versaoLabel.TextColor3 = COR_BOLINHA_VERDE
         versaoLabel.Font = FONTE_TEXTO
  versaoLabel.TextSize = 18
@@ -2286,7 +2286,7 @@ do
         versaoIOSLabel.Size = UDim2.new(1, -30, 0, 26)
         versaoIOSLabel.Position = UDim2.new(0, 15, 0, 72)
         versaoIOSLabel.BackgroundTransparency = 1
-        versaoIOSLabel.Text = "IOS: 2.750.2040"
+        versaoIOSLabel.Text = "IOS - 2.750.2040"
         versaoIOSLabel.TextColor3 = COR_BOLINHA_VERDE
         versaoIOSLabel.Font = FONTE_TEXTO
         versaoIOSLabel.TextSize = 18
@@ -2296,7 +2296,7 @@ do
         versaoPCLabel.Size = UDim2.new(1, -30, 0, 26)
         versaoPCLabel.Position = UDim2.new(0, 15, 0, 104)
         versaoPCLabel.BackgroundTransparency = 1
-        versaoPCLabel.Text = "PC: 0.750.2041"
+        versaoPCLabel.Text = "PC - 0.750.2041"
         versaoPCLabel.TextColor3 = COR_BOLINHA_VERDE
         versaoPCLabel.Font = FONTE_TEXTO
         versaoPCLabel.TextSize = 18
