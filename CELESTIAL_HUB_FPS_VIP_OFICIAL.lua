@@ -660,6 +660,9 @@ do
 
     local modoArraste = nil -- "barra" enquanto arrasta a barra de abas
     local inicioX, inicioCanvas = 0, 0
+    -- Inércia: ao soltar o dedo, a barra continua deslizando e vai freando aos poucos.
+    local ultimoX, ultimoT, velAbas = 0, 0, 0
+    local inercia = nil
 
     Cx(UserInputService.InputBegan, function(input)
         if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
@@ -671,6 +674,10 @@ do
             ab.arrastou = false
             inicioX = pos.X
             inicioCanvas = ab.x
+            if inercia then task.cancel(inercia); inercia = nil end
+            ultimoX = pos.X
+            ultimoT = os.clock()
+            velAbas = 0
         end
     end)
     Cx(UserInputService.InputChanged, function(input)
@@ -679,11 +686,27 @@ do
         do
             -- Passou de 8px: é arraste, então o toque não pode selecionar nenhuma aba.
             if math.abs(input.Position.X - inicioX) > 8 then ab.arrastou = true end
+            local agora = os.clock()
+            local dtArr = agora - ultimoT
+            if dtArr > 0 then velAbas = (input.Position.X - ultimoX) / dtArr end
+            ultimoX = input.Position.X
+            ultimoT = agora
             ab.definirX(inicioCanvas - (input.Position.X - inicioX))
         end
     end)
     Cx(UserInputService.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if modoArraste == "barra" and os.clock() - ultimoT < 0.1 and math.abs(velAbas) > 250 then
+                local v = -velAbas
+                inercia = task.spawn(function()
+                    while math.abs(v) > 15 do
+                        local dtF = task.wait()
+                        ab.definirX(ab.x + v * dtF)
+                        v = v * (0.92 ^ (dtF * 60))
+                    end
+                    inercia = nil
+                end)
+            end
             modoArraste = nil
             if ab.arrastou then
                 -- Mantém o bloqueio por um instante para o clique de soltar o dedo não marcar a aba.
@@ -5481,22 +5504,24 @@ do
             parte.CanCollide = true
             parte.CanQuery = false
             parte.Transparency = 1
-            parte.Size = Vector3.new(size.X, 1, size.Z)
+            parte.Size = Vector3.new(size.X, 0.5, size.Z)
             parte.Parent = workspace
             platParte = parte
 
-            platConn = RunService.Heartbeat:Connect(function()
+            -- Stepped roda antes da física: a plataforma já está no lugar certo quando o barco se move.
+            platConn = RunService.Stepped:Connect(function()
                 if not platAtiva then return end
                 local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
                 if not modelo.Parent or not h or h.SeatPart ~= seat then
                     pararPlataforma("Plataforma desligada (saiu do barco)")
                     return
                 end
-                -- A plataforma fica embaixo do barco e acompanha ele a cada frame.
+                -- Quadrado do tamanho do barco (frente e laterais), embaixo dele, girando junto com o barco.
                 local cfB, sizeB = modelo:GetBoundingBox()
                 local base = cfB.Position.Y - sizeB.Y / 2
-                parte.Size = Vector3.new(sizeB.X, 1, sizeB.Z)
-                parte.CFrame = CFrame.new(cfB.Position.X, base - 0.5, cfB.Position.Z)
+                parte.Size = Vector3.new(sizeB.X, 0.5, sizeB.Z)
+                local giro = cfB - cfB.Position
+                parte.CFrame = CFrame.new(cfB.Position.X, base - 0.25, cfB.Position.Z) * giro
             end)
 
             platMsg.Text = "Plataforma ativa: " .. tostring(valor) .. " studs"
