@@ -1935,7 +1935,8 @@ local function definirAreaScroll(pos)
     end
 
     areaScrollAtiva = alvo
-    sidebar.ScrollingEnabled = (alvo == sidebar)
+    -- A barra de abas usa só a rolagem própria (sem a nativa, que brigava com ela e enganchava).
+    sidebar.ScrollingEnabled = false
     for _, cont in ipairs(contentScrolls) do
         -- Aba visível nunca fica travada quando o toque não caiu em nenhuma área.
         cont.ScrollingEnabled = (alvo == cont) or (alvo == nil and cont.Visible)
@@ -1944,7 +1945,7 @@ end
 
 -- Inicialmente, somente a lista lateral fica habilitada; o conteúdo ativo
 -- será habilitado quando o usuário iniciar o gesto dentro dele.
-sidebar.ScrollingEnabled = true
+sidebar.ScrollingEnabled = false
 for _, cont in ipairs(contentScrolls) do
     cont.ScrollingEnabled = false
 end
@@ -5436,106 +5437,6 @@ do
  task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Valor inválido!" then alturaMsg.Text = "" end end)
         end
     end)
-
-    -- Altura Barco Plataforma (versão secundária): sobe o barco e põe uma plataforma invisível embaixo dele.
-    do
-        local molduraPlat = criarMoldura(containerMar, 0, 60, "Altura Barco Plataforma")
-        local platBox, platBtn = criarToggle(molduraPlat)
-        local platCircle = platBox:FindFirstChild("Circle")
-        local platAtiva = false
-        local platParte = nil
-        local platConn = nil
-        local platAlvoY = 0
-
-        local platMsg = Instance.new("TextLabel", molduraPlat)
-        platMsg.Size = UDim2.new(1, -20, 0, 16)
-        platMsg.Position = UDim2.new(0, 10, 0, 36)
-        platMsg.BackgroundTransparency = 1
-        platMsg.Text = "Sente no barco e ative"
-        platMsg.TextColor3 = COR_TEXTO_SUB
-        platMsg.Font = FONTE_TEXTO
-        platMsg.TextSize = 11
-        platMsg.TextXAlignment = Enum.TextXAlignment.Left
-
-        local function setPlatVisual(ativo)
-            TweenService:Create(platBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
-            if platCircle then TweenService:Create(platCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
-        end
-
-        local function pararPlataforma(msg)
-            platAtiva = false
-            if platConn then platConn:Disconnect(); platConn = nil end
-            if platParte then platParte:Destroy(); platParte = nil end
-            setPlatVisual(false)
-            platMsg.Text = msg or "Plataforma desligada"
-            platMsg.TextColor3 = COR_TEXTO_SUB
-        end
-
-        platBtn.MouseButton1Click:Connect(function()
-            vibrar()
-            if platAtiva then
-                pararPlataforma()
-                return
-            end
-            local char = player.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            local seat = hum and hum.SeatPart
-            local modelo = seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat)
-            if not modelo then
-                platMsg.Text = "Sente no barco primeiro"
-                platMsg.TextColor3 = COR_ERRO_AZUL
-                return
-            end
-            local valor = tonumber(alturaInput.Text)
-            if not valor or valor <= 0 or valor > 175 then
-                platMsg.Text = "Altura inválida (1-175)"
-                platMsg.TextColor3 = COR_ERRO_AZUL
-                return
-            end
-
-            platAtiva = true
-            setPlatVisual(true)
-            -- Sobe o barco uma vez só, pela altura da caixinha.
-            modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, valor, 0))
-            platAlvoY = modelo:GetPivot().Position.Y
-
-            local parte = Instance.new("Part")
-            parte.Name = "CelestialPlataformaBarco"
-            parte.Anchored = true
-            parte.CanCollide = true
-            parte.CanQuery = false
-            parte.Transparency = 1
-            parte.Size = Vector3.new(50, 0.5, 50)
-            parte.Parent = workspace
-            platParte = parte
-
-            -- Stepped roda antes da física: a plataforma já está no lugar certo quando o barco se move.
-            platConn = RunService.Stepped:Connect(function(_, dtS)
-                if not platAtiva then return end
-                local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-                if not modelo.Parent or not h or h.SeatPart ~= seat then
-                    pararPlataforma("Plataforma desligada (saiu do barco)")
-                    return
-                end
-                -- Segura o barco na altura: compensa a gravidade e só puxa de volta se ele afundar mais de 2 studs
-                -- (correções pequenas e frequentes causavam a tremida).
-                local cfH = modelo:GetPivot()
-                if cfH.Position.Y < platAlvoY - 2 then
-                    modelo:PivotTo(cfH + Vector3.new(0, platAlvoY - cfH.Position.Y, 0))
-                end
-                local velH = seat.AssemblyLinearVelocity
-                seat.AssemblyLinearVelocity = Vector3.new(velH.X, workspace.Gravity * (dtS or 1 / 60), velH.Z)
-                -- Quadrado de 50 x 50 centralizado embaixo do barco, girando junto com ele.
-                local cfB, sizeB = modelo:GetBoundingBox()
-                local base = cfB.Position.Y - sizeB.Y / 2
-                local giro = cfB - cfB.Position
-                parte.CFrame = CFrame.new(cfB.Position.X, base - 0.25, cfB.Position.Z) * giro
-            end)
-
-            platMsg.Text = "Plataforma ativa: " .. tostring(valor) .. " studs"
-            platMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
-        end)
-    end
 
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
