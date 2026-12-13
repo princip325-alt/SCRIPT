@@ -5505,7 +5505,7 @@ do
             parte.CanCollide = true
             parte.CanQuery = false
             parte.Transparency = 1
-            parte.Size = Vector3.new(25, 0.5, 25)
+            parte.Size = Vector3.new(50, 0.5, 50)
             parte.Parent = workspace
             platParte = parte
 
@@ -5517,14 +5517,15 @@ do
                     pararPlataforma("Plataforma desligada (saiu do barco)")
                     return
                 end
-                -- Segura o barco na altura: compensa a gravidade e só puxa de volta se ele afundar mais de 0,5 stud.
+                -- Segura o barco na altura: compensa a gravidade e só puxa de volta se ele afundar mais de 2 studs
+                -- (correções pequenas e frequentes causavam a tremida).
                 local cfH = modelo:GetPivot()
-                if cfH.Position.Y < platAlvoY - 0.5 then
+                if cfH.Position.Y < platAlvoY - 2 then
                     modelo:PivotTo(cfH + Vector3.new(0, platAlvoY - cfH.Position.Y, 0))
                 end
                 local velH = seat.AssemblyLinearVelocity
                 seat.AssemblyLinearVelocity = Vector3.new(velH.X, workspace.Gravity * (dtS or 1 / 60), velH.Z)
-                -- Quadrado de 25 x 25 centralizado embaixo do barco, girando junto com ele.
+                -- Quadrado de 50 x 50 centralizado embaixo do barco, girando junto com ele.
                 local cfB, sizeB = modelo:GetBoundingBox()
                 local base = cfB.Position.Y - sizeB.Y / 2
                 local giro = cfB - cfB.Position
