@@ -5695,6 +5695,15 @@ do
                 -- 3) Procura o portão no mar (ele só aparece quando chega perto) e navega até ele.
                 local modelo = modeloDoBarco(seat)
                 local buscaDir, buscaFim, buscaPerna = nil, 0, 0
+                -- Move o barco pela posição (não pela física, que o motor do jogo zera) na velocidade do barco,
+                -- virando de frente para a direção do movimento.
+                local function moverBarco(dirV, dt)
+                    local velocidade = (BS and BS.valor) or 400
+                    local cf = modelo:GetPivot()
+                    local novaPos = cf.Position + dirV * velocidade * dt
+                    modelo:PivotTo(CFrame.lookAt(novaPos, novaPos + Vector3.new(dirV.X, 0, dirV.Z)))
+                    seat.AssemblyLinearVelocity = Vector3.new(0, workspace.Gravity * dt, 0)
+                end
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
                     if not gfAtivo or gfId ~= meuId then return end
                     local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -5716,7 +5725,7 @@ do
                             buscaDir = Vector3.new(-buscaDir.Z, 0, buscaDir.X)
                             buscaFim = agora + 1.5 + 0.5 * math.floor((buscaPerna) / 2)
                         end
-                        seat.AssemblyLinearVelocity = Vector3.new(buscaDir.X * BSv, v.Y, buscaDir.Z * BSv)
+                        moverBarco(buscaDir, dtS or 1 / 60)
                         setGfMsg("Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
                         return
                     end
@@ -5727,7 +5736,7 @@ do
                         return
                     end
                     local dir = plano.Unit
-                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * BSv, v.Y, dir.Z * BSv)
+                    moverBarco(dir, dtS or 1 / 60)
                     setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
                 end)
             end)
