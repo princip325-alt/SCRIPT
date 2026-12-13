@@ -605,8 +605,8 @@ shared.CelestialAbas.inner.Position = UDim2.new(0, 0, 0, 0)
 do
     local trilhoAbas = Instance.new("Frame", frame)
     trilhoAbas.Name = "TrilhoAbas"
-    trilhoAbas.Size = UDim2.new(1, -20, 0, 5)
-    trilhoAbas.Position = UDim2.new(0, 10, 0, 93)
+    trilhoAbas.Size = UDim2.new(1, -20, 0, 9)
+    trilhoAbas.Position = UDim2.new(0, 10, 0, 91)
     trilhoAbas.BackgroundColor3 = COR_CARD
     trilhoAbas.BackgroundTransparency = 0.8
     trilhoAbas.BorderSizePixel = 0
@@ -5571,9 +5571,12 @@ do
 
     -- AutoFind Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
     do
-        local molduraGateFind = criarMoldura(containerMar, 0, 132, "AutoFind Leviathan Gate")
+        local molduraGateFind = criarMoldura(containerMar, 0, 190, "AutoFind Leviathan Gate")
         local gfBox, gfBtn = criarToggle(molduraGateFind)
         local gfCircle = gfBox:FindFirstChild("Circle")
+        -- Toggle continua na mesma posição de antes (centro da linha de cima).
+        gfBox.Position = UDim2.new(1, -15, 0, 66)
+        gfBtn.Position = UDim2.new(1, -15, 0, 66)
         local gfAtivo = false
         local gfId = 0
         local buscaEsquerda = true
@@ -5581,7 +5584,7 @@ do
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
-        gfMsg.Position = UDim2.new(0, 10, 0, 108)
+        gfMsg.Position = UDim2.new(0, 10, 0, 164)
         gfMsg.BackgroundTransparency = 1
         gfMsg.Text = "Ative para começar"
         gfMsg.TextColor3 = COR_TEXTO_SUB
@@ -5591,8 +5594,8 @@ do
 
         -- Escolhe o lado da busca no mar: Busca Esquerda ou Busca Direita (o escolhido fica destacado).
         local gfEsqBtn = Instance.new("TextButton", molduraGateFind)
-        gfEsqBtn.Size = UDim2.new(0.5, -15, 0, 24)
-        gfEsqBtn.Position = UDim2.new(0, 10, 0, 76)
+        gfEsqBtn.Size = UDim2.new(1, -20, 0, 24)
+        gfEsqBtn.Position = UDim2.new(0, 10, 0, 100)
         gfEsqBtn.Text = "Busca Esquerda"
         gfEsqBtn.TextColor3 = COR_TEXTO
         gfEsqBtn.Font = FONTE_TEXTO
@@ -5602,8 +5605,8 @@ do
         addWhiteStroke(gfEsqBtn)
 
         local gfDirBtnLado = Instance.new("TextButton", molduraGateFind)
-        gfDirBtnLado.Size = UDim2.new(0.5, -15, 0, 24)
-        gfDirBtnLado.Position = UDim2.new(0.5, 5, 0, 76)
+        gfDirBtnLado.Size = UDim2.new(1, -20, 0, 24)
+        gfDirBtnLado.Position = UDim2.new(0, 10, 0, 130)
         gfDirBtnLado.Text = "Busca Direita"
         gfDirBtnLado.TextColor3 = COR_TEXTO
         gfDirBtnLado.Font = FONTE_TEXTO
