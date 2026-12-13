@@ -5571,22 +5571,41 @@ do
 
     -- AutoFind Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
     do
-        local molduraGateFind = criarMoldura(containerMar, 0, 70, "AutoFind Leviathan Gate")
+        local molduraGateFind = criarMoldura(containerMar, 0, 92, "AutoFind Leviathan Gate")
         local gfBox, gfBtn = criarToggle(molduraGateFind)
         local gfCircle = gfBox:FindFirstChild("Circle")
         local gfAtivo = false
         local gfId = 0
+        local buscaEsquerda = true
         local gfConn = nil
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
-        gfMsg.Position = UDim2.new(0, 10, 0, 36)
+        gfMsg.Position = UDim2.new(0, 10, 0, 66)
         gfMsg.BackgroundTransparency = 1
         gfMsg.Text = "Ative para começar"
         gfMsg.TextColor3 = COR_TEXTO_SUB
         gfMsg.Font = FONTE_TEXTO
         gfMsg.TextSize = 11
         gfMsg.TextXAlignment = Enum.TextXAlignment.Left
+
+        -- Escolhe o lado da busca no mar: Esquerda ou Direita.
+        local gfDirBtn = Instance.new("TextButton", molduraGateFind)
+        gfDirBtn.Size = UDim2.new(1, -20, 0, 24)
+        gfDirBtn.Position = UDim2.new(0, 10, 0, 36)
+        gfDirBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+        gfDirBtn.Text = "Busca: Esquerda"
+        gfDirBtn.TextColor3 = COR_TEXTO
+        gfDirBtn.Font = FONTE_TEXTO
+        gfDirBtn.TextSize = 13
+        gfDirBtn.ZIndex = 3
+        Instance.new("UICorner", gfDirBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(gfDirBtn)
+        gfDirBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            buscaEsquerda = not buscaEsquerda
+            gfDirBtn.Text = buscaEsquerda and "Busca: Esquerda" or "Busca: Direita"
+        end)
 
         local function setGfVisual(ativo)
             TweenService:Create(gfBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
@@ -5694,14 +5713,18 @@ do
 
                 -- 3) Procura o portão no mar (ele só aparece quando chega perto) e navega até ele.
                 local modelo = modeloDoBarco(seat)
-                local buscaDir, buscaFim, buscaPerna = nil, 0, 0
-                -- Move o barco pela posição (não pela física, que o motor do jogo zera) na velocidade do barco,
-                -- virando de frente para a direção do movimento.
+                local buscaDir, buscaLen, buscaAndado, buscaPerna = nil, 200, 0, 1
+                local headingAtual = nil
+                -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
+                -- A frente do barco vira aos poucos para a direção do movimento, sem dar voltas bruscas.
                 local function moverBarco(dirV, dt)
+                    if not headingAtual then headingAtual = dirV end
+                    local mistura = headingAtual:Lerp(dirV, math.min(1, dt * 4))
+                    if mistura.Magnitude > 0.001 then headingAtual = mistura.Unit end
                     local velocidade = (BS and BS.valor) or 400
                     local cf = modelo:GetPivot()
-                    local novaPos = cf.Position + dirV * velocidade * dt
-                    modelo:PivotTo(CFrame.lookAt(novaPos, novaPos + Vector3.new(dirV.X, 0, dirV.Z)))
+                    local novaPos = cf.Position + headingAtual * velocidade * dt
+                    modelo:PivotTo(CFrame.lookAt(novaPos, novaPos + headingAtual))
                     seat.AssemblyLinearVelocity = Vector3.new(0, workspace.Gravity * dt, 0)
                 end
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
@@ -5715,17 +5738,21 @@ do
                     local v = seat.AssemblyLinearVelocity
                     local alvo = acharPortaoLeviata()
                     if not alvo then
-                        -- Portão ainda não carregou: faz uma ronda em espiral pelo mar até ele aparecer.
-                        local agora = os.clock()
-                        if not buscaDir then
-                            buscaDir = Vector3.new(0, 0, -1)
-                            buscaFim = agora + 1.5
-                        elseif agora >= buscaFim then
+                        -- Ronda em espiral para o lado escolhido: cada perna é um pouco mais longa.
+                        local dt = dtS or 1 / 60
+                        if not buscaDir then buscaDir = Vector3.new(0, 0, -1) end
+                        buscaAndado = buscaAndado + ((BS and BS.valor) or 400) * dt
+                        if buscaAndado >= buscaLen then
+                            buscaAndado = 0
                             buscaPerna = buscaPerna + 1
-                            buscaDir = Vector3.new(-buscaDir.Z, 0, buscaDir.X)
-                            buscaFim = agora + 1.5 + 0.5 * math.floor((buscaPerna) / 2)
+                            buscaLen = 200 * math.ceil(buscaPerna / 2)
+                            if buscaEsquerda then
+                                buscaDir = Vector3.new(buscaDir.Z, 0, -buscaDir.X)
+                            else
+                                buscaDir = Vector3.new(-buscaDir.Z, 0, buscaDir.X)
+                            end
                         end
-                        moverBarco(buscaDir, dtS or 1 / 60)
+                        moverBarco(buscaDir, dt)
                         setGfMsg("Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
                         return
                     end
