@@ -5325,6 +5325,7 @@ do
     -- Nível atual da altura (1 studs acima da base, até o máximo da caixinha), sobe/desce 1 stud a cada 0,1s.
     local alturaNivel = 1
     local alturaAcum = 0
+    local alturaSubiu = false
 
     -- Altura: sobe o barco SO no eixo Y (como na versao que funcionava) e, se a Velocidade do Barco estiver ligada,
     -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
@@ -5343,19 +5344,14 @@ do
             alturaModelo = modelo
             alturaBaseY = modelo:GetPivot().Position.Y
         end
-        -- Andando sobe 1 stud a cada 0,1s até o máximo; parado desce 1 stud a cada 0,1s até 1.
-        local velAlt = seat.AssemblyLinearVelocity
-        local andando = seat.Throttle ~= 0 or Vector3.new(velAlt.X, 0, velAlt.Z).Magnitude > 2
-        alturaAcum = alturaAcum + (dt or 1 / 60)
-        while alturaAcum >= 0.1 do
-            alturaAcum = alturaAcum - 0.1
-            if andando then
-                alturaNivel = math.min(alturaNivel + 1, alturaValue)
-            else
-                alturaNivel = math.max(alturaNivel - 1, 1)
-            end
+        -- Ao ativar, sobe o barco direto a altura da caixinha (uma vez só).
+        if not alturaSubiu then
+            alturaSubiu = true
+            modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, alturaValue, 0))
         end
-        aplicarAltura(modelo, seat, alturaBaseY + alturaNivel, dt)
+        -- Depois segura a altura: anula a gravidade e mantém a velocidade horizontal.
+        local velAlt = seat.AssemblyLinearVelocity
+        seat.AssemblyLinearVelocity = Vector3.new(velAlt.X, workspace.Gravity * (dt or 1 / 60), velAlt.Z)
 
         if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
             local throttle = seat.Throttle
@@ -5379,6 +5375,7 @@ do
             alturaModelo = nil
             alturaNivel = 1
             alturaAcum = 0
+            alturaSubiu = false
             limparAlturaFisica()
             TweenService:Create(alturaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(60, 60, 70)}):Play()
             if alturaCircle then TweenService:Create(alturaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 3, 0.5, -10)}):Play() end
@@ -5397,6 +5394,7 @@ do
             alturaValue = v
             alturaNivel = 1
             alturaAcum = 0
+            alturaSubiu = false
             alturaAtivo = true
             TweenService:Create(alturaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(0, 120, 220)}):Play()
             if alturaCircle then TweenService:Create(alturaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 25, 0.5, -10)}):Play() end
