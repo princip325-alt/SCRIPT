@@ -605,8 +605,8 @@ shared.CelestialAbas.inner.Position = UDim2.new(0, 0, 0, 0)
 do
     local trilhoAbas = Instance.new("Frame", frame)
     trilhoAbas.Name = "TrilhoAbas"
-    trilhoAbas.Size = UDim2.new(1, -4, 0, 3)
-    trilhoAbas.Position = UDim2.new(0, 2, 0, 94)
+    trilhoAbas.Size = UDim2.new(1, -4, 0, 1)
+    trilhoAbas.Position = UDim2.new(0, 2, 0, 95)
     trilhoAbas.BackgroundColor3 = COR_CARD
     trilhoAbas.BackgroundTransparency = 0.8
     trilhoAbas.BorderSizePixel = 0
@@ -691,7 +691,7 @@ do
             if dtArr > 0 then velAbas = (input.Position.X - ultimoX) / dtArr end
             ultimoX = input.Position.X
             ultimoT = agora
-            ab.definirX(inicioCanvas - (input.Position.X - inicioX) * 1.3)
+            ab.definirX(inicioCanvas - (input.Position.X - inicioX) * 1.5)
         end
     end)
     Cx(UserInputService.InputEnded, function(input)
