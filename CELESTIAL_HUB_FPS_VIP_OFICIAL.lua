@@ -5571,11 +5571,9 @@ do
 
     -- AutoFind Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
     do
-        local molduraGateFind = criarMoldura(containerMar, 0, 92, "AutoFind Leviathan Gate")
+        local molduraGateFind = criarMoldura(containerMar, 0, 122, "AutoFind Leviathan Gate")
         local gfBox, gfBtn = criarToggle(molduraGateFind)
         local gfCircle = gfBox:FindFirstChild("Circle")
-        gfBox.Position = UDim2.new(1, -15, 0, 18)
-        gfBtn.Position = UDim2.new(1, -15, 0, 18)
         local gfAtivo = false
         local gfId = 0
         local buscaEsquerda = true
@@ -5583,7 +5581,7 @@ do
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
-        gfMsg.Position = UDim2.new(0, 10, 0, 70)
+        gfMsg.Position = UDim2.new(0, 10, 0, 100)
         gfMsg.BackgroundTransparency = 1
         gfMsg.Text = "Ative para começar"
         gfMsg.TextColor3 = COR_TEXTO_SUB
@@ -5594,7 +5592,7 @@ do
         -- Escolhe o lado da busca no mar: Busca Esquerda ou Busca Direita (o escolhido fica destacado).
         local gfEsqBtn = Instance.new("TextButton", molduraGateFind)
         gfEsqBtn.Size = UDim2.new(0.5, -15, 0, 24)
-        gfEsqBtn.Position = UDim2.new(0, 10, 0, 40)
+        gfEsqBtn.Position = UDim2.new(0, 10, 0, 66)
         gfEsqBtn.Text = "Busca Esquerda"
         gfEsqBtn.TextColor3 = COR_TEXTO
         gfEsqBtn.Font = FONTE_TEXTO
@@ -5605,7 +5603,7 @@ do
 
         local gfDirBtnLado = Instance.new("TextButton", molduraGateFind)
         gfDirBtnLado.Size = UDim2.new(0.5, -15, 0, 24)
-        gfDirBtnLado.Position = UDim2.new(0.5, 5, 0, 40)
+        gfDirBtnLado.Position = UDim2.new(0.5, 5, 0, 66)
         gfDirBtnLado.Text = "Busca Direita"
         gfDirBtnLado.TextColor3 = COR_TEXTO
         gfDirBtnLado.Font = FONTE_TEXTO
@@ -5762,21 +5760,18 @@ do
                     local v = seat.AssemblyLinearVelocity
                     local alvo = acharPortaoLeviata()
                     if not alvo then
-                        -- Ronda em espiral para o lado escolhido: cada perna é um pouco mais longa.
-                        local dt = dtS or 1 / 60
-                        if not buscaDir then buscaDir = Vector3.new(0, 0, -1) end
-                        buscaAndado = buscaAndado + ((BS and BS.valor) or 400) * dt
-                        if buscaAndado >= buscaLen then
-                            buscaAndado = 0
-                            buscaPerna = buscaPerna + 1
-                            buscaLen = 200 * math.ceil(buscaPerna / 2)
-                            if buscaEsquerda then
-                                buscaDir = Vector3.new(buscaDir.Z, 0, -buscaDir.X)
-                            else
-                                buscaDir = Vector3.new(-buscaDir.Z, 0, buscaDir.X)
-                            end
+                        -- Vai em linha reta para a frente, inclinado para o lado escolhido (45°), até o portão aparecer.
+                        if not buscaDir then
+                            local olhar = modelo:GetPivot().LookVector
+                            local frente = Vector3.new(olhar.X, 0, olhar.Z)
+                            if frente.Magnitude < 0.01 then frente = Vector3.new(0, 0, -1) end
+                            frente = frente.Unit
+                            local esquerda = Vector3.new(frente.Z, 0, -frente.X)
+                            local lado = buscaEsquerda and esquerda or -esquerda
+                            buscaDir = (frente + lado).Unit
+                            headingAtual = frente
                         end
-                        moverBarco(buscaDir, dt)
+                        moverBarco(buscaDir, dtS or 1 / 60)
                         setGfMsg("Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
                         return
                     end
