@@ -5739,8 +5739,9 @@ do
                 local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
                 -- A frente do barco vira aos poucos para a direção do movimento, sem dar voltas bruscas.
+                local esperado = nil
                 local function moverBarco(dirV, dt)
-                    -- Suaviza o passo de tempo: frames irregulares causavam as tremidas.
+                    -- Suaviza o passo de tempo para o movimento não ficar irregular.
                     dt = math.min(dt, 0.05)
                     dtSuave = dtSuave and (dtSuave * 0.85 + dt * 0.15) or dt
                     dt = dtSuave
@@ -5749,9 +5750,20 @@ do
                     if mistura.Magnitude > 0.001 then headingAtual = mistura.Unit end
                     local velocidade = (BS and BS.valor) or 400
                     local cf = modelo:GetPivot()
-                    local novaPos = cf.Position + headingAtual * velocidade * dt
-                    modelo:PivotTo(CFrame.lookAt(novaPos, novaPos + headingAtual))
-                    seat.AssemblyLinearVelocity = Vector3.new(0, workspace.Gravity * dt, 0)
+                    if not esperado then esperado = cf.Position end
+                    -- Posição que o barco deveria ter: a física (velocidade) leva ele, e o script só corrige
+                    -- quando o barco fica para trás (o servidor puxando de volta) ou quando precisa virar.
+                    esperado = esperado + headingAtual * velocidade * dt
+                    local atraso = Vector3.new(esperado.X - cf.Position.X, 0, esperado.Z - cf.Position.Z)
+                    local olhar = cf.LookVector
+                    local frenteAtual = Vector3.new(olhar.X, 0, olhar.Z)
+                    local precisaVirar = frenteAtual.Magnitude > 0.01 and frenteAtual.Unit:Dot(headingAtual) < 0.998
+                    if atraso.Magnitude > 4 or precisaVirar then
+                        local pos = Vector3.new(esperado.X, cf.Position.Y, esperado.Z)
+                        modelo:PivotTo(CFrame.lookAt(pos, pos + headingAtual))
+                        esperado = pos
+                    end
+                    seat.AssemblyLinearVelocity = Vector3.new(headingAtual.X * velocidade, workspace.Gravity * dt, headingAtual.Z * velocidade)
                     seat.AssemblyAngularVelocity = Vector3.zero
                 end
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
