@@ -5692,12 +5692,9 @@ do
                     BS.ativo = true
                 end
 
-                -- 3) Procura o portão e navega até ele.
-                if not acharPortaoLeviata() then
-                    pararGateFind("Portão do Leviatã não encontrado.")
-                    return
-                end
+                -- 3) Procura o portão no mar (ele só aparece quando chega perto) e navega até ele.
                 local modelo = modeloDoBarco(seat)
+                local buscaDir, buscaFim, buscaPerna = nil, 0, 0
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
                     if not gfAtivo or gfId ~= meuId then return end
                     local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -5705,9 +5702,22 @@ do
                         pararGateFind("AutoFind desligado (saiu do barco)")
                         return
                     end
+                    local BSv = BS and BS.valor or 400
+                    local v = seat.AssemblyLinearVelocity
                     local alvo = acharPortaoLeviata()
                     if not alvo then
-                        pararGateFind("Portão não encontrado.")
+                        -- Portão ainda não carregou: faz uma ronda em espiral pelo mar até ele aparecer.
+                        local agora = os.clock()
+                        if not buscaDir then
+                            buscaDir = Vector3.new(0, 0, -1)
+                            buscaFim = agora + 1.5
+                        elseif agora >= buscaFim then
+                            buscaPerna = buscaPerna + 1
+                            buscaDir = Vector3.new(-buscaDir.Z, 0, buscaDir.X)
+                            buscaFim = agora + 1.5 + 0.5 * math.floor((buscaPerna) / 2)
+                        end
+                        seat.AssemblyLinearVelocity = Vector3.new(buscaDir.X * BSv, v.Y, buscaDir.Z * BSv)
+                        setGfMsg("Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local pos = modelo:GetPivot().Position
@@ -5717,12 +5727,9 @@ do
                         return
                     end
                     local dir = plano.Unit
-                    local v = seat.AssemblyLinearVelocity
-                    local vel = (BS and BS.valor) or 400
-                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * vel, v.Y, dir.Z * vel)
+                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * BSv, v.Y, dir.Z * BSv)
                     setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
                 end)
-                setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
             end)
         end)
     end
