@@ -5504,7 +5504,7 @@ do
             parte.CanCollide = true
             parte.CanQuery = false
             parte.Transparency = 1
-            parte.Size = Vector3.new(size.X, 0.5, size.Z)
+            parte.Size = Vector3.new(25, 0.5, 25)
             parte.Parent = workspace
             platParte = parte
 
@@ -5516,10 +5516,9 @@ do
                     pararPlataforma("Plataforma desligada (saiu do barco)")
                     return
                 end
-                -- Quadrado do tamanho do barco (frente e laterais), embaixo dele, girando junto com o barco.
+                -- Quadrado de 25 x 25 centralizado embaixo do barco, girando junto com ele.
                 local cfB, sizeB = modelo:GetBoundingBox()
                 local base = cfB.Position.Y - sizeB.Y / 2
-                parte.Size = Vector3.new(sizeB.X, 0.5, sizeB.Z)
                 local giro = cfB - cfB.Position
                 parte.CFrame = CFrame.new(cfB.Position.X, base - 0.25, cfB.Position.Z) * giro
             end)
