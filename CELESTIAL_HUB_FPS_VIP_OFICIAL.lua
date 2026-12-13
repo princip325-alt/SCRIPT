@@ -4461,9 +4461,15 @@ do
         if not modelo or not seat or not seat.Parent then return end
         local diff = targetY - modelo:GetPivot().Position.Y
         local vel = seat.AssemblyLinearVelocity
-        -- Sobe/desce pela velocidade (sem teleportar), de forma suave.
+        -- Sobe em velocidade fixa até a altura alvo (sem teleportar) e depois segura a posição.
         -- Soma a compensação da gravidade para o barco ficar flutuando no ar.
-        local vy = math.clamp(diff * 8, -60, 60) + workspace.Gravity * (dt or 1 / 60)
+        local subida = 0
+        if math.abs(diff) > 1 then
+            subida = math.sign(diff) * 80
+        else
+            subida = diff * 8
+        end
+        local vy = subida + workspace.Gravity * (dt or 1 / 60)
         seat.AssemblyLinearVelocity = Vector3.new(vel.X, vy, vel.Z)
     end
 
