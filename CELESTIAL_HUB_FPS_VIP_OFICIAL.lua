@@ -5414,6 +5414,96 @@ do
         end
     end)
 
+    -- Altura Barco Plataforma (versão secundária): sobe o barco e põe uma plataforma invisível embaixo dele.
+    do
+        local molduraPlat = criarMoldura(containerMar, 0, 60, "Altura Barco Plataforma")
+        local platBox, platBtn = criarToggle(molduraPlat)
+        local platCircle = platBox:FindFirstChild("Circle")
+        local platAtiva = false
+        local platParte = nil
+        local platConn = nil
+
+        local platMsg = Instance.new("TextLabel", molduraPlat)
+        platMsg.Size = UDim2.new(1, -20, 0, 16)
+        platMsg.Position = UDim2.new(0, 10, 0, 36)
+        platMsg.BackgroundTransparency = 1
+        platMsg.Text = "Sente no barco e ative"
+        platMsg.TextColor3 = COR_TEXTO_SUB
+        platMsg.Font = FONTE_TEXTO
+        platMsg.TextSize = 11
+        platMsg.TextXAlignment = Enum.TextXAlignment.Left
+
+        local function setPlatVisual(ativo)
+            TweenService:Create(platBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if platCircle then TweenService:Create(platCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        end
+
+        local function pararPlataforma(msg)
+            platAtiva = false
+            if platConn then platConn:Disconnect(); platConn = nil end
+            if platParte then platParte:Destroy(); platParte = nil end
+            setPlatVisual(false)
+            platMsg.Text = msg or "Plataforma desligada"
+            platMsg.TextColor3 = COR_TEXTO_SUB
+        end
+
+        platBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            if platAtiva then
+                pararPlataforma()
+                return
+            end
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local seat = hum and hum.SeatPart
+            local modelo = seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat)
+            if not modelo then
+                platMsg.Text = "Sente no barco primeiro"
+                platMsg.TextColor3 = COR_ERRO_AZUL
+                return
+            end
+            local valor = tonumber(alturaInput.Text)
+            if not valor or valor <= 0 or valor > 175 then
+                platMsg.Text = "Altura inválida (1-175)"
+                platMsg.TextColor3 = COR_ERRO_AZUL
+                return
+            end
+
+            platAtiva = true
+            setPlatVisual(true)
+            -- Sobe o barco uma vez só, pela altura da caixinha.
+            modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, valor, 0))
+            local _, size = modelo:GetBoundingBox()
+
+            local parte = Instance.new("Part")
+            parte.Name = "CelestialPlataformaBarco"
+            parte.Anchored = true
+            parte.CanCollide = true
+            parte.CanQuery = false
+            parte.Transparency = 1
+            parte.Size = Vector3.new(size.X, 1, size.Z)
+            parte.Parent = workspace
+            platParte = parte
+
+            platConn = RunService.Heartbeat:Connect(function()
+                if not platAtiva then return end
+                local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                if not modelo.Parent or not h or h.SeatPart ~= seat then
+                    pararPlataforma("Plataforma desligada (saiu do barco)")
+                    return
+                end
+                -- A plataforma fica embaixo do barco e acompanha ele a cada frame.
+                local cfB, sizeB = modelo:GetBoundingBox()
+                local base = cfB.Position.Y - sizeB.Y / 2
+                parte.Size = Vector3.new(sizeB.X, 1, sizeB.Z)
+                parte.CFrame = CFrame.new(cfB.Position.X, base - 0.5, cfB.Position.Z)
+            end)
+
+            platMsg.Text = "Plataforma ativa: " .. tostring(valor) .. " studs"
+            platMsg.TextColor3 = Color3.fromRGB(0, 220, 0)
+        end)
+    end
+
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
