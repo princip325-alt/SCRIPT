@@ -4457,20 +4457,14 @@ do
     -- Compartilha a velocidade do barco com o bloco da Altura (escopos separados).
     local BarcoShared = { ativo = false, valor = 0 }
 
-    local function aplicarAltura(modelo, seat, targetY)
+    local function aplicarAltura(modelo, seat, targetY, dt)
         if not modelo or not seat or not seat.Parent then return end
-        local cf = modelo:GetPivot()
-        local diff = targetY - cf.Position.Y
+        local diff = targetY - modelo:GetPivot().Position.Y
         local vel = seat.AssemblyLinearVelocity
-        local angVel = seat.AssemblyAngularVelocity
-        -- Correção suave: anda uma fração da diferença por frame (com limite), sem saltar direto para a altura.
-        if math.abs(diff) >= 0.15 then
-            local passo = math.clamp(diff * 0.3, -1.5, 1.5)
-            modelo:PivotTo(cf + Vector3.new(0, passo, 0))
-        end
-        -- Zera a velocidade vertical a cada frame, como antes, para o barco continuar flutuando.
-        seat.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
-        seat.AssemblyAngularVelocity = angVel
+        -- Sobe/desce pela velocidade (sem teleportar), de forma suave.
+        -- Soma a compensação da gravidade para o barco ficar flutuando no ar.
+        local vy = math.clamp(diff * 8, -60, 60) + workspace.Gravity * (dt or 1 / 60)
+        seat.AssemblyLinearVelocity = Vector3.new(vel.X, vy, vel.Z)
     end
 
  local molduraDono = criarMoldura(containerMar, 40, 116, "Dono do Barco")
@@ -5327,7 +5321,7 @@ do
     -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
     local function limparAlturaFisica() end
 
-    local function atualizarAltura()
+    local function atualizarAltura(dt)
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local seat = hum and hum.SeatPart
@@ -5340,7 +5334,7 @@ do
             alturaModelo = modelo
             alturaBaseY = modelo:GetPivot().Position.Y
         end
-        aplicarAltura(modelo, seat, alturaBaseY + alturaValue)
+        aplicarAltura(modelo, seat, alturaBaseY + alturaValue, dt)
 
         if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
             local throttle = seat.Throttle
