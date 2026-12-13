@@ -5445,6 +5445,7 @@ do
         local platAtiva = false
         local platParte = nil
         local platConn = nil
+        local platAlvoY = 0
 
         local platMsg = Instance.new("TextLabel", molduraPlat)
         platMsg.Size = UDim2.new(1, -20, 0, 16)
@@ -5496,7 +5497,7 @@ do
             setPlatVisual(true)
             -- Sobe o barco uma vez só, pela altura da caixinha.
             modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, valor, 0))
-            local _, size = modelo:GetBoundingBox()
+            platAlvoY = modelo:GetPivot().Position.Y
 
             local parte = Instance.new("Part")
             parte.Name = "CelestialPlataformaBarco"
@@ -5509,13 +5510,20 @@ do
             platParte = parte
 
             -- Stepped roda antes da física: a plataforma já está no lugar certo quando o barco se move.
-            platConn = RunService.Stepped:Connect(function()
+            platConn = RunService.Stepped:Connect(function(_, dtS)
                 if not platAtiva then return end
                 local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
                 if not modelo.Parent or not h or h.SeatPart ~= seat then
                     pararPlataforma("Plataforma desligada (saiu do barco)")
                     return
                 end
+                -- Segura o barco na altura: compensa a gravidade e só puxa de volta se ele afundar mais de 0,5 stud.
+                local cfH = modelo:GetPivot()
+                if cfH.Position.Y < platAlvoY - 0.5 then
+                    modelo:PivotTo(cfH + Vector3.new(0, platAlvoY - cfH.Position.Y, 0))
+                end
+                local velH = seat.AssemblyLinearVelocity
+                seat.AssemblyLinearVelocity = Vector3.new(velH.X, workspace.Gravity * (dtS or 1 / 60), velH.Z)
                 -- Quadrado de 25 x 25 centralizado embaixo do barco, girando junto com ele.
                 local cfB, sizeB = modelo:GetBoundingBox()
                 local base = cfB.Position.Y - sizeB.Y / 2
