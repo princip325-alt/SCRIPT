@@ -5326,6 +5326,7 @@ do
     local alturaNivel = 1
     local alturaAcum = 0
     local alturaSubiu = false
+    local alturaAlvoY = 0
 
     -- Altura: sobe o barco SO no eixo Y (como na versao que funcionava) e, se a Velocidade do Barco estiver ligada,
     -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
@@ -5348,8 +5349,13 @@ do
         if not alturaSubiu then
             alturaSubiu = true
             modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, alturaValue, 0))
+            alturaAlvoY = modelo:GetPivot().Position.Y
         end
-        -- Depois segura a altura: anula a gravidade e mantém a velocidade horizontal.
+        -- Segura a altura: compensa a gravidade e só corrige se o barco afundar mais de 0,5 stud.
+        local posY = modelo:GetPivot().Position.Y
+        if posY < alturaAlvoY - 0.5 then
+            modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, alturaAlvoY - posY, 0))
+        end
         local velAlt = seat.AssemblyLinearVelocity
         seat.AssemblyLinearVelocity = Vector3.new(velAlt.X, workspace.Gravity * (dt or 1 / 60), velAlt.Z)
 
