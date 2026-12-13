@@ -5571,7 +5571,7 @@ do
 
     -- AutoFind Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
     do
-        local molduraGateFind = criarMoldura(containerMar, 0, 122, "AutoFind Leviathan Gate")
+        local molduraGateFind = criarMoldura(containerMar, 0, 132, "AutoFind Leviathan Gate")
         local gfBox, gfBtn = criarToggle(molduraGateFind)
         local gfCircle = gfBox:FindFirstChild("Circle")
         local gfAtivo = false
@@ -5581,18 +5581,18 @@ do
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
-        gfMsg.Position = UDim2.new(0, 10, 0, 100)
+        gfMsg.Position = UDim2.new(0, 10, 0, 108)
         gfMsg.BackgroundTransparency = 1
         gfMsg.Text = "Ative para começar"
         gfMsg.TextColor3 = COR_TEXTO_SUB
         gfMsg.Font = FONTE_TEXTO
         gfMsg.TextSize = 11
-        gfMsg.TextXAlignment = Enum.TextXAlignment.Left
+        gfMsg.TextXAlignment = Enum.TextXAlignment.Center
 
         -- Escolhe o lado da busca no mar: Busca Esquerda ou Busca Direita (o escolhido fica destacado).
         local gfEsqBtn = Instance.new("TextButton", molduraGateFind)
         gfEsqBtn.Size = UDim2.new(0.5, -15, 0, 24)
-        gfEsqBtn.Position = UDim2.new(0, 10, 0, 66)
+        gfEsqBtn.Position = UDim2.new(0, 10, 0, 76)
         gfEsqBtn.Text = "Busca Esquerda"
         gfEsqBtn.TextColor3 = COR_TEXTO
         gfEsqBtn.Font = FONTE_TEXTO
@@ -5603,7 +5603,7 @@ do
 
         local gfDirBtnLado = Instance.new("TextButton", molduraGateFind)
         gfDirBtnLado.Size = UDim2.new(0.5, -15, 0, 24)
-        gfDirBtnLado.Position = UDim2.new(0.5, 5, 0, 66)
+        gfDirBtnLado.Position = UDim2.new(0.5, 5, 0, 76)
         gfDirBtnLado.Text = "Busca Direita"
         gfDirBtnLado.TextColor3 = COR_TEXTO
         gfDirBtnLado.Font = FONTE_TEXTO
@@ -5736,9 +5736,14 @@ do
                 local modelo = modeloDoBarco(seat)
                 local buscaDir, buscaLen, buscaAndado, buscaPerna = nil, 200, 0, 1
                 local headingAtual = nil
+                local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
                 -- A frente do barco vira aos poucos para a direção do movimento, sem dar voltas bruscas.
                 local function moverBarco(dirV, dt)
+                    -- Suaviza o passo de tempo: frames irregulares causavam as tremidas.
+                    dt = math.min(dt, 0.05)
+                    dtSuave = dtSuave and (dtSuave * 0.85 + dt * 0.15) or dt
+                    dt = dtSuave
                     if not headingAtual then headingAtual = dirV end
                     local mistura = headingAtual:Lerp(dirV, math.min(1, dt * 4))
                     if mistura.Magnitude > 0.001 then headingAtual = mistura.Unit end
