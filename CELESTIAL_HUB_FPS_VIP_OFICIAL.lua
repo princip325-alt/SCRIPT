@@ -5574,6 +5574,8 @@ do
         local molduraGateFind = criarMoldura(containerMar, 0, 92, "AutoFind Leviathan Gate")
         local gfBox, gfBtn = criarToggle(molduraGateFind)
         local gfCircle = gfBox:FindFirstChild("Circle")
+        gfBox.Position = UDim2.new(1, -15, 0, 18)
+        gfBtn.Position = UDim2.new(1, -15, 0, 18)
         local gfAtivo = false
         local gfId = 0
         local buscaEsquerda = true
@@ -5581,7 +5583,7 @@ do
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
-        gfMsg.Position = UDim2.new(0, 10, 0, 66)
+        gfMsg.Position = UDim2.new(0, 10, 0, 70)
         gfMsg.BackgroundTransparency = 1
         gfMsg.Text = "Ative para começar"
         gfMsg.TextColor3 = COR_TEXTO_SUB
@@ -5589,22 +5591,43 @@ do
         gfMsg.TextSize = 11
         gfMsg.TextXAlignment = Enum.TextXAlignment.Left
 
-        -- Escolhe o lado da busca no mar: Esquerda ou Direita.
-        local gfDirBtn = Instance.new("TextButton", molduraGateFind)
-        gfDirBtn.Size = UDim2.new(1, -20, 0, 24)
-        gfDirBtn.Position = UDim2.new(0, 10, 0, 36)
-        gfDirBtn.BackgroundColor3 = COR_BOTAO_ATIVO
-        gfDirBtn.Text = "Busca: Esquerda"
-        gfDirBtn.TextColor3 = COR_TEXTO
-        gfDirBtn.Font = FONTE_TEXTO
-        gfDirBtn.TextSize = 13
-        gfDirBtn.ZIndex = 3
-        Instance.new("UICorner", gfDirBtn).CornerRadius = UDim.new(0, 6)
-        addWhiteStroke(gfDirBtn)
-        gfDirBtn.MouseButton1Click:Connect(function()
+        -- Escolhe o lado da busca no mar: Busca Esquerda ou Busca Direita (o escolhido fica destacado).
+        local gfEsqBtn = Instance.new("TextButton", molduraGateFind)
+        gfEsqBtn.Size = UDim2.new(0.5, -15, 0, 24)
+        gfEsqBtn.Position = UDim2.new(0, 10, 0, 40)
+        gfEsqBtn.Text = "Busca Esquerda"
+        gfEsqBtn.TextColor3 = COR_TEXTO
+        gfEsqBtn.Font = FONTE_TEXTO
+        gfEsqBtn.TextSize = 12
+        gfEsqBtn.ZIndex = 3
+        Instance.new("UICorner", gfEsqBtn).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(gfEsqBtn)
+
+        local gfDirBtnLado = Instance.new("TextButton", molduraGateFind)
+        gfDirBtnLado.Size = UDim2.new(0.5, -15, 0, 24)
+        gfDirBtnLado.Position = UDim2.new(0.5, 5, 0, 40)
+        gfDirBtnLado.Text = "Busca Direita"
+        gfDirBtnLado.TextColor3 = COR_TEXTO
+        gfDirBtnLado.Font = FONTE_TEXTO
+        gfDirBtnLado.TextSize = 12
+        gfDirBtnLado.ZIndex = 3
+        Instance.new("UICorner", gfDirBtnLado).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(gfDirBtnLado)
+
+        local function atualizarLadoBusca()
+            gfEsqBtn.BackgroundColor3 = buscaEsquerda and COR_BOTAO_ATIVO or COR_CARD
+            gfDirBtnLado.BackgroundColor3 = buscaEsquerda and COR_CARD or COR_BOTAO_ATIVO
+        end
+        atualizarLadoBusca()
+        gfEsqBtn.MouseButton1Click:Connect(function()
             vibrar()
-            buscaEsquerda = not buscaEsquerda
-            gfDirBtn.Text = buscaEsquerda and "Busca: Esquerda" or "Busca: Direita"
+            buscaEsquerda = true
+            atualizarLadoBusca()
+        end)
+        gfDirBtnLado.MouseButton1Click:Connect(function()
+            vibrar()
+            buscaEsquerda = false
+            atualizarLadoBusca()
         end)
 
         local function setGfVisual(ativo)
@@ -5726,6 +5749,7 @@ do
                     local novaPos = cf.Position + headingAtual * velocidade * dt
                     modelo:PivotTo(CFrame.lookAt(novaPos, novaPos + headingAtual))
                     seat.AssemblyLinearVelocity = Vector3.new(0, workspace.Gravity * dt, 0)
+                    seat.AssemblyAngularVelocity = Vector3.zero
                 end
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
                     if not gfAtivo or gfId ~= meuId then return end
