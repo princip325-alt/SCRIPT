@@ -4480,6 +4480,7 @@ do
 
     -- Compartilha a velocidade do barco com o bloco da Altura (escopos separados).
     local BarcoShared = { ativo = false, valor = 0 }
+    shared.CelestialBarcoShared = BarcoShared -- para o AutoFind Leviathan Gate (aba Sea Event)
 
     local function aplicarAltura(modelo, seat, targetY, dt)
         if not modelo or not seat or not seat.Parent then return end
@@ -4939,6 +4940,8 @@ do
             return nil
         end
 
+        shared.CelestialBarcoDoJogador = barcoDoJogador
+
         -- Atualizar: limpa o barco mostrado para poder selecionar outro.
         comprarAtualizarBtn.MouseButton1Click:Connect(function()
             vibrar()
@@ -5000,6 +5003,32 @@ do
                 comprando = false
             end)
         end)
+
+        -- Compra o barco selecionado (usado pelo AutoFind Leviathan Gate). Precisa estar perto do Boat Dealer.
+        shared.CelestialComprarBarco = function()
+            if comprando or not barcoSel then return false end
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if not commF then return false end
+            comprando = true
+            local marinha = player.Team ~= nil and player.Team.Name == "Marines"
+            local nomes = barcoSel.r or (marinha and barcoSel.rm or barcoSel.rp) or {}
+            local antes = barcoDoJogador()
+            local comprou = false
+            for _, id in ipairs(nomes) do
+                if not comprou then
+                    pcall(function() commF:InvokeServer("BuyBoat", id) end)
+                    local limite = os.clock() + 2.5
+                    while not comprou and os.clock() < limite do
+                        local atual = barcoDoJogador()
+                        if atual and atual ~= antes then comprou = true end
+                        if not comprou then task.wait(0.2) end
+                    end
+                end
+            end
+            comprando = false
+            return comprou
+        end
 
         -- Auto Pagar Leviatã: liga/desliga; enquanto ligado paga o Spy (Leviatã) sozinho, sem precisar ir até ele.
         local pagarLeviata = { ativo = false, id = 0, pagos = 0, pago = false }
@@ -5539,6 +5568,164 @@ do
     end
 
     bringBtn.MouseButton1Click:Connect(alternarBringBoat)
+
+    -- AutoFind Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
+    do
+        local molduraGateFind = criarMoldura(containerMar, 0, 70, "AutoFind Leviathan Gate")
+        local gfBox, gfBtn = criarToggle(molduraGateFind)
+        local gfCircle = gfBox:FindFirstChild("Circle")
+        local gfAtivo = false
+        local gfId = 0
+        local gfConn = nil
+
+        local gfMsg = Instance.new("TextLabel", molduraGateFind)
+        gfMsg.Size = UDim2.new(1, -20, 0, 16)
+        gfMsg.Position = UDim2.new(0, 10, 0, 36)
+        gfMsg.BackgroundTransparency = 1
+        gfMsg.Text = "Ative para começar"
+        gfMsg.TextColor3 = COR_TEXTO_SUB
+        gfMsg.Font = FONTE_TEXTO
+        gfMsg.TextSize = 11
+        gfMsg.TextXAlignment = Enum.TextXAlignment.Left
+
+        local function setGfVisual(ativo)
+            TweenService:Create(gfBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if gfCircle then TweenService:Create(gfCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        end
+
+        local function setGfMsg(txt, cor)
+            gfMsg.Text = txt
+            gfMsg.TextColor3 = cor or COR_TEXTO_SUB
+        end
+
+        -- Posição do portão do Leviatã (pelo Vigia Congelado, que fica no portão).
+        local function acharPortaoLeviata()
+            local npcs = workspace:FindFirstChild("NPCs")
+            local vigia = npcs and npcs:FindFirstChild("Vigia Congelado")
+            if not vigia then vigia = workspace:FindFirstChild("Vigia Congelado", true) end
+            if not vigia then return nil end
+            local ok, pos = pcall(function() return vigia:GetPivot().Position end)
+            if ok then return pos end
+            return nil
+        end
+
+        local function pararGateFind(msg, zerarVel, seatParada)
+            gfAtivo = false
+            gfId = gfId + 1
+            if gfConn then gfConn:Disconnect(); gfConn = nil end
+            if zerarVel and seatParada and seatParada.Parent then
+                local vz = seatParada.AssemblyLinearVelocity
+                seatParada.AssemblyLinearVelocity = Vector3.new(0, vz.Y, 0)
+            end
+            setGfVisual(false)
+            setGfMsg(msg or "AutoFind desligado")
+        end
+
+        -- Devolve o assento do barco em que o jogador está sentado (ou nil).
+        local function assentoAtual()
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local seat = hum and hum.SeatPart
+            if seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat) then return seat end
+            return nil
+        end
+
+        -- Senta no barco do jogador (mesmo método do Bring Barco).
+        local function sentarNoBarco(id)
+            local inicio = os.clock()
+            while gfAtivo and gfId == id and os.clock() - inicio < 8 do
+                local seat = assentoAtual()
+                if seat then return seat end
+                local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                local seatB = boat and boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if seatB and root and hum then
+                    root.CFrame = seatB.CFrame * CFrame.new(0, 2.5, 0)
+                    pcall(function() seatB:Sit(hum) end)
+                end
+                task.wait(0.25)
+            end
+            return assentoAtual()
+        end
+
+        gfBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            if gfAtivo then
+                pararGateFind()
+                return
+            end
+            gfAtivo = true
+            gfId = gfId + 1
+            local meuId = gfId
+            setGfVisual(true)
+            setGfMsg("Preparando...", Color3.fromRGB(255, 205, 90))
+
+            task.spawn(function()
+                -- 1) Precisa estar sentado num barco: se não tiver, compra o selecionado e senta.
+                local seat = assentoAtual()
+                if not seat then
+                    local temBarco = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                    if not temBarco then
+                        setGfMsg("Comprando o barco...", Color3.fromRGB(255, 205, 90))
+                        local comprou = shared.CelestialComprarBarco and shared.CelestialComprarBarco()
+                        if gfId ~= meuId then return end
+                        if not comprou then
+                            pararGateFind("Não comprou o barco. Selecione-o em Auto Comprar Barco e fique perto do Boat Dealer.")
+                            return
+                        end
+                    end
+                    setGfMsg("Sentando no barco...", Color3.fromRGB(255, 205, 90))
+                    seat = sentarNoBarco(meuId)
+                    if gfId ~= meuId then return end
+                    if not seat then
+                        pararGateFind("Não consegui sentar no barco.")
+                        return
+                    end
+                end
+
+                -- 2) Velocidade do barco em 400 (ligada automaticamente).
+                local BS = shared.CelestialBarcoShared
+                if BS then
+                    BS.valor = 400
+                    BS.ativo = true
+                end
+
+                -- 3) Procura o portão e navega até ele.
+                if not acharPortaoLeviata() then
+                    pararGateFind("Portão do Leviatã não encontrado.")
+                    return
+                end
+                local modelo = modeloDoBarco(seat)
+                gfConn = RunService.Stepped:Connect(function(_, dtS)
+                    if not gfAtivo or gfId ~= meuId then return end
+                    local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                    if not modelo or not modelo.Parent or not h or h.SeatPart ~= seat then
+                        pararGateFind("AutoFind desligado (saiu do barco)")
+                        return
+                    end
+                    local alvo = acharPortaoLeviata()
+                    if not alvo then
+                        pararGateFind("Portão não encontrado.")
+                        return
+                    end
+                    local pos = modelo:GetPivot().Position
+                    local plano = Vector3.new(alvo.X - pos.X, 0, alvo.Z - pos.Z)
+                    if plano.Magnitude < 15 then
+                        pararGateFind("Chegou no portão", true, seat)
+                        return
+                    end
+                    local dir = plano.Unit
+                    local v = seat.AssemblyLinearVelocity
+                    local vel = (BS and BS.valor) or 400
+                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * vel, v.Y, dir.Z * vel)
+                    setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
+                end)
+                setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
+            end)
+        end)
+    end
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
