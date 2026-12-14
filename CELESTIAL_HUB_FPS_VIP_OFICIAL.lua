@@ -5828,6 +5828,7 @@ do
                 local baseMar = modelo:GetPivot().Position.Y
                 local alvoAltura = baseMar
                 local sharkPerto = false
+                local sharkDist = nil
                 local sharkProximoCheck = 0
                 local sentarProximoTry = 0
                 local esperado = nil
@@ -5876,6 +5877,11 @@ do
                 for _, d in ipairs(workspace:GetDescendants()) do registrarShark(d) end
                 if gfSharkConn then gfSharkConn:Disconnect() end
                 gfSharkConn = workspace.DescendantAdded:Connect(registrarShark)
+                local function textoShark(base)
+                    if sharkPerto then return "Terrorshark perto (" .. math.floor(sharkDist or 0) .. ") - barco subindo..." end
+                    if sharkDist then return base .. " | Terrorshark: " .. math.floor(sharkDist) end
+                    return base
+                end
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
                     if not gfAtivo or gfId ~= meuId then return end
                     local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -5900,11 +5906,19 @@ do
                     if os.clock() >= sharkProximoCheck then
                         sharkProximoCheck = os.clock() + 0.5
                         sharkPerto = false
+                        sharkDist = nil
                         for m in pairs(sharksVivos) do
                             if m.Parent then
-                                local okP, pShark = pcall(function() return m:GetPivot().Position end)
-                                if okP and (pShark - posAgora).Magnitude < 500 then
-                                    sharkPerto = true
+                                local okP, pShark = pcall(function()
+                                    local raiz = m:FindFirstChild("HumanoidRootPart")
+                                    if raiz and raiz:IsA("BasePart") then return raiz.Position end
+                                    if m:IsA("Model") and m.PrimaryPart then return m.PrimaryPart.Position end
+                                    return m:GetPivot().Position
+                                end)
+                                if okP and pShark then
+                                    local dShark = (pShark - posAgora).Magnitude
+                                    if not sharkDist or dShark < sharkDist then sharkDist = dShark end
+                                    if dShark < 500 then sharkPerto = true end
                                 end
                             else
                                 sharksVivos[m] = nil
@@ -5925,7 +5939,7 @@ do
                             headingAtual = frente
                         end
                         moverBarco(buscaDir, dtS or 1 / 60)
-                        setGfMsg(sharkPerto and "Terrorshark perto - barco subindo..." or "Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
+                        setGfMsg(textoShark("Procurando o portão no mar..."), Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local pos = modelo:GetPivot().Position
@@ -5936,7 +5950,7 @@ do
                     end
                     local dir = plano.Unit
                     moverBarco(dir, dtS or 1 / 60)
-                    setGfMsg(sharkPerto and "Terrorshark perto - barco subindo..." or "Indo para o portão...", Color3.fromRGB(0, 220, 0))
+                    setGfMsg(textoShark("Indo para o portão..."), Color3.fromRGB(0, 220, 0))
                 end)
             end)
         end)
