@@ -591,8 +591,11 @@ do -- escopo limitado: não cria variáveis locais extras no topo do script
     local falhouAntes = false
     Cx(RunService.Heartbeat, function()
         bordaOpen.Color = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
-        local falhou = false
-        if not iconeOpen.IsLoaded and os.clock() - tempoImg > 2 then
+        local falhou = falhouAntes
+        if not openBtn.Visible then
+            -- Botão escondido (antes do login ou no modo texto): não conta tempo de carregamento
+            tempoImg = os.clock()
+        elseif not iconeOpen.IsLoaded and os.clock() - tempoImg > 5 then
             if indiceImg < #candidatos then
                 indiceImg = indiceImg + 1
                 iconeOpen.Image = candidatos[indiceImg]
