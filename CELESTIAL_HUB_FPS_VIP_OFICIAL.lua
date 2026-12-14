@@ -580,9 +580,57 @@ do -- escopo limitado: não cria variáveis locais extras no topo do script
     local bordaOpen = Instance.new("UIStroke", openBtn)
     bordaOpen.Thickness = 3
     bordaOpen.Color = Color3.fromRGB(255, 255, 255)
+    -- Se a imagem não carregar em 3 segundos, mostra o nome no botão para ele continuar visível
+    local textoFallback = Instance.new("TextLabel", openBtn)
+    textoFallback.Name = "TextoFallback"
+    textoFallback.Size = UDim2.new(1, -6, 1, -6)
+    textoFallback.Position = UDim2.new(0, 3, 0, 3)
+    textoFallback.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
+    textoFallback.BackgroundTransparency = 0
+    textoFallback.Text = "Celestial Hub"
+    textoFallback.TextScaled = true
+    textoFallback.TextWrapped = true
+    textoFallback.Font = FONTE_TITULO
+    textoFallback.ZIndex = 52
+    textoFallback.Visible = false
+    Instance.new("UICorner", textoFallback).CornerRadius = UDim.new(0, 12)
+    local iniciouIcone = os.clock()
     Cx(RunService.Heartbeat, function()
-        bordaOpen.Color = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
+        local cor = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
+        bordaOpen.Color = cor
+        textoFallback.TextColor3 = cor
+        if iconeOpen.IsLoaded then
+            textoFallback.Visible = false
+        elseif os.clock() - iniciouIcone > 3 then
+            textoFallback.Visible = true
+        end
     end)
+end
+
+-- Botão original com texto (fica disponível quando a opção de imagem estiver desligada)
+do
+    local botaoTexto = Instance.new("TextButton", gui)
+    botaoTexto.Size = UDim2.new(0, 130, 0, 42)
+    botaoTexto.Position = UDim2.new(0, 35, 0, 78)
+    botaoTexto.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
+    botaoTexto.BorderSizePixel = 0
+    botaoTexto.Text = "Celestial Hub"
+    botaoTexto.TextScaled = false
+    botaoTexto.TextSize = 15
+    botaoTexto.Font = FONTE_TITULO
+    botaoTexto.TextColor3 = COR_TEXTO
+    botaoTexto.Visible = false
+    Instance.new("UICorner", botaoTexto).CornerRadius = UDim.new(1, 0)
+    Cx(RunService.Heartbeat, function()
+        botaoTexto.TextColor3 = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
+    end)
+    shared.CelestialBotaoTexto = botaoTexto
+    -- Mostra um dos dois botões conforme a opção escolhida em Configurações
+    shared.CelestialAtualizarBotoes = function(mostrar)
+        local usarImagem = shared.CelestialUsarImagemBotao ~= false
+        openBtn.Visible = mostrar and usarImagem
+        botaoTexto.Visible = mostrar and not usarImagem
+    end
 end
 
 local padding = Instance.new("UIPadding", openBtn)
@@ -2227,6 +2275,29 @@ hopNowBtn.MouseButton1Click:Connect(function()
     hopServer()
 end)
 -- ===================== FIM SERVER HOP =====================
+
+-- ===================== ESTILO DO BOTÃO (IMAGEM OU TEXTO) =====================
+do
+    local molduraEstilo = criarMoldura(contSettings, 0, 70, "Botão com imagem")
+    local estiloBox, estiloBtn = criarToggleDireita(molduraEstilo, 35)
+    local estiloCircle = estiloBox:FindFirstChild("Circle")
+    local function atualizarEstilo()
+        local img = shared.CelestialUsarImagemBotao ~= false
+        estiloBox.BackgroundColor3 = img and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)
+        if estiloCircle then
+            estiloCircle.Position = img and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+        end
+    end
+    atualizarEstilo()
+    estiloBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        shared.CelestialUsarImagemBotao = not (shared.CelestialUsarImagemBotao ~= false)
+        atualizarEstilo()
+        if shared.CelestialAtualizarBotoes then
+            shared.CelestialAtualizarBotoes(shared.CelestialBotoesLiberados == true)
+        end
+    end)
+end
 
         contSettings.CanvasSize = UDim2.new(0, 0, 0, 560)
     end
@@ -10928,7 +10999,7 @@ end
 
 
 -- MINIMIZAR (abre sempre na aba Sea Event)
-openBtn.MouseButton1Click:Connect(function()
+shared.CelestialAlternarMenu = function()
     if contadorAtivo then return end
     visivel = not visivel
     frame.Visible = visivel
@@ -10939,7 +11010,9 @@ openBtn.MouseButton1Click:Connect(function()
             selecionarAba("idiomas")
         end
     end
-end)
+end
+openBtn.MouseButton1Click:Connect(shared.CelestialAlternarMenu)
+shared.CelestialBotaoTexto.MouseButton1Click:Connect(shared.CelestialAlternarMenu)
 
 -- LOGIN LÓGICA
 local contadorLabel = Instance.new("TextLabel", gui)
@@ -10996,7 +11069,8 @@ entrarBtn.MouseButton1Click:Connect(function()
  if senhaReal == "gggg" or senhaInput.Text == "****" or senhaReal:sub(1, 4) == "gggg" then
         loginFrame.Visible = false
         frame.Visible = false
-        openBtn.Visible = true
+        shared.CelestialBotoesLiberados = true
+        shared.CelestialAtualizarBotoes(true)
         iniciarContador()
     else
  erroLabel.Text = "Senha incorreta! Tente novamente."
