@@ -5827,6 +5827,7 @@ do
                 local alvoAltura = baseMar
                 local sharkPerto = false
                 local sharkProximoCheck = 0
+                local sentarProximoTry = 0
                 local esperado = nil
                 local function moverBarco(dirV, dt)
                     -- Suaviza o passo de tempo para o movimento não ficar irregular.
@@ -5866,8 +5867,20 @@ do
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
                     if not gfAtivo or gfId ~= meuId then return end
                     local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-                    if not modelo or not modelo.Parent or not h or h.SeatPart ~= seat then
+                    if not modelo or not modelo.Parent then
                         pararGateFind("Auto Find desligado (saiu do barco)")
+                        return
+                    end
+                    if not h then return end
+                    if h.SeatPart ~= seat then
+                        -- Saiu do piloto: volta o personagem pro assento e continua procurando.
+                        local rootVolta = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                        if rootVolta and seat.Parent and os.clock() >= sentarProximoTry then
+                            sentarProximoTry = os.clock() + 0.25
+                            rootVolta.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
+                            pcall(function() seat:Sit(h) end)
+                        end
+                        setGfMsg("Voltando para o piloto do barco...", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local BSv = BS and BS.valor or 400
@@ -5875,14 +5888,22 @@ do
                     if os.clock() >= sharkProximoCheck then
                         sharkProximoCheck = os.clock() + 0.5
                         sharkPerto = false
-                        local inimigos = workspace:FindFirstChild("Enemies")
-                        if inimigos then
-                            for _, m in ipairs(inimigos:GetChildren()) do
-                                if string.find((string.lower(m.Name):gsub("[%s_%-]", "")), "terrorshark", 1, true) then
-                                    local okP, pShark = pcall(function() return m:GetPivot().Position end)
-                                    if okP and (pShark - posAgora).Magnitude < 500 then
-                                        sharkPerto = true
-                                        break
+                        -- O jogo chama o bicho de "Terrorshark" (ou "Anchored Terrorshark"); procura em Enemies, SeaBeasts e direto no workspace.
+                        local pastasShark = {}
+                        local pastaEnemies = workspace:FindFirstChild("Enemies")
+                        local pastaSeaBeasts = workspace:FindFirstChild("SeaBeasts")
+                        if pastaEnemies then table.insert(pastasShark, pastaEnemies) end
+                        if pastaSeaBeasts then table.insert(pastasShark, pastaSeaBeasts) end
+                        table.insert(pastasShark, workspace)
+                        for _, pastaS in ipairs(pastasShark) do
+                            if not sharkPerto then
+                                for _, m in ipairs(pastaS:GetChildren()) do
+                                    if string.find((string.lower(m.Name):gsub("[%s_%-]", "")), "terrorshark", 1, true) then
+                                        local okP, pShark = pcall(function() return m:GetPivot().Position end)
+                                        if okP and (pShark - posAgora).Magnitude < 500 then
+                                            sharkPerto = true
+                                            break
+                                        end
                                     end
                                 end
                             end
@@ -6720,6 +6741,12 @@ do
             restaurarPastaRocks()
         end
     end)
+    -- Ligado de fábrica.
+    rochaAtivo = true
+    rochaBox.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
+    if rochaCircle then rochaCircle.Position = UDim2.new(0, 25, 0.5, -10) end
+    removerPastaRocks()
+    rochaLoop = task.spawn(function() while rochaAtivo do removerPastaRocks(); task.wait(0.5) end end)
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
