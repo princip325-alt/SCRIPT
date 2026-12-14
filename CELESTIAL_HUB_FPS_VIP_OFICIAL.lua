@@ -5701,6 +5701,7 @@ do
         local gfAtivo = false
         local gfId = 0
         local gfConn = nil
+        local gfSharkConn = nil
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
@@ -5737,6 +5738,7 @@ do
             gfAtivo = false
             gfId = gfId + 1
             if gfConn then gfConn:Disconnect(); gfConn = nil end
+            if gfSharkConn then gfSharkConn:Disconnect(); gfSharkConn = nil end
             if zerarVel and seatParada and seatParada.Parent then
                 local vz = seatParada.AssemblyLinearVelocity
                 seatParada.AssemblyLinearVelocity = Vector3.new(0, vz.Y, 0)
@@ -5864,6 +5866,16 @@ do
                     seat.AssemblyLinearVelocity = Vector3.new(headingAtual.X * velocidade, velY, headingAtual.Z * velocidade)
                     seat.AssemblyAngularVelocity = Vector3.zero
                 end
+                -- Rastreia o Terrorshark em qualquer lugar do workspace (Enemies, SeaBeasts ou outra pasta).
+                local sharksVivos = {}
+                local function registrarShark(obj)
+                    if obj:IsA("PVInstance") and string.find((string.lower(obj.Name):gsub("[%s_%-]", "")), "terrorshark", 1, true) then
+                        sharksVivos[obj] = true
+                    end
+                end
+                for _, d in ipairs(workspace:GetDescendants()) do registrarShark(d) end
+                if gfSharkConn then gfSharkConn:Disconnect() end
+                gfSharkConn = workspace.DescendantAdded:Connect(registrarShark)
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
                     if not gfAtivo or gfId ~= meuId then return end
                     local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -5888,24 +5900,14 @@ do
                     if os.clock() >= sharkProximoCheck then
                         sharkProximoCheck = os.clock() + 0.5
                         sharkPerto = false
-                        -- O jogo chama o bicho de "Terrorshark" (ou "Anchored Terrorshark"); procura em Enemies, SeaBeasts e direto no workspace.
-                        local pastasShark = {}
-                        local pastaEnemies = workspace:FindFirstChild("Enemies")
-                        local pastaSeaBeasts = workspace:FindFirstChild("SeaBeasts")
-                        if pastaEnemies then table.insert(pastasShark, pastaEnemies) end
-                        if pastaSeaBeasts then table.insert(pastasShark, pastaSeaBeasts) end
-                        table.insert(pastasShark, workspace)
-                        for _, pastaS in ipairs(pastasShark) do
-                            if not sharkPerto then
-                                for _, m in ipairs(pastaS:GetChildren()) do
-                                    if string.find((string.lower(m.Name):gsub("[%s_%-]", "")), "terrorshark", 1, true) then
-                                        local okP, pShark = pcall(function() return m:GetPivot().Position end)
-                                        if okP and (pShark - posAgora).Magnitude < 500 then
-                                            sharkPerto = true
-                                            break
-                                        end
-                                    end
+                        for m in pairs(sharksVivos) do
+                            if m.Parent then
+                                local okP, pShark = pcall(function() return m:GetPivot().Position end)
+                                if okP and (pShark - posAgora).Magnitude < 500 then
+                                    sharkPerto = true
                                 end
+                            else
+                                sharksVivos[m] = nil
                             end
                         end
                     end
@@ -5923,7 +5925,7 @@ do
                             headingAtual = frente
                         end
                         moverBarco(buscaDir, dtS or 1 / 60)
-                        setGfMsg("Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
+                        setGfMsg(sharkPerto and "Terrorshark perto - barco subindo..." or "Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local pos = modelo:GetPivot().Position
@@ -5934,7 +5936,7 @@ do
                     end
                     local dir = plano.Unit
                     moverBarco(dir, dtS or 1 / 60)
-                    setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
+                    setGfMsg(sharkPerto and "Terrorshark perto - barco subindo..." or "Indo para o portão...", Color3.fromRGB(0, 220, 0))
                 end)
             end)
         end)
