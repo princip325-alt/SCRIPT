@@ -5569,9 +5569,9 @@ do
 
     bringBtn.MouseButton1Click:Connect(alternarBringBoat)
 
-    -- AutoFind Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
+    -- Auto Find Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
     do
-        local molduraGateFind = criarMoldura(containerMar, 0, 190, "AutoFind Leviathan Gate")
+        local molduraGateFind = criarMoldura(containerMar, 0, 116, "Auto Find Leviathan Gate")
         local gfBox, gfBtn = criarToggle(molduraGateFind)
         local gfCircle = gfBox:FindFirstChild("Circle")
         -- Toggle continua na mesma posição de antes (centro da linha de cima).
@@ -5579,57 +5579,17 @@ do
         gfBtn.Position = UDim2.new(1, -15, 0, 66)
         local gfAtivo = false
         local gfId = 0
-        local buscaEsquerda = true
         local gfConn = nil
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
-        gfMsg.Position = UDim2.new(0, 10, 0, 164)
+        gfMsg.Position = UDim2.new(0, 10, 0, 92)
         gfMsg.BackgroundTransparency = 1
         gfMsg.Text = "Ative para começar"
         gfMsg.TextColor3 = COR_TEXTO_SUB
         gfMsg.Font = FONTE_TEXTO
         gfMsg.TextSize = 11
         gfMsg.TextXAlignment = Enum.TextXAlignment.Center
-
-        -- Escolhe o lado da busca no mar: Busca Esquerda ou Busca Direita (o escolhido fica destacado).
-        local gfEsqBtn = Instance.new("TextButton", molduraGateFind)
-        gfEsqBtn.Size = UDim2.new(1, -20, 0, 24)
-        gfEsqBtn.Position = UDim2.new(0, 10, 0, 100)
-        gfEsqBtn.Text = "Busca Esquerda"
-        gfEsqBtn.TextColor3 = COR_TEXTO
-        gfEsqBtn.Font = FONTE_TEXTO
-        gfEsqBtn.TextSize = 12
-        gfEsqBtn.ZIndex = 3
-        Instance.new("UICorner", gfEsqBtn).CornerRadius = UDim.new(0, 6)
-        addWhiteStroke(gfEsqBtn)
-
-        local gfDirBtnLado = Instance.new("TextButton", molduraGateFind)
-        gfDirBtnLado.Size = UDim2.new(1, -20, 0, 24)
-        gfDirBtnLado.Position = UDim2.new(0, 10, 0, 130)
-        gfDirBtnLado.Text = "Busca Direita"
-        gfDirBtnLado.TextColor3 = COR_TEXTO
-        gfDirBtnLado.Font = FONTE_TEXTO
-        gfDirBtnLado.TextSize = 12
-        gfDirBtnLado.ZIndex = 3
-        Instance.new("UICorner", gfDirBtnLado).CornerRadius = UDim.new(0, 6)
-        addWhiteStroke(gfDirBtnLado)
-
-        local function atualizarLadoBusca()
-            gfEsqBtn.BackgroundColor3 = buscaEsquerda and COR_BOTAO_ATIVO or COR_CARD
-            gfDirBtnLado.BackgroundColor3 = buscaEsquerda and COR_CARD or COR_BOTAO_ATIVO
-        end
-        atualizarLadoBusca()
-        gfEsqBtn.MouseButton1Click:Connect(function()
-            vibrar()
-            buscaEsquerda = true
-            atualizarLadoBusca()
-        end)
-        gfDirBtnLado.MouseButton1Click:Connect(function()
-            vibrar()
-            buscaEsquerda = false
-            atualizarLadoBusca()
-        end)
 
         local function setGfVisual(ativo)
             TweenService:Create(gfBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
@@ -5661,7 +5621,7 @@ do
                 seatParada.AssemblyLinearVelocity = Vector3.new(0, vz.Y, 0)
             end
             setGfVisual(false)
-            setGfMsg(msg or "AutoFind desligado")
+            setGfMsg(msg or "Auto Find desligado")
         end
 
         -- Devolve o assento do barco em que o jogador está sentado (ou nil).
@@ -5742,6 +5702,10 @@ do
                 local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
                 -- A frente do barco vira aos poucos para a direção do movimento, sem dar voltas bruscas.
+                local baseMar = modelo:GetPivot().Position.Y
+                local alvoAltura = baseMar
+                local sharkPerto = false
+                local sharkProximoCheck = 0
                 local esperado = nil
                 local function moverBarco(dirV, dt)
                     -- Suaviza o passo de tempo para o movimento não ficar irregular.
@@ -5758,11 +5722,17 @@ do
                     -- quando o barco fica para trás (o servidor puxando de volta) ou quando precisa virar.
                     esperado = esperado + headingAtual * velocidade * dt
                     local atraso = Vector3.new(esperado.X - cf.Position.X, 0, esperado.Z - cf.Position.Z)
+                    -- Subida/descida suave até a altura alvo (100 com Terror Shark perto, altura normal sem ele).
+                    local diffY = alvoAltura - cf.Position.Y
+                    local passoY = 0
+                    if math.abs(diffY) > 0.5 then
+                        passoY = math.sign(diffY) * math.min(math.abs(diffY), 100 * dt)
+                    end
                     local olhar = cf.LookVector
                     local frenteAtual = Vector3.new(olhar.X, 0, olhar.Z)
                     local precisaVirar = frenteAtual.Magnitude > 0.01 and frenteAtual.Unit:Dot(headingAtual) < 0.998
-                    if atraso.Magnitude > 4 or precisaVirar then
-                        local pos = Vector3.new(esperado.X, cf.Position.Y, esperado.Z)
+                    if atraso.Magnitude > 4 or precisaVirar or passoY ~= 0 then
+                        local pos = Vector3.new(esperado.X, cf.Position.Y + passoY, esperado.Z)
                         modelo:PivotTo(CFrame.lookAt(pos, pos + headingAtual))
                         esperado = pos
                     end
@@ -5773,22 +5743,38 @@ do
                     if not gfAtivo or gfId ~= meuId then return end
                     local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
                     if not modelo or not modelo.Parent or not h or h.SeatPart ~= seat then
-                        pararGateFind("AutoFind desligado (saiu do barco)")
+                        pararGateFind("Auto Find desligado (saiu do barco)")
                         return
                     end
                     local BSv = BS and BS.valor or 400
+                    local posAgora = modelo:GetPivot().Position
+                    if os.clock() >= sharkProximoCheck then
+                        sharkProximoCheck = os.clock() + 0.5
+                        sharkPerto = false
+                        local inimigos = workspace:FindFirstChild("Enemies")
+                        if inimigos then
+                            for _, m in ipairs(inimigos:GetChildren()) do
+                                if string.find(string.lower(m.Name), "terror shark", 1, true) then
+                                    local okP, pShark = pcall(function() return m:GetPivot().Position end)
+                                    if okP and (pShark - posAgora).Magnitude < 500 then
+                                        sharkPerto = true
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    alvoAltura = sharkPerto and (baseMar + 100) or baseMar
                     local v = seat.AssemblyLinearVelocity
                     local alvo = acharPortaoLeviata()
                     if not alvo then
-                        -- Vai em linha reta para a frente, inclinado para o lado escolhido (45°), até o portão aparecer.
+                        -- Vai em linha reta para onde o barco está virado, até o portão aparecer.
                         if not buscaDir then
                             local olhar = modelo:GetPivot().LookVector
                             local frente = Vector3.new(olhar.X, 0, olhar.Z)
                             if frente.Magnitude < 0.01 then frente = Vector3.new(0, 0, -1) end
                             frente = frente.Unit
-                            local esquerda = Vector3.new(frente.Z, 0, -frente.X)
-                            local lado = buscaEsquerda and esquerda or -esquerda
-                            buscaDir = (frente + lado).Unit
+                            buscaDir = frente
                             headingAtual = frente
                         end
                         moverBarco(buscaDir, dtS or 1 / 60)
