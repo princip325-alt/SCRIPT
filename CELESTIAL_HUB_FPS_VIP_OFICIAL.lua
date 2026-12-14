@@ -5692,7 +5692,7 @@ do
 
     -- Auto Find Leviathan Gate: se não estiver no barco, compra e senta; usa 400 de velocidade e vai ao portão.
     do
-        local molduraGateFind = criarMoldura(containerMar, 0, 116, "Auto Find Leviathan Gate")
+        local molduraGateFind = criarMoldura(containerMar, 0, 128, "Auto Find Leviathan Gate")
         local gfBox, gfBtn = criarToggle(molduraGateFind)
         local gfCircle = gfBox:FindFirstChild("Circle")
         -- Toggle continua na mesma posição de antes (centro da linha de cima).
@@ -5703,7 +5703,7 @@ do
         local gfConn = nil
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
-        gfMsg.Size = UDim2.new(1, -20, 0, 16)
+        gfMsg.Size = UDim2.new(1, -20, 0, 30)
         gfMsg.Position = UDim2.new(0, 10, 0, 92)
         gfMsg.BackgroundTransparency = 1
         gfMsg.Text = "Ative para começar"
@@ -5711,6 +5711,8 @@ do
         gfMsg.Font = FONTE_TEXTO
         gfMsg.TextSize = 11
         gfMsg.TextXAlignment = Enum.TextXAlignment.Center
+        gfMsg.TextYAlignment = Enum.TextYAlignment.Top
+        gfMsg.TextWrapped = true
 
         local function setGfVisual(ativo)
             TweenService:Create(gfBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
@@ -5798,7 +5800,7 @@ do
                         local comprou = shared.CelestialComprarBarco and shared.CelestialComprarBarco()
                         if gfId ~= meuId then return end
                         if not comprou then
-                            pararGateFind("Não comprou o barco. Selecione-o em Auto Comprar Barco e fique perto do Boat Dealer.")
+                            pararGateFind("Não comprou o barco.\nSelecione-o e fique perto do Boat Dealer.")
                             return
                         end
                     end
@@ -5866,6 +5868,8 @@ do
                     if shared.CelestialEventoAlvo then
                         -- Auto Fazer Eventos do Mar está matando um bicho: pausa a navegação e ressincroniza ao voltar.
                         esperado = nil
+                        seat.AssemblyLinearVelocity = Vector3.zero
+                        seat.AssemblyAngularVelocity = Vector3.zero
                         setGfMsg("Matando evento marítimo...", Color3.fromRGB(255, 205, 90))
                         return
                     end
@@ -5928,7 +5932,7 @@ do
             local COR_VERDE = Color3.fromRGB(150, 255, 150)
             local selEv = {}
 
-            local molduraEv = criarMoldura(containerMar, 0, 140, "Auto Fazer Eventos do Mar")
+            local molduraEv = criarMoldura(containerMar, 0, 152, "Auto Fazer Eventos do Mar")
 
             local selBtn = Instance.new("TextButton", molduraEv)
             selBtn.Size = UDim2.new(1, -20, 0, 30)
@@ -5949,7 +5953,7 @@ do
             evToggleBtn.Position = UDim2.new(1, -15, 0, 92)
 
             local evMsg = Instance.new("TextLabel", molduraEv)
-            evMsg.Size = UDim2.new(1, -20, 0, 16)
+            evMsg.Size = UDim2.new(1, -20, 0, 30)
             evMsg.Position = UDim2.new(0, 10, 0, 116)
             evMsg.BackgroundTransparency = 1
             evMsg.Text = "Selecione os eventos e ative"
@@ -5957,6 +5961,8 @@ do
             evMsg.Font = FONTE_TEXTO
             evMsg.TextSize = 11
             evMsg.TextXAlignment = Enum.TextXAlignment.Center
+            evMsg.TextYAlignment = Enum.TextYAlignment.Top
+            evMsg.TextWrapped = true
 
             local function setEvMsg(txt, cor)
                 evMsg.Text = txt
@@ -6222,7 +6228,7 @@ do
                             BS.ativo = true
                         end
                     else
-                        setEvMsg("Sem barco (selecione em Auto Comprar Barco). Só matando eventos.", Color3.fromRGB(255, 120, 120))
+                        setEvMsg("Não comprou o barco.\nSó matando os eventos que aparecerem.", Color3.fromRGB(255, 120, 120))
                     end
                     preparando = false
                 end)
@@ -6279,11 +6285,19 @@ do
                     if raizAlvo then
                         shared.CelestialEventoAlvo = true
                         esperado = nil
+                        -- Para o barco (senão ele continua indo para frente sozinho).
+                        if seatBarco then
+                            seatBarco.AssemblyLinearVelocity = Vector3.zero
+                            seatBarco.AssemblyAngularVelocity = Vector3.zero
+                        end
                         if hum.SeatPart then
-                            -- Ainda sentado no barco: sai do assento antes de ir até o bicho.
+                            -- Ainda sentado no barco: solta do assento antes de ir até o bicho.
+                            local assentoAtualEv = hum.SeatPart
+                            local solda = assentoAtualEv:FindFirstChild("SeatWeld")
+                            if solda then pcall(function() solda:Destroy() end) end
                             hum.Sit = false
-                            hum.Jump = true
-                            setEvMsg("Saindo do barco...", COR_AMARELO)
+                            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                            setEvMsg("Parando o barco e saindo...", COR_AMARELO)
                             return
                         end
                         local destino = raizAlvo.Position + Vector3.new(0, ALTURA_EV, 0)
@@ -7908,11 +7922,9 @@ do
             end
         elseif Tool.ToolTip == "Gun" or Tool:GetAttribute("WeaponType") == "Gun" then
             local REShootGunEvent = net and net:FindFirstChild("RE/ShootGunEvent")
-            local vim1 = game:GetService("VirtualInputManager")
             if REShootGunEvent and targetRoot then
                 pcall(function() REShootGunEvent:FireServer(targetRoot.Position, {targetRoot}) end)
                 pcall(function() Tool:Activate() end)
-                pcall(function() vim1:SendMouseButtonEvent(0, 0, 0, true, game, 1); task.wait(0.01); vim1:SendMouseButtonEvent(0, 0, 0, false, game, 1) end)
             end
         end
         Tool.Enabled = (shared.CelestialDragonStormClick == true)
@@ -7978,7 +7990,7 @@ do
     end)
 
     do -- [DRAGON STORM CLICK] escopo próprio (evita estourar o limite de variáveis locais)
-        local molduraDragon = criarMoldura(contMulti, 0, 60, "DRAGON STORM CLICK")
+        local molduraDragon = criarMoldura(contMulti, 0, 60, "Ativar Dragon Storm Click")
         local dragonBox, dragonBtn = criarToggle(molduraDragon)
         local dragonCircle = dragonBox:FindFirstChild("Circle")
         shared.CelestialDragonStormClick = false
@@ -41838,7 +41850,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     elseif t == "Auto Equipar Arma" then arma = c
                     elseif t == "KILL AURA" then aura = c
                     elseif t == "AUTO CLICK" then autoclick = c
-                    elseif t == "DRAGON STORM CLICK" then dragon = c
+                    elseif t == "Ativar Dragon Storm Click" then dragon = c
                     elseif t == "Auto Haki (Buso)" then haki = c
                     elseif t == "Voar (Fly)" then fly = c end
                 end
