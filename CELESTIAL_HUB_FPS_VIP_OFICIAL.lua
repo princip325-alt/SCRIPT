@@ -5736,7 +5736,10 @@ do
                         modelo:PivotTo(CFrame.lookAt(pos, pos + headingAtual))
                         esperado = pos
                     end
-                    seat.AssemblyLinearVelocity = Vector3.new(headingAtual.X * velocidade, workspace.Gravity * dt, headingAtual.Z * velocidade)
+                    -- Velocidade vertical acompanha a subida/descida, para a física do jogo não puxar o barco de volta.
+                    local velY = workspace.Gravity * dt
+                    if passoY ~= 0 then velY = passoY / dt end
+                    seat.AssemblyLinearVelocity = Vector3.new(headingAtual.X * velocidade, velY, headingAtual.Z * velocidade)
                     seat.AssemblyAngularVelocity = Vector3.zero
                 end
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
