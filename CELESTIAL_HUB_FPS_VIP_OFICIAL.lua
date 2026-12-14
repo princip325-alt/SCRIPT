@@ -6369,6 +6369,7 @@ do
                     setEvMsg("Selecione ao menos um evento", Color3.fromRGB(255, 120, 120))
                     return
                 end
+                if shared.CelestialLeviataParar then shared.CelestialLeviataParar() end
                 ativoEv = true
                 idEv = idEv + 1
                 local meuId = idEv
@@ -6651,6 +6652,576 @@ do
                     end
                 end)
             end)
+
+            -- ===== Auto Fazer Leviatã: ao ligar, o boneco voa até o Leviatã e ataca com a arma equipada =====
+            do
+                local molduraLev = criarMoldura(containerMar, 0, 112, "Auto Fazer Leviatã")
+
+                local levDesc = Instance.new("TextLabel", molduraLev)
+                levDesc.Size = UDim2.new(1, -80, 0, 30)
+                levDesc.Position = UDim2.new(0, 10, 0, 28)
+                levDesc.BackgroundTransparency = 1
+                levDesc.Text = "Voa 50 acima do Leviatã e ataca. Continua voando até você desativar"
+                levDesc.TextColor3 = COR_TEXTO_SUB
+                levDesc.Font = FONTE_TEXTO
+                levDesc.TextSize = 11
+                levDesc.TextWrapped = true
+                levDesc.TextXAlignment = Enum.TextXAlignment.Left
+                levDesc.TextYAlignment = Enum.TextYAlignment.Top
+
+                local levBox, levBtn = criarToggle(molduraLev)
+                local levCircle = levBox:FindFirstChild("Circle")
+                levBox.Position = UDim2.new(1, -15, 0, 42)
+                levBtn.Position = UDim2.new(1, -15, 0, 42)
+
+                local levMsg = Instance.new("TextLabel", molduraLev)
+                levMsg.Size = UDim2.new(1, -20, 0, 30)
+                levMsg.Position = UDim2.new(0, 10, 0, 74)
+                levMsg.BackgroundTransparency = 1
+                levMsg.Text = "Ative para atacar o Leviatã"
+                levMsg.TextColor3 = COR_TEXTO_SUB
+                levMsg.Font = FONTE_TEXTO
+                levMsg.TextSize = 11
+                levMsg.TextXAlignment = Enum.TextXAlignment.Center
+                levMsg.TextYAlignment = Enum.TextYAlignment.Top
+                levMsg.TextWrapped = true
+
+                local function setLevMsg(txt, cor)
+                    levMsg.Text = txt
+                    levMsg.TextColor3 = cor or COR_TEXTO_SUB
+                end
+
+                local function setLevVisual(ativo)
+                    TweenService:Create(levBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+                    if levCircle then TweenService:Create(levCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+                end
+
+                local ALTURA_LEV = 50  -- fica 50 acima do Leviatã (e continua voando nessa altura quando ele morre)
+                local VEL_LEV = 300    -- velocidade de aproximação (studs/s)
+                local ativoLev, idLev, connLev, connDescLev = false, 0, nil, nil
+                local candLev = {}
+                local avisadosLev = {}
+
+                local function ehLeviata(m)
+                    local n = nomeNormEv(m.Name)
+                    if not (string.find(n, "leviathan", 1, true) or string.find(n, "leviata", 1, true)) then return false end
+                    if string.find(n, "heart", 1, true) or string.find(n, "gate", 1, true) or string.find(n, "shield", 1, true) then return false end
+                    return true
+                end
+
+                local function registrarLev(m)
+                    if not m or not m:IsA("Model") or JogadoresEv:GetPlayerFromCharacter(m) then return end
+                    if ehLeviata(m) then
+                        candLev[m] = true
+                        if not avisadosLev[m.Name] then
+                            avisadosLev[m.Name] = true
+                            print("[Celestial] Leviatã: detectado '" .. m.Name .. "' em " .. m:GetFullName())
+                        end
+                    end
+                end
+
+                local function acharLeviata(posRef)
+                    local melhor, melhorDist = nil, math.huge
+                    local visto = {}
+                    local function avaliar(m)
+                        if visto[m] then return end
+                        visto[m] = true
+                        if not m:IsA("Model") or not ehLeviata(m) or JogadoresEv:GetPlayerFromCharacter(m) then return end
+                        local h = m:FindFirstChildOfClass("Humanoid")
+                        local r = m:FindFirstChild("HumanoidRootPart")
+                        if h and r and h.Health > 0 then
+                            local d = (r.Position - posRef).Magnitude
+                            if d < melhorDist then melhor = m; melhorDist = d end
+                        end
+                    end
+                    local pastas = {}
+                    local pEnemies = workspace:FindFirstChild("Enemies")
+                    local pSeaBeasts = workspace:FindFirstChild("SeaBeasts")
+                    if pEnemies then table.insert(pastas, pEnemies) end
+                    if pSeaBeasts then table.insert(pastas, pSeaBeasts) end
+                    table.insert(pastas, workspace)
+                    for _, pasta in ipairs(pastas) do
+                        for _, m in ipairs(pasta:GetChildren()) do avaliar(m) end
+                    end
+                    for m in pairs(candLev) do
+                        if m.Parent then avaliar(m) else candLev[m] = nil end
+                    end
+                    return melhor
+                end
+
+                local function pararLev(msg)
+                    ativoLev = false
+                    idLev = idLev + 1
+                    if connLev then connLev:Disconnect(); connLev = nil end
+                    if connDescLev then connDescLev:Disconnect(); connDescLev = nil end
+                    candLev = {}
+                    shared.CelestialEventoAlvo = nil
+                    local c = player.Character
+                    local ferr = c and c:FindFirstChildOfClass("Tool")
+                    if ferr then ferr.Enabled = true end
+                    setLevVisual(false)
+                    setLevMsg(msg or "Auto Fazer Leviatã desligado")
+                end
+                shared.CelestialLeviataParar = function(msg)
+                    if ativoLev then pararLev(msg or "Desligado (Auto Fazer Eventos do Mar ligou)") end
+                end
+
+                levBtn.MouseButton1Click:Connect(function()
+                    vibrar()
+                    if ativoLev then
+                        pararLev()
+                        return
+                    end
+                    if ativoEv then pararEv("Desligado (Auto Fazer Leviatã ligou)") end
+                    ativoLev = true
+                    idLev = idLev + 1
+                    local meuId = idLev
+                    setLevVisual(true)
+                    setLevMsg("Procurando o Leviatã...", COR_AMARELO)
+                    shared.CelestialEventoAlvo = nil
+                    local alvoL, proxBuscaL, voou, posVoo = nil, 0, false, nil
+
+                    -- Varredura do mapa inteiro (o Leviatã pode estar em qualquer pasta)
+                    candLev = {}
+                    if connDescLev then connDescLev:Disconnect(); connDescLev = nil end
+                    connDescLev = Cx(workspace.DescendantAdded, function(d)
+                        if d:IsA("Humanoid") then task.defer(registrarLev, d.Parent) end
+                    end)
+                    task.spawn(function()
+                        local okD, todos = pcall(function() return workspace:GetDescendants() end)
+                        if not okD then return end
+                        for i, d in ipairs(todos) do
+                            if not ativoLev or idLev ~= meuId then return end
+                            if d:IsA("Humanoid") then registrarLev(d.Parent) end
+                            if i % 3000 == 0 then task.wait() end
+                        end
+                    end)
+
+                    connLev = RunService.Heartbeat:Connect(function(dt)
+                        if not ativoLev or idLev ~= meuId then return end
+                        local char = player.Character
+                        local hum = char and char:FindFirstChildOfClass("Humanoid")
+                        local root = char and char:FindFirstChild("HumanoidRootPart")
+                        if not hum or not root then
+                            shared.CelestialEventoAlvo = nil
+                            return
+                        end
+                        local vivoL = false
+                        if alvoL and alvoL.Parent then
+                            local hA = alvoL:FindFirstChildOfClass("Humanoid")
+                            vivoL = hA ~= nil and hA.Health > 0
+                        end
+                        if not vivoL or os.clock() >= proxBuscaL then
+                            proxBuscaL = os.clock() + 0.3
+                            alvoL = acharLeviata(root.Position)
+                        end
+                        local raiz = alvoL and alvoL:FindFirstChild("HumanoidRootPart")
+                        if not raiz then
+                            shared.CelestialEventoAlvo = nil
+                            if voou and posVoo then
+                                -- Leviatã morreu: continua voando na mesma posição, 50 acima, esperando o próximo.
+                                -- Para descer, é só desativar o Auto Fazer Leviatã.
+                                if hum.SeatPart then
+                                    voou = false
+                                else
+                                    local cfV = root.CFrame
+                                    root.CFrame = CFrame.new(posVoo) * (cfV - cfV.Position)
+                                    root.AssemblyLinearVelocity = Vector3.zero
+                                    setLevMsg("Voando, esperando o próximo Leviatã...\n(desative para descer)", COR_AMARELO)
+                                end
+                            else
+                                setLevMsg("Procurando o Leviatã...", COR_AMARELO)
+                            end
+                            return
+                        end
+                        shared.CelestialEventoAlvo = true -- pausa o Auto Find Leviathan Gate enquanto ataca
+                        voou = true
+                        if hum.SeatPart then
+                            -- Ainda sentado: solta do assento antes de voar
+                            local solda = hum.SeatPart:FindFirstChild("SeatWeld")
+                            if solda then pcall(function() solda:Destroy() end) end
+                            hum.Sit = false
+                            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                            setLevMsg("Saindo do barco...", COR_AMARELO)
+                            return
+                        end
+                        local destino = raiz.Position + Vector3.new(0, ALTURA_LEV, 0)
+                        local falta = destino - root.Position
+                        local distFalta = falta.Magnitude
+                        local novaPos = root.Position
+                        if distFalta > 0.01 then
+                            novaPos = root.Position + falta.Unit * math.min(distFalta, VEL_LEV * math.min(dt, 0.1))
+                        end
+                        local cfR = root.CFrame
+                        root.CFrame = CFrame.new(novaPos) * (cfR - cfR.Position)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        posVoo = novaPos
+                        setLevMsg("Matando: " .. alvoL.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                    end)
+
+                    -- Ataque: mesmo ataque do Kill Aura, mirando só no Leviatã
+                    task.spawn(function()
+                        while ativoLev and idLev == meuId do
+                            pcall(function()
+                                local alvo = alvoL
+                                if not alvo or not alvo.Parent then return end
+                                local atacar = shared.CelestialAtacarAlvo
+                                if not atacar then
+                                    setLevMsg("Ataque indisponível (aba MULTI FARM não carregou)", Color3.fromRGB(255, 120, 120))
+                                    return
+                                end
+                                local char = player.Character
+                                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                                if not char or not hum then return end
+                                local ferr = char:FindFirstChildOfClass("Tool")
+                                if _G.TipoArma and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
+                                    for _, tool in ipairs(player.Backpack:GetChildren()) do
+                                        if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
+                                            hum:EquipTool(tool)
+                                            break
+                                        end
+                                    end
+                                end
+                                ferr = char:FindFirstChildOfClass("Tool")
+                                if not ferr then
+                                    setLevMsg("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", Color3.fromRGB(255, 120, 120))
+                                    return
+                                end
+                                ferr.Enabled = (shared.CelestialDragonStormClick == true)
+                                atacar(nil, alvo)
+                            end)
+                            task.wait(0.1)
+                        end
+                    end)
+                end)
+            end
+
+            -- ===== Auto Pegar Coração do Leviatã =====
+            -- Quando o coração aparece: vai para o piloto do barco, ajeita o barco de frente para ele,
+            -- pula para o assento do arpão (âncora) e lança o arpão mirando no coração.
+            do
+                local VIM = game:GetService("VirtualInputManager")
+                local DIST_BARCO = 70 -- distância (studs) em que o barco fica do coração (mude com shared.CelestialCoracaoDistancia)
+                local molduraCor = criarMoldura(containerMar, 0, 162, "Auto Pegar Coração do Leviatã")
+
+                local corDesc = Instance.new("TextLabel", molduraCor)
+                corDesc.Size = UDim2.new(1, -80, 0, 30)
+                corDesc.Position = UDim2.new(0, 10, 0, 28)
+                corDesc.BackgroundTransparency = 1
+                corDesc.Text = "Quando o coração aparecer: vai pro barco, ajeita e joga o arpão"
+                corDesc.TextColor3 = COR_TEXTO_SUB
+                corDesc.Font = FONTE_TEXTO
+                corDesc.TextSize = 11
+                corDesc.TextWrapped = true
+                corDesc.TextXAlignment = Enum.TextXAlignment.Left
+                corDesc.TextYAlignment = Enum.TextYAlignment.Top
+
+                local corBox, corBtn = criarToggle(molduraCor)
+                local corCircle = corBox:FindFirstChild("Circle")
+                corBox.Position = UDim2.new(1, -15, 0, 42)
+                corBtn.Position = UDim2.new(1, -15, 0, 42)
+
+                local corMsg = Instance.new("TextLabel", molduraCor)
+                corMsg.Size = UDim2.new(1, -20, 0, 30)
+                corMsg.Position = UDim2.new(0, 10, 0, 74)
+                corMsg.BackgroundTransparency = 1
+                corMsg.Text = "Ative e deixe esperando o coração"
+                corMsg.TextColor3 = COR_TEXTO_SUB
+                corMsg.Font = FONTE_TEXTO
+                corMsg.TextSize = 11
+                corMsg.TextXAlignment = Enum.TextXAlignment.Center
+                corMsg.TextYAlignment = Enum.TextYAlignment.Top
+                corMsg.TextWrapped = true
+
+                local mapBtn = Instance.new("TextButton", molduraCor)
+                mapBtn.Size = UDim2.new(1, -20, 0, 30)
+                mapBtn.Position = UDim2.new(0, 10, 0, 120)
+                mapBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+                mapBtn.Text = "Mapear barco e coração (diagnóstico)"
+                mapBtn.TextColor3 = COR_TEXTO
+                mapBtn.Font = FONTE_TEXTO
+                mapBtn.TextSize = 13
+                mapBtn.ZIndex = 3
+                Instance.new("UICorner", mapBtn).CornerRadius = UDim.new(0, 6)
+                addWhiteStroke(mapBtn)
+
+                local function setCorMsg(txt, cor)
+                    corMsg.Text = txt
+                    corMsg.TextColor3 = cor or COR_TEXTO_SUB
+                end
+                local function setCorVisual(ativo)
+                    TweenService:Create(corBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+                    if corCircle then TweenService:Create(corCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+                end
+
+                local ativoCor, idCor, connDescCor = false, 0, nil
+                local coracoes = {}
+
+                -- O coração é "Leviathan Heart" (ou "Cold Heart"): nome com "heart" + "leviat"/"cold"
+                local function nomeCoracao(inst)
+                    local n = nomeNormEv(inst.Name)
+                    if not string.find(n, "heart", 1, true) then return false end
+                    return string.find(n, "leviat", 1, true) ~= nil or string.find(n, "cold", 1, true) ~= nil
+                end
+
+                local function posDe(inst)
+                    if inst:IsA("BasePart") then return inst.Position end
+                    local okP, p = pcall(function() return inst:GetPivot().Position end)
+                    if okP then return p end
+                    return nil
+                end
+
+                local function ehDoJogador(inst)
+                    local c = player.Character
+                    if c and inst:IsDescendantOf(c) then return true end
+                    local b = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                    return b ~= nil and inst:IsDescendantOf(b)
+                end
+
+                local function registrarCor(inst)
+                    if not inst or not (inst:IsA("Model") or inst:IsA("BasePart")) then return end
+                    if nomeCoracao(inst) and not ehDoJogador(inst) then
+                        coracoes[inst] = true
+                        print("[Celestial] Coração: detectado '" .. inst.Name .. "' (" .. inst.ClassName .. ") em " .. inst:GetFullName())
+                    end
+                end
+
+                local function acharCoracao()
+                    for inst in pairs(coracoes) do
+                        if inst.Parent and inst:IsDescendantOf(workspace) and posDe(inst) then
+                            return inst
+                        end
+                        coracoes[inst] = nil
+                    end
+                    return nil
+                end
+
+                local function fmtPos(v)
+                    return string.format("%.0f, %.0f, %.0f", v.X, v.Y, v.Z)
+                end
+
+                -- Escolhe o assento do arpão: nome com harpoon/arpão/âncora/hook; senão, qualquer outro assento do barco
+                local function acharAssentoArpao(boat, seatPiloto)
+                    local melhor, pontos = nil, -1
+                    for _, d in ipairs(boat:GetDescendants()) do
+                        if (d:IsA("Seat") or d:IsA("VehicleSeat")) and d ~= seatPiloto then
+                            local p = 1
+                            local textos = {nomeNormEv(d.Name), d.Parent and nomeNormEv(d.Parent.Name) or ""}
+                            for _, t in ipairs(textos) do
+                                for _, k in ipairs({"harpoon", "arpao", "anchor", "ancora", "hook"}) do
+                                    if string.find(t, k, 1, true) then p = 10 end
+                                end
+                            end
+                            if p > pontos then melhor, pontos = d, p end
+                        end
+                    end
+                    return melhor
+                end
+
+                -- Mira a câmera no coração e clica no centro da tela (M1 = lança o arpão) até o coração sumir ou 12s.
+                local function lancarArpao(idLocal, seatPiloto)
+                    local cam = workspace.CurrentCamera
+                    local t0 = os.clock()
+                    while ativoCor and idCor == idLocal and os.clock() - t0 < 12 do
+                        local c = acharCoracao()
+                        if not c then return true end
+                        local p = posDe(c)
+                        pcall(function()
+                            seatPiloto.AssemblyLinearVelocity = Vector3.zero
+                            seatPiloto.AssemblyAngularVelocity = Vector3.zero
+                        end)
+                        if p and cam then
+                            cam.CFrame = CFrame.lookAt(cam.CFrame.Position, p)
+                            local vs = cam.ViewportSize
+                            pcall(function()
+                                VIM:SendMouseButtonEvent(vs.X / 2, vs.Y / 2, 0, true, game, 1)
+                                task.wait(0.08)
+                                VIM:SendMouseButtonEvent(vs.X / 2, vs.Y / 2, 0, false, game, 1)
+                            end)
+                        end
+                        task.wait(0.9)
+                    end
+                    return false
+                end
+
+                local function pegar(idLocal)
+                    local function vivo() return ativoCor and idCor == idLocal end
+                    local char = player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    local root = char and char:FindFirstChild("HumanoidRootPart")
+                    if not hum or not root then return end
+                    local t0 = os.clock()
+                    -- Para o que estiver controlando o boneco (o coração dura só ~1 minuto: tem que ser rápido)
+                    if shared.CelestialLeviataParar then shared.CelestialLeviataParar("Desligado (o coração apareceu)") end
+                    if ativoEv then pararEv("Desligado (o coração apareceu)") end
+                    shared.CelestialEventoAlvo = nil
+
+                    local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                    local seatPiloto = boat and boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                    if not boat or not seatPiloto then
+                        setCorMsg("Você não tem barco: não dá para pegar o coração", Color3.fromRGB(255, 120, 120))
+                        return
+                    end
+
+                    -- 1) Pula direto para o piloto do barco
+                    setCorMsg("Indo para o piloto do barco...", COR_AMARELO)
+                    for _ = 1, 20 do
+                        if hum.SeatPart == seatPiloto then break end
+                        root.CFrame = seatPiloto.CFrame * CFrame.new(0, 2.5, 0)
+                        pcall(function() seatPiloto:Sit(hum) end)
+                        task.wait(0.15)
+                    end
+                    if not vivo() then return end
+
+                    -- 2) Ajeita o barco de frente para o coração
+                    local coracao = acharCoracao()
+                    if not coracao then return end
+                    local hp = posDe(coracao)
+                    local posB = boat:GetPivot().Position
+                    local dir = Vector3.new(posB.X - hp.X, 0, posB.Z - hp.Z)
+                    if dir.Magnitude < 1 then dir = Vector3.new(0, 0, 1) end
+                    dir = dir.Unit
+                    local distB = tonumber(shared.CelestialCoracaoDistancia) or DIST_BARCO
+                    local alvoB = Vector3.new(hp.X, posB.Y, hp.Z)
+                    setCorMsg("Ajeitando o barco na frente do coração...", COR_AMARELO)
+                    pcall(function()
+                        boat:PivotTo(CFrame.lookAt(alvoB + dir * distB, alvoB))
+                        seatPiloto.AssemblyLinearVelocity = Vector3.zero
+                        seatPiloto.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                    task.wait(0.3)
+                    if not vivo() then return end
+
+                    -- 3) Pula para o assento do arpão (âncora)
+                    local seatArpao = acharAssentoArpao(boat, seatPiloto)
+                    if seatArpao then
+                        setCorMsg("Indo para o assento do arpão...", COR_AMARELO)
+                        print("[Celestial] Coração: assento do arpão = '" .. seatArpao.Name .. "' em " .. seatArpao:GetFullName())
+                        for _ = 1, 15 do
+                            if hum.SeatPart == seatArpao then break end
+                            root.CFrame = seatArpao.CFrame * CFrame.new(0, 2.5, 0)
+                            pcall(function() seatArpao:Sit(hum) end)
+                            task.wait(0.15)
+                        end
+                    else
+                        warn("[Celestial] Coração: assento do arpão não encontrado; lançando do piloto. Use o botão 'Mapear barco e coração'.")
+                    end
+                    if not vivo() then return end
+
+                    -- 4) Mira e joga o arpão
+                    setCorMsg("Lançando o arpão no coração...", COR_VERDE)
+                    local sumiu = lancarArpao(idLocal, seatPiloto)
+                    setCorMsg(sumiu and "O coração sumiu (fisgado ou expirou). Confira." or "Arpão lançado. Confira se fisgou o coração.", COR_VERDE)
+                    print("[Celestial] Coração: ciclo terminou em " .. string.format("%.1f", os.clock() - t0) .. "s")
+                end
+
+                local function pararCor(msg)
+                    ativoCor = false
+                    idCor = idCor + 1
+                    if connDescCor then connDescCor:Disconnect(); connDescCor = nil end
+                    coracoes = {}
+                    setCorVisual(false)
+                    setCorMsg(msg or "Auto Pegar Coração desligado")
+                end
+
+                corBtn.MouseButton1Click:Connect(function()
+                    vibrar()
+                    if ativoCor then
+                        pararCor()
+                        return
+                    end
+                    ativoCor = true
+                    idCor = idCor + 1
+                    local meuId = idCor
+                    setCorVisual(true)
+                    setCorMsg("Esperando o coração do Leviatã aparecer...", COR_AMARELO)
+                    coracoes = {}
+                    if connDescCor then connDescCor:Disconnect(); connDescCor = nil end
+                    connDescCor = Cx(workspace.DescendantAdded, function(d)
+                        task.defer(registrarCor, d)
+                    end)
+                    task.spawn(function()
+                        local okD, todos = pcall(function() return workspace:GetDescendants() end)
+                        if not okD then return end
+                        for i, d in ipairs(todos) do
+                            if not ativoCor or idCor ~= meuId then return end
+                            registrarCor(d)
+                            if i % 3000 == 0 then task.wait() end
+                        end
+                    end)
+                    task.spawn(function()
+                        while ativoCor and idCor == meuId do
+                            if acharCoracao() then
+                                local okP, errP = pcall(pegar, meuId)
+                                if not okP then warn("[Celestial] Coração: erro: " .. tostring(errP)) end
+                                -- espera esse coração sumir antes de tentar de novo
+                                local t = os.clock()
+                                while ativoCor and idCor == meuId and acharCoracao() and os.clock() - t < 90 do task.wait(0.5) end
+                                if ativoCor and idCor == meuId then
+                                    setCorMsg("Esperando o coração do Leviatã aparecer...", COR_AMARELO)
+                                end
+                            end
+                            task.wait(0.2)
+                        end
+                    end)
+                end)
+
+                -- Diagnóstico: lista no console o barco (assentos, prompts, arpão...) e tudo que parece coração
+                mapBtn.MouseButton1Click:Connect(function()
+                    vibrar()
+                    setCorMsg("Mapa impresso no console. Use 'Copiar só [Celestial]' na aba Admin.", COR_VERDE)
+                    task.spawn(function()
+                        print("[Celestial] MAPA: ===== barco e coração =====")
+                        local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                        if boat then
+                            local okB, cfB = pcall(function() return boat:GetPivot() end)
+                            print("[Celestial] MAPA: barco = " .. boat:GetFullName() .. (okB and (" pivô " .. fmtPos(cfB.Position)) or ""))
+                            local total = 0
+                            for _, d in ipairs(boat:GetDescendants()) do
+                                local n = nomeNormEv(d.Name)
+                                local interessa = d:IsA("Seat") or d:IsA("VehicleSeat") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector")
+                                    or d:IsA("Tool") or d:IsA("RemoteEvent") or d:IsA("RopeConstraint") or d:IsA("RodConstraint")
+                                    or string.find(n, "harpoon", 1, true) or string.find(n, "arpao", 1, true) or string.find(n, "anchor", 1, true)
+                                    or string.find(n, "ancora", 1, true) or string.find(n, "hook", 1, true) or string.find(n, "rope", 1, true)
+                                    or string.find(n, "chain", 1, true)
+                                if interessa then
+                                    total = total + 1
+                                    if total <= 80 then
+                                        local posTxt = ""
+                                        if d:IsA("BasePart") then posTxt = " pos " .. fmtPos(d.Position) end
+                                        print("[Celestial] MAPA: " .. d.ClassName .. " '" .. d.Name .. "' em " .. d:GetFullName() .. posTxt)
+                                    end
+                                end
+                            end
+                            print("[Celestial] MAPA: itens do barco listados: " .. math.min(total, 80) .. " de " .. total)
+                        else
+                            print("[Celestial] MAPA: você não tem barco")
+                        end
+                        local c = player.Character
+                        if c then
+                            local nomes = {}
+                            for _, t in ipairs(c:GetChildren()) do if t:IsA("Tool") then nomes[#nomes + 1] = t.Name end end
+                            print("[Celestial] MAPA: ferramenta equipada: " .. (#nomes > 0 and table.concat(nomes, ", ") or "nenhuma"))
+                        end
+                        local achados = 0
+                        local okW, todos = pcall(function() return workspace:GetDescendants() end)
+                        if okW then
+                            for i, d in ipairs(todos) do
+                                if (d:IsA("Model") or d:IsA("BasePart")) and string.find(nomeNormEv(d.Name), "heart", 1, true) and (not player.Character or not d:IsDescendantOf(player.Character)) then
+                                    achados = achados + 1
+                                    if achados <= 30 then
+                                        local pp = posDe(d)
+                                        print("[Celestial] MAPA: coração? " .. d.ClassName .. " '" .. d.Name .. "' em " .. d:GetFullName() .. (pp and (" pos " .. fmtPos(pp)) or ""))
+                                    end
+                                end
+                                if i % 3000 == 0 then task.wait() end
+                            end
+                        end
+                        print("[Celestial] MAPA: objetos com 'heart' no nome: " .. achados)
+                        print("[Celestial] MAPA: ===== fim =====")
+                    end)
+                end)
+            end
         end)
         if not okEv then warn("[Celestial] Auto Fazer Eventos do Mar: " .. tostring(erroEv)) end
     end
@@ -7560,7 +8131,7 @@ do
 
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1582)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1874)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
@@ -8271,6 +8842,34 @@ do
             return h ~= nil and h.Health > 0
         end
 
+        -- Bichos e barcos do mar são grandes: a parte "HumanoidRootPart" pode ficar longe do corpo.
+        local CHAVES_MARINHAS = {"seabeast", "leviathan", "terrorshark", "shark", "piranha", "brigade", "ship", "boat", "haunted", "ghost", "fishcrew"}
+        local function ehMarinho(m)
+            local n = string.lower(m.Name):gsub("[%s_%-]", "")
+            for _, k in ipairs(CHAVES_MARINHAS) do
+                if string.find(n, k, 1, true) then return true end
+            end
+            return false
+        end
+
+        -- Para o mar: mira na parte mais perto do jogador e manda também as 3 partes mais próximas
+        local function mirarMarinho(alvo, parteRoot, rootJogador)
+            local lista = {parteRoot}
+            local mira = parteRoot.Position
+            pcall(function()
+                local cand = {}
+                for _, d in ipairs(alvo:GetDescendants()) do
+                    if d:IsA("BasePart") and d ~= parteRoot then
+                        cand[#cand + 1] = {d, (d.Position - rootJogador.Position).Magnitude}
+                    end
+                end
+                table.sort(cand, function(a, b) return a[2] < b[2] end)
+                for i = 1, math.min(3, #cand) do lista[#lista + 1] = cand[i][1] end
+                if cand[1] then mira = cand[1][1].Position end
+            end)
+            return lista, mira
+        end
+
         shared.CelestialDragonstorm = function(Character, Tool, filtroAlvo, alvoDireto)
             -- Trava de segurança: se "Shooting" ficou preso (erro no meio do loop), libera após 10s sem atividade
             if Data.Shooting then
@@ -8321,6 +8920,8 @@ do
 
             Data.Shooting = true
             Data.LastActive = tick()
+            local marinho = ehMarinho(alvo)
+            local hitsMar, miraMar, proxMira = {parte}, parte.Position, 0
             -- pcall garante que o "Shooting" sempre volta para false, mesmo se der erro
             pcall(function()
                 while Tool and Tool.Parent == Character and Data.TotalOverheat < Data.MaxOverheat do
@@ -8329,7 +8930,15 @@ do
                         if gunValidator and shootFn then
                             pcall(function() gunValidator:FireServer(gerarValidator()) end)
                         end
-                        reShoot:FireServer(parte.Position, {parte})
+                        if marinho then
+                            if os.clock() >= proxMira then
+                                proxMira = os.clock() + 0.3
+                                hitsMar, miraMar = mirarMarinho(alvo, parte, root)
+                            end
+                            reShoot:FireServer(miraMar, hitsMar)
+                        else
+                            reShoot:FireServer(parte.Position, {parte})
+                        end
                         Data.TotalOverheat += task.wait(Data.Cooldown)
                         Data.LastActive = tick()
                     else
@@ -8355,6 +8964,8 @@ do
         local Hum = Character:FindFirstChildOfClass("Humanoid")
         if not Hum then return end
         if Hum.WalkSpeed == 0 then Hum.WalkSpeed = 16 end
+        -- Alcance do ataque corpo a corpo (soco/espada/fruta/arma): 100. Dá para mudar com shared.CelestialAlcanceMelee = <número>
+        local ALCANCE_MELEE = tonumber(shared.CelestialAlcanceMelee) or 100
         -- Dragonstorm: ataque direto (sem clique), usa o módulo próprio de tiro com overheat
         if Tool.Name == "Dragonstorm" and shared.CelestialDragonstorm then
             task.spawn(shared.CelestialDragonstorm, Character, Tool, filtroAlvo, alvoDireto)
@@ -8367,7 +8978,7 @@ do
             local hDireto = alvoDireto:FindFirstChild("Humanoid")
             local rDireto = alvoDireto:FindFirstChild("HumanoidRootPart")
             local cDireto = Character:FindFirstChild("HumanoidRootPart")
-            if hDireto and rDireto and cDireto and hDireto.Health > 0 and (rDireto.Position - cDireto.Position).Magnitude <= 60 then
+            if hDireto and rDireto and cDireto and hDireto.Health > 0 and (rDireto.Position - cDireto.Position).Magnitude <= ALCANCE_MELEE then
                 target = alvoDireto
             end
         else
@@ -8381,7 +8992,7 @@ do
                     local charRoot = Character:FindFirstChild("HumanoidRootPart")
                     if not charRoot then return end
                     local dist = (HumanoidRootPart.Position - charRoot.Position).Magnitude
-                    if dist <= 60 and dist < shortest then shortest = dist; target = v1 end
+                    if dist <= ALCANCE_MELEE and dist < shortest then shortest = dist; target = v1 end
                 end
             end
         end
