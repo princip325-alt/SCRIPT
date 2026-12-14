@@ -7851,11 +7851,83 @@ do
     ;(function() -- [DRAGONSTORM DIRETO] função própria (não consome o limite de 200 variáveis locais do escopo)
         -- Dragonstorm atira sozinha: não depende de clique nem do valor Enabled da ferramenta.
         local RSd = game:GetService("ReplicatedStorage")
-        local Data = {MaxOverheat = 3, Cooldown = 0, TotalOverheat = 0, Distance = 350, Shooting = false, LastActive = 0}
-        local okShoot, shootFn = pcall(function()
-            return getupvalue(require(RSd.Controllers.CombatController).Attack, 9)
-        end)
-        if not okShoot then shootFn = nil end
+        -- Distância: pode ser mudada em tempo real com shared.CelestialDragonstormDistance = <número>
+        local Data = {MaxOverheat = 3, Cooldown = 0, TotalOverheat = 0, Distance = 700, Shooting = false, LastActive = 0}
+        local shootFn = nil
+        local avisos = {}
+        local function avisar(chave, msg)
+            if avisos[chave] then return end
+            avisos[chave] = true
+            warn("[Celestial] Dragonstorm: " .. msg)
+        end
+
+        local function funcaoValida(f)
+            if type(f) ~= "function" then return false end
+            local ok, res = pcall(function()
+                for i = 12, 18 do
+                    if type(getupvalue(f, i)) ~= "number" then return false end
+                end
+                return true
+            end)
+            return ok and res == true
+        end
+
+        -- Diagnóstico: lista no console os upvalues da função Attack do CombatController
+        local function diagnostico()
+            local okc, ctrl = pcall(function() return require(RSd.Controllers.CombatController) end)
+            local atk = okc and ctrl and ctrl.Attack
+            if type(atk) ~= "function" then
+                warn("[Celestial] Dragonstorm DIAG: CombatController.Attack não encontrado")
+                return
+            end
+            print("[Celestial] Dragonstorm DIAG: upvalues de CombatController.Attack:")
+            for i = 1, 60 do
+                local okv, v = pcall(getupvalue, atk, i)
+                if not okv then break end
+                local linha = "  [" .. i .. "] " .. typeof(v)
+                if type(v) == "function" then
+                    local nums = 0
+                    for j = 1, 40 do
+                        local okn, n = pcall(getupvalue, v, j)
+                        if okn and type(n) == "number" then nums = nums + 1 end
+                    end
+                    linha = linha .. " (upvalues numéricos: " .. nums .. ", 12..18 numéricos: " .. tostring(funcaoValida(v)) .. ")"
+                end
+                print(linha)
+            end
+        end
+        shared.CelestialDragonstormDiag = diagnostico
+
+        -- Procura a função de tiro do CombatController (primeiro o índice 9; se mudou, varre TODOS os upvalues)
+        local function acharShootFn()
+            if shootFn then return shootFn end
+            pcall(function()
+                local ctrl = require(RSd.Controllers.CombatController)
+                local atk = ctrl and ctrl.Attack
+                if not atk then return end
+                local f9 = getupvalue(atk, 9)
+                if funcaoValida(f9) then
+                    shootFn = f9
+                    print("[Celestial] Dragonstorm: função de tiro encontrada no upvalue 9 (índice original)")
+                    return
+                end
+                for i = 1, 60 do
+                    local okv, f = pcall(getupvalue, atk, i)
+                    if not okv then break end
+                    if funcaoValida(f) then
+                        shootFn = f
+                        print("[Celestial] Dragonstorm: o jogo mudou o índice! Função de tiro encontrada no upvalue " .. i)
+                        return
+                    end
+                end
+            end)
+            if not shootFn and not avisos.diag then
+                avisos.diag = true
+                pcall(diagnostico)
+            end
+            return shootFn
+        end
+        acharShootFn()
 
         local function gerarValidator()
             if not shootFn then return nil end
@@ -7899,6 +7971,10 @@ do
             end
             local root = Character and Character:FindFirstChild("HumanoidRootPart")
             if not root then return end
+            if type(shared.CelestialDragonstormDistance) == "number" then
+                Data.Distance = shared.CelestialDragonstormDistance
+            end
+            acharShootFn()
 
             local alvo = nil
             if alvoDireto then
@@ -7927,7 +8003,9 @@ do
             local reShoot = net and net:FindFirstChild("RE/ShootGunEvent")
             local remotes = RSd:FindFirstChild("Remotes")
             local gunValidator = remotes and remotes:FindFirstChild("Validator2")
-            if not reShoot then return end
+            if not reShoot then avisar("reshoot", "remote RE/ShootGunEvent não encontrado"); return end
+            if not gunValidator then avisar("validator", "remote Validator2 não encontrado (tiros podem ser ignorados)") end
+            if not shootFn then avisar("shootfn", "função de tiro do CombatController não encontrada (sem validador, tiros podem ser ignorados)") end
 
             Data.Shooting = true
             Data.LastActive = tick()
