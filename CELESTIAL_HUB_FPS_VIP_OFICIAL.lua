@@ -7965,15 +7965,32 @@ do
             warn("[Celestial] Dragonstorm: " .. msg)
         end
 
+        local shootBase = 12 -- posição do 1º dos 7 números usados pelo validador (era 12; o jogo pode mover)
+
+        -- Devolve a posição inicial do bloco de 7 números (ou false se a função não for a de tiro).
+        -- Layout: base=v6, +1=v2, +2=v5, +3=v1, +4=v3, +5=v4, +6=v7
         local function funcaoValida(f)
             if type(f) ~= "function" then return false end
             local ok, res = pcall(function()
-                for i = 12, 18 do
-                    if type(getupvalue(f, i)) ~= "number" then return false end
+                local function num(i) local v = getupvalue(f, i); return type(v) == "number" and v or nil end
+                -- 1) posição original (12..18)
+                local todos = true
+                for i = 12, 18 do if not num(i) then todos = false; break end end
+                if todos then return 12 end
+                -- 2) o jogo moveu os números: procura outro bloco de 7 seguidos que "faça sentido"
+                for base = 1, 34 do
+                    local v6, v2, v5, v1, v3, v4, v7 = num(base), num(base + 1), num(base + 2), num(base + 3), num(base + 4), num(base + 5), num(base + 6)
+                    if v6 and v2 and v5 and v1 and v3 and v4 and v7
+                        and v3 > 1 and v4 > v3 and v7 >= 0
+                        and v6 >= 0 and v6 < v3 and v5 >= 0 and v5 < v3
+                        and v1 >= 0 and v1 < v3 and v2 >= 0 and v2 < v3 then
+                        return base
+                    end
                 end
-                return true
+                return false
             end)
-            return ok and res == true
+            if ok and res then return res end
+            return false
         end
 
         -- Diagnóstico: lista no console os upvalues da função Attack do CombatController
@@ -8012,7 +8029,7 @@ do
                         local okn, n = pcall(getupvalue, v, j)
                         if okn and type(n) == "number" then nums = nums + 1 end
                     end
-                    linha = linha .. " (upvalues numéricos: " .. nums .. ", 12..18 numéricos: " .. tostring(funcaoValida(v)) .. ")"
+                    linha = linha .. " (upvalues numéricos: " .. nums .. ", bloco de 7 números em: " .. tostring(funcaoValida(v)) .. ")"
                     if nums > melhorNums then melhor, melhorIdx, melhorNums = v, i, nums end
                 end
                 print(linha)
@@ -8031,17 +8048,19 @@ do
                 local atk = ctrl and ctrl.Attack
                 if not atk then return end
                 local f9 = getupvalue(atk, 9)
-                if funcaoValida(f9) then
-                    shootFn = f9
-                    print("[Celestial] Dragonstorm: função de tiro encontrada no upvalue 9 (índice original)")
+                local base9 = funcaoValida(f9)
+                if base9 then
+                    shootFn, shootBase = f9, base9
+                    print("[Celestial] Dragonstorm: função de tiro encontrada no upvalue 9; bloco de números começa em " .. base9)
                     return
                 end
                 for i = 1, 60 do
                     local okv, f = pcall(getupvalue, atk, i)
                     if not okv then break end
-                    if funcaoValida(f) then
-                        shootFn = f
-                        print("[Celestial] Dragonstorm: o jogo mudou o índice! Função de tiro encontrada no upvalue " .. i)
+                    local baseI = funcaoValida(f)
+                    if baseI then
+                        shootFn, shootBase = f, baseI
+                        print("[Celestial] Dragonstorm: função de tiro encontrada no upvalue " .. i .. "; bloco de números começa em " .. baseI)
                         return
                     end
                 end
@@ -8056,26 +8075,28 @@ do
 
         local function gerarValidator()
             if not shootFn then return nil end
-            local v1 = getupvalue(shootFn, 15)
-            local v2 = getupvalue(shootFn, 13)
-            local v3 = getupvalue(shootFn, 16)
-            local v4 = getupvalue(shootFn, 17)
-            local v5 = getupvalue(shootFn, 14)
-            local v6 = getupvalue(shootFn, 12)
-            local v7 = getupvalue(shootFn, 18)
+            local B = shootBase
+            local iv6, iv2, iv5, iv1, iv3, iv4, iv7 = B, B + 1, B + 2, B + 3, B + 4, B + 5, B + 6
+            local v1 = getupvalue(shootFn, iv1)
+            local v2 = getupvalue(shootFn, iv2)
+            local v3 = getupvalue(shootFn, iv3)
+            local v4 = getupvalue(shootFn, iv4)
+            local v5 = getupvalue(shootFn, iv5)
+            local v6 = getupvalue(shootFn, iv6)
+            local v7 = getupvalue(shootFn, iv7)
             local v8 = v6 * v2
             local v9 = (v5 * v2 + v6 * v1) % v3
             v9 = (v9 * v3 + v8) % v4
             v5 = math.floor(v9 / v3)
             v6 = v9 - v5 * v3
             v7 = v7 + 1
-            setupvalue(shootFn, 15, v1)
-            setupvalue(shootFn, 13, v2)
-            setupvalue(shootFn, 16, v3)
-            setupvalue(shootFn, 17, v4)
-            setupvalue(shootFn, 14, v5)
-            setupvalue(shootFn, 12, v6)
-            setupvalue(shootFn, 18, v7)
+            setupvalue(shootFn, iv1, v1)
+            setupvalue(shootFn, iv2, v2)
+            setupvalue(shootFn, iv3, v3)
+            setupvalue(shootFn, iv4, v4)
+            setupvalue(shootFn, iv5, v5)
+            setupvalue(shootFn, iv6, v6)
+            setupvalue(shootFn, iv7, v7)
             return math.floor(v9 / v4 * 16777215), v7
         end
 
