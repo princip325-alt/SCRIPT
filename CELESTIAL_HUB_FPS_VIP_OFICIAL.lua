@@ -569,6 +569,8 @@ openBtn.Visible = false
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 12)
 do -- escopo limitado: não cria variáveis locais extras no topo do script
     -- Ícone Celestial Hub (imagem), com moldura RGB que muda continuamente
+    -- Padrão de fábrica: começa no modo com imagem
+    if shared.CelestialUsarImagemBotao == nil then shared.CelestialUsarImagemBotao = true end
     local iconeOpen = Instance.new("ImageLabel", openBtn)
     iconeOpen.Name = "IconeCelestial"
     iconeOpen.Size = UDim2.new(1, 0, 1, 0)
@@ -2293,6 +2295,7 @@ do
     btnModoImagem.Size = UDim2.new(0.5, -14, 0, 30)
     btnModoImagem.Position = UDim2.new(0, 10, 0, 40)
     btnModoImagem.BorderSizePixel = 0
+    btnModoImagem.RichText = true
     btnModoImagem.Text = "Modo com imagem"
     btnModoImagem.TextColor3 = COR_TEXTO
     btnModoImagem.Font = FONTE_TEXTO
@@ -2302,6 +2305,7 @@ do
     btnModoTexto.Size = UDim2.new(0.5, -14, 0, 30)
     btnModoTexto.Position = UDim2.new(0.5, 4, 0, 40)
     btnModoTexto.BorderSizePixel = 0
+    btnModoTexto.RichText = true
     btnModoTexto.Text = "Modo com texto"
     btnModoTexto.TextColor3 = COR_TEXTO
     btnModoTexto.Font = FONTE_TEXTO
@@ -2311,6 +2315,9 @@ do
         local img = shared.CelestialUsarImagemBotao ~= false
         btnModoImagem.BackgroundColor3 = img and COR_BOTAO_ATIVO or COR_PAINEL
         btnModoTexto.BackgroundColor3 = img and COR_PAINEL or COR_BOTAO_ATIVO
+        -- Riscado = modo selecionado (mesmo estilo da lista de temas)
+        btnModoImagem.Text = img and "<s>Modo com imagem</s>" or "Modo com imagem"
+        btnModoTexto.Text = img and "Modo com texto" or "<s>Modo com texto</s>"
     end
     local function escolherEstilo(usarImagem)
         vibrar()
