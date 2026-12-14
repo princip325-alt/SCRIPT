@@ -568,21 +568,23 @@ openBtn.AutoButtonColor = false
 openBtn.Text = ""
 openBtn.Visible = false
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 12)
--- Ícone Celestial Hub (imagem), com moldura RGB que muda continuamente
-local iconeOpen = Instance.new("ImageLabel", openBtn)
-iconeOpen.Name = "IconeCelestial"
-iconeOpen.Size = UDim2.new(1, 0, 1, 0)
-iconeOpen.BackgroundTransparency = 1
-iconeOpen.ZIndex = 51
-iconeOpen.Image = "rbxassetid://82912832199380"
-iconeOpen.ScaleType = Enum.ScaleType.Fit
-Instance.new("UICorner", iconeOpen).CornerRadius = UDim.new(0, 12)
-local bordaOpen = Instance.new("UIStroke", openBtn)
-bordaOpen.Thickness = 2
-bordaOpen.Color = Color3.fromRGB(255, 255, 255)
-Cx(RunService.Heartbeat, function()
-    bordaOpen.Color = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
-end)
+do -- escopo limitado: não cria variáveis locais extras no topo do script
+    -- Ícone Celestial Hub (imagem), com moldura RGB que muda continuamente
+    local iconeOpen = Instance.new("ImageLabel", openBtn)
+    iconeOpen.Name = "IconeCelestial"
+    iconeOpen.Size = UDim2.new(1, 0, 1, 0)
+    iconeOpen.BackgroundTransparency = 1
+    iconeOpen.ZIndex = 51
+    iconeOpen.Image = "rbxassetid://82912832199380"
+    iconeOpen.ScaleType = Enum.ScaleType.Fit
+    Instance.new("UICorner", iconeOpen).CornerRadius = UDim.new(0, 12)
+    local bordaOpen = Instance.new("UIStroke", openBtn)
+    bordaOpen.Thickness = 3
+    bordaOpen.Color = Color3.fromRGB(255, 255, 255)
+    Cx(RunService.Heartbeat, function()
+        bordaOpen.Color = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
+    end)
+end
 
 local padding = Instance.new("UIPadding", openBtn)
 padding.PaddingTop = UDim.new(0, 0)
