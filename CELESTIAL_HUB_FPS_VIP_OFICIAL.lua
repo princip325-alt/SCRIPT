@@ -5914,11 +5914,11 @@ do
     do
         local okEv, erroEv = pcall(function()
             local EVENTOS = {
-                { nome = "Shark / Piranha", chaves = {"piranha", "shark"}, excluir = {"terrorshark"} },
-                { nome = "Ship Raid", chaves = {"piratebrigade", "grandbrigade", "pirateship", "enemyship", "fishboat", "fishcrew", "shipraid"} },
-                { nome = "Ghost Ship", chaves = {"ghostship", "ghostcrew", "ghostpirate"} },
+                { nome = "Terrorshark", chaves = {"terrorshark"} },
+                { nome = "Shark", chaves = {"shark"}, excluir = {"terrorshark"} },
+                { nome = "Piranha", chaves = {"piranha"} },
                 { nome = "Sea Beast", chaves = {"seabeast"} },
-                { nome = "Terror Shark", chaves = {"terrorshark"} },
+                { nome = "Ship", chaves = {"piratebrigade", "grandbrigade", "pirateship", "enemyship", "fishboat", "fishcrew", "shipraid", "ghostship", "ghostcrew", "ghostpirate"} },
             }
             local ALTURA_EV = 30     -- fica 30 acima do bicho (fora do alcance das mordidas)
             local VEL_EV = 300       -- velocidade de aproximação (studs/s)
