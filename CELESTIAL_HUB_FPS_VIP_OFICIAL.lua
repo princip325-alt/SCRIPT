@@ -559,7 +559,7 @@ end)
 
 local openBtn = Instance.new("TextButton", gui)
 openBtn.Size = UDim2.new(0, 56, 0, 56)
-openBtn.Position = UDim2.new(0, 35, 0, 78)
+openBtn.Position = UDim2.new(0, 35, 0, 76)
 openBtn.BackgroundTransparency = 1
 openBtn.BorderSizePixel = 0
 openBtn.ZIndex = 50
@@ -5878,7 +5878,7 @@ do
                         local inimigos = workspace:FindFirstChild("Enemies")
                         if inimigos then
                             for _, m in ipairs(inimigos:GetChildren()) do
-                                if string.find(string.lower(m.Name), "terror shark", 1, true) then
+                                if string.find((string.lower(m.Name):gsub("[%s_%-]", "")), "terrorshark", 1, true) then
                                     local okP, pShark = pcall(function() return m:GetPivot().Position end)
                                     if okP and (pShark - posAgora).Magnitude < 500 then
                                         sharkPerto = true
