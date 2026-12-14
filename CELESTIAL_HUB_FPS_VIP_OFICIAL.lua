@@ -580,29 +580,19 @@ do -- escopo limitado: não cria variáveis locais extras no topo do script
     local bordaOpen = Instance.new("UIStroke", openBtn)
     bordaOpen.Thickness = 3
     bordaOpen.Color = Color3.fromRGB(255, 255, 255)
-    -- Se a imagem não carregar em 3 segundos, mostra o nome no botão para ele continuar visível
-    local textoFallback = Instance.new("TextLabel", openBtn)
-    textoFallback.Name = "TextoFallback"
-    textoFallback.Size = UDim2.new(1, -6, 1, -6)
-    textoFallback.Position = UDim2.new(0, 3, 0, 3)
-    textoFallback.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
-    textoFallback.BackgroundTransparency = 0
-    textoFallback.Text = "Celestial Hub"
-    textoFallback.TextScaled = true
-    textoFallback.TextWrapped = true
-    textoFallback.Font = FONTE_TITULO
-    textoFallback.ZIndex = 52
-    textoFallback.Visible = false
-    Instance.new("UICorner", textoFallback).CornerRadius = UDim.new(0, 12)
+    -- Se a imagem não carregar em 3 segundos, troca sozinho para o botão de texto.
+    -- Quando a imagem carregar, volta para ela.
     local iniciouIcone = os.clock()
+    local falhouAntes = false
     Cx(RunService.Heartbeat, function()
-        local cor = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
-        bordaOpen.Color = cor
-        textoFallback.TextColor3 = cor
-        if iconeOpen.IsLoaded then
-            textoFallback.Visible = false
-        elseif os.clock() - iniciouIcone > 3 then
-            textoFallback.Visible = true
+        bordaOpen.Color = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
+        local falhou = (not iconeOpen.IsLoaded) and (os.clock() - iniciouIcone > 3)
+        if falhou ~= falhouAntes then
+            falhouAntes = falhou
+            shared.CelestialIconeFalhou = falhou
+            if shared.CelestialAtualizarBotoes then
+                shared.CelestialAtualizarBotoes(shared.CelestialBotoesLiberados == true)
+            end
         end
     end)
 end
@@ -627,7 +617,7 @@ do
     shared.CelestialBotaoTexto = botaoTexto
     -- Mostra um dos dois botões conforme a opção escolhida em Configurações
     shared.CelestialAtualizarBotoes = function(mostrar)
-        local usarImagem = shared.CelestialUsarImagemBotao ~= false
+        local usarImagem = shared.CelestialUsarImagemBotao ~= false and not shared.CelestialIconeFalhou
         openBtn.Visible = mostrar and usarImagem
         botaoTexto.Visible = mostrar and not usarImagem
     end
