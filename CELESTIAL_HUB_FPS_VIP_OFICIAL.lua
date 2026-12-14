@@ -6028,10 +6028,14 @@ do
                 { nome = "Shark", chaves = {"shark"}, excluir = {"terrorshark"} },
                 { nome = "Piranha", chaves = {"piranha"} },
                 { nome = "Sea Beast", chaves = {"seabeast"} },
-                { nome = "Ship", chaves = {"piratebrigade", "grandbrigade", "pirateship", "enemyship", "fishboat", "fishcrew", "shipraid", "ghostship", "ghostcrew", "ghostpirate"} },
+                { nome = "Ship", chaves = {"piratebrigade", "grandbrigade", "pirateship", "enemyship", "fishboat", "fishcrew", "shipraid", "ghostship", "ghostcrew", "ghostpirate", "brigade", "hauntedship", "hauntedcrew", "hauntedpirate", "ghostshark"} },
             }
             local ALTURA_EV = 30     -- fica 30 acima do bicho (fora do alcance das mordidas)
             local VEL_EV = 300       -- velocidade de aproximação (studs/s)
+            local ALTURA_MIN_EV = 8  -- nunca fica mais baixo que isso acima do nível do mar (barco)
+            local ALTURA_MAX_EV = 45 -- nunca sobe mais que isso acima do nível do mar (piranhas voadoras puxavam o boneco lá pra cima)
+            local ALTURA_ESQUIVA = 130 -- altura da esquiva do Terrorshark (pode mudar com shared.CelestialEsquivaAltura)
+            local TEMPO_ESQUIVA = 2.5  -- quanto tempo fica lá em cima (pode mudar com shared.CelestialEsquivaTempo)
             local COR_AMARELO = Color3.fromRGB(255, 205, 90)
             local COR_VERDE = Color3.fromRGB(150, 255, 150)
             local selEv = {}
@@ -6211,10 +6215,79 @@ do
                 return false
             end
 
-            -- Procura o bicho vivo mais perto, dos eventos marcados (Enemies, SeaBeasts e direto no workspace).
+            -- Lista de candidatos montada varrendo TODO o workspace (barcos fantasma etc. podem estar em outra pasta).
+            local candidatosEv = {}
+            local connDescEv = nil
+            local conexoesEsq = {}
+            local nomesAvisadosEv = {}
+            local totalAvisosEv = 0
+            local JogadoresEv = game:GetService("Players")
+
+            local function registrarEv(m)
+                if not m or not m:IsA("Model") or JogadoresEv:GetPlayerFromCharacter(m) then return end
+                local norm = nomeNormEv(m.Name)
+                local interessa = false
+                for _, ev in ipairs(EVENTOS) do
+                    if casaEvento(norm, ev) then interessa = true; break end
+                end
+                if interessa then
+                    candidatosEv[m] = true
+                end
+                -- Avisa no console (uma vez por nome) para eu poder conferir os nomes reais dos bichos/barcos
+                if totalAvisosEv < 40 and not nomesAvisadosEv[m.Name] then
+                    local suspeito = interessa
+                        or string.find(norm, "ghost", 1, true) or string.find(norm, "haunted", 1, true)
+                        or string.find(norm, "boat", 1, true) or string.find(norm, "ship", 1, true)
+                        or string.find(norm, "brigade", 1, true) or string.find(norm, "crew", 1, true)
+                    if suspeito then
+                        nomesAvisadosEv[m.Name] = true
+                        totalAvisosEv = totalAvisosEv + 1
+                        print("[Celestial] Evento do Mar: " .. (interessa and "reconhecido" or "NAO reconhecido") .. " '" .. m.Name .. "' em " .. m:GetFullName())
+                    end
+                end
+            end
+
+            local function iniciarVarreduraEv(meuId)
+                candidatosEv = {}
+                if connDescEv then connDescEv:Disconnect(); connDescEv = nil end
+                connDescEv = Cx(workspace.DescendantAdded, function(d)
+                    if d:IsA("Humanoid") then
+                        task.defer(registrarEv, d.Parent)
+                    end
+                end)
+                task.spawn(function()
+                    local ok, todos = pcall(function() return workspace:GetDescendants() end)
+                    if not ok then return end
+                    for i, d in ipairs(todos) do
+                        if not ativoEv or idEv ~= meuId then return end
+                        if d:IsA("Humanoid") then registrarEv(d.Parent) end
+                        if i % 3000 == 0 then task.wait() end
+                    end
+                end)
+            end
+
+            -- Procura o bicho vivo mais perto, dos eventos marcados (Enemies, SeaBeasts, workspace e candidatos).
             local function acharAlvoEv(posRef)
-                local Jogadores = game:GetService("Players")
                 local melhor, melhorDist = nil, math.huge
+                local visto = {}
+                local function avaliar(m)
+                    if visto[m] then return end
+                    visto[m] = true
+                    if not m:IsA("Model") or JogadoresEv:GetPlayerFromCharacter(m) then return end
+                    local hAlvo = m:FindFirstChildOfClass("Humanoid")
+                    local rAlvo = m:FindFirstChild("HumanoidRootPart")
+                    if hAlvo and rAlvo and hAlvo.Health > 0 then
+                        local norm = nomeNormEv(m.Name)
+                        local casou = false
+                        for i, ev in ipairs(EVENTOS) do
+                            if selEv[i] and casaEvento(norm, ev) then casou = true; break end
+                        end
+                        if casou then
+                            local d = (rAlvo.Position - posRef).Magnitude
+                            if d < melhorDist then melhor = m; melhorDist = d end
+                        end
+                    end
+                end
                 local pastas = {}
                 local pEnemies = workspace:FindFirstChild("Enemies")
                 local pSeaBeasts = workspace:FindFirstChild("SeaBeasts")
@@ -6222,23 +6295,10 @@ do
                 if pSeaBeasts then table.insert(pastas, pSeaBeasts) end
                 table.insert(pastas, workspace)
                 for _, pasta in ipairs(pastas) do
-                    for _, m in ipairs(pasta:GetChildren()) do
-                        if m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then
-                            local hAlvo = m:FindFirstChildOfClass("Humanoid")
-                            local rAlvo = m:FindFirstChild("HumanoidRootPart")
-                            if hAlvo and rAlvo and hAlvo.Health > 0 then
-                                local norm = nomeNormEv(m.Name)
-                                local casou = false
-                                for i, ev in ipairs(EVENTOS) do
-                                    if selEv[i] and casaEvento(norm, ev) then casou = true end
-                                end
-                                if casou then
-                                    local d = (rAlvo.Position - posRef).Magnitude
-                                    if d < melhorDist then melhor = m; melhorDist = d end
-                                end
-                            end
-                        end
-                    end
+                    for _, m in ipairs(pasta:GetChildren()) do avaliar(m) end
+                end
+                for m in pairs(candidatosEv) do
+                    if m.Parent then avaliar(m) else candidatosEv[m] = nil end
                 end
                 return melhor
             end
@@ -6247,6 +6307,10 @@ do
                 ativoEv = false
                 idEv = idEv + 1
                 if connEv then connEv:Disconnect(); connEv = nil end
+                if connDescEv then connDescEv:Disconnect(); connDescEv = nil end
+                for _, cE in ipairs(conexoesEsq) do pcall(function() cE:Disconnect() end) end
+                conexoesEsq = {}
+                candidatosEv = {}
                 shared.CelestialEventoAlvo = nil
                 local c = player.Character
                 local ferr = c and c:FindFirstChildOfClass("Tool")
@@ -6318,6 +6382,13 @@ do
                 local proxSentar = 0
                 local VEL_BUSCA = 400
                 local headingAtual, dtSuave, esperado, buscaDir = nil, nil, nil, nil
+                local yMar = nil                 -- altura do mar (medida pelo barco)
+                local cfEstac = nil              -- posição do barco estacionado enquanto o boneco mata
+                local esquivaAte = 0             -- enquanto os segundos não passam, o boneco fica lá em cima (esquiva)
+                local avisosEsq = 0
+                local observados = setmetatable({}, {__mode = "k"})
+                local vistos = setmetatable({}, {__mode = "k"})
+                iniciarVarreduraEv(meuId)
 
                 -- 1) Compra o barco (se não tiver), senta e fica pronto para procurar eventos.
                 task.spawn(function()
@@ -6326,6 +6397,7 @@ do
                     if seat then
                         seatBarco = seat
                         modeloBarcoRef = modeloDoBarco(seat)
+                        pcall(function() yMar = modeloBarcoRef:GetPivot().Position.Y end)
                         local BS = shared.CelestialBarcoShared
                         if BS then
                             BS.valor = VEL_BUSCA
@@ -6346,6 +6418,7 @@ do
                     local mistura = headingAtual:Lerp(dirV, math.min(1, dS * 4))
                     if mistura.Magnitude > 0.001 then headingAtual = mistura.Unit end
                     local cf = modeloBarcoRef:GetPivot()
+                    yMar = cf.Position.Y
                     if not esperado then esperado = cf.Position end
                     esperado = esperado + headingAtual * VEL_BUSCA * dS
                     local atraso = Vector3.new(esperado.X - cf.Position.X, 0, esperado.Z - cf.Position.Z)
@@ -6359,6 +6432,79 @@ do
                     end
                     seatBarco.AssemblyLinearVelocity = Vector3.new(headingAtual.X * VEL_BUSCA, workspace.Gravity * dS, headingAtual.Z * VEL_BUSCA)
                     seatBarco.AssemblyAngularVelocity = Vector3.zero
+                end
+
+                -- Estaciona o barco: segura a altura dele enquanto o boneco está longe (senão ele sobe e desce sozinho).
+                local function estacionarBarco()
+                    if not seatBarco or not modeloBarcoRef then return end
+                    pcall(function()
+                        local cf = modeloBarcoRef:GetPivot()
+                        if not cfEstac then cfEstac = cf end
+                        if math.abs(cf.Position.Y - cfEstac.Position.Y) > 0.25 then
+                            modeloBarcoRef:PivotTo(CFrame.new(cf.Position.X, cfEstac.Position.Y, cf.Position.Z) * (cf - cf.Position))
+                        end
+                        seatBarco.AssemblyLinearVelocity = Vector3.zero
+                        seatBarco.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                end
+
+                -- Esquiva do Terrorshark: toda animação nova de ataque dele faz o boneco subir e depois voltar a atacar.
+                local function marcarEsquiva(nome)
+                    esquivaAte = os.clock() + (tonumber(shared.CelestialEsquivaTempo) or TEMPO_ESQUIVA)
+                    if avisosEsq < 8 then
+                        avisosEsq = avisosEsq + 1
+                        print("[Celestial] Terrorshark atacou (animação: " .. tostring(nome) .. ") - esquivando")
+                    end
+                end
+
+                local function ehAnimacaoDeAtaque(track)
+                    local okN, nome = pcall(function() return string.lower(tostring(track.Name)) end)
+                    nome = okN and nome or ""
+                    for _, ruim in ipairs({"idle", "swim", "walk", "run", "float", "move", "spawn"}) do
+                        if string.find(nome, ruim, 1, true) then return false, nome end
+                    end
+                    for _, bom in ipairs({"attack", "bite", "slam", "smash", "dive", "charge", "jump", "roar", "lunge", "ability", "skill"}) do
+                        if string.find(nome, bom, 1, true) then return true, nome end
+                    end
+                    local okL, looped = pcall(function() return track.Looped end)
+                    if okL and looped then return false, nome end
+                    return true, nome
+                end
+
+                local function vigiarTerror(m)
+                    local hm = m:FindFirstChildOfClass("Humanoid")
+                    local animator = (hm and hm:FindFirstChildOfClass("Animator")) or m:FindFirstChildWhichIsA("Animator", true)
+                    if not animator then
+                        if not observados[m] then
+                            observados[m] = true
+                            warn("[Celestial] Terrorshark sem Animator: não dá para detectar o ataque dele")
+                        end
+                        return
+                    end
+                    if not observados[m] then
+                        observados[m] = true
+                        -- ignora as animações que já estavam tocando quando começou a vigiar
+                        pcall(function()
+                            for _, t in ipairs(animator:GetPlayingAnimationTracks()) do vistos[t] = true end
+                        end)
+                        local cE = animator.AnimationPlayed:Connect(function(track)
+                            if vistos[track] then return end
+                            vistos[track] = true
+                            local ataque, nome = ehAnimacaoDeAtaque(track)
+                            if ataque then marcarEsquiva(nome) end
+                        end)
+                        table.insert(conexoesEsq, cE)
+                    end
+                    -- reforço: confere também as animações que estão tocando (o evento pode não disparar para animações do servidor)
+                    pcall(function()
+                        for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+                            if not vistos[t] then
+                                vistos[t] = true
+                                local ataque, nome = ehAnimacaoDeAtaque(t)
+                                if ataque then marcarEsquiva(nome) end
+                            end
+                        end
+                    end)
                 end
 
                 -- 2) Achou bicho: o personagem sai do barco e voa até ele. Acabou: volta pro barco e continua procurando.
@@ -6389,11 +6535,8 @@ do
                     if raizAlvo then
                         shared.CelestialEventoAlvo = true
                         esperado = nil
-                        -- Para o barco (senão ele continua indo para frente sozinho).
-                        if seatBarco then
-                            seatBarco.AssemblyLinearVelocity = Vector3.zero
-                            seatBarco.AssemblyAngularVelocity = Vector3.zero
-                        end
+                        -- Para e estaciona o barco (senão ele continua indo para frente ou sobe e desce sozinho).
+                        estacionarBarco()
                         if hum.SeatPart then
                             -- Ainda sentado no barco: solta do assento antes de ir até o bicho.
                             local assentoAtualEv = hum.SeatPart
@@ -6404,17 +6547,37 @@ do
                             setEvMsg("Parando o barco e saindo...", COR_AMARELO)
                             return
                         end
-                        local destino = raizAlvo.Position + Vector3.new(0, ALTURA_EV, 0)
+                        local ehTerror = string.find(nomeNormEv(alvoAtual.Name), "terrorshark", 1, true) ~= nil
+                        if ehTerror then vigiarTerror(alvoAtual) end
+                        local esquivando = ehTerror and os.clock() < esquivaAte
+                        local destino
+                        if esquivando then
+                            -- Terrorshark atacou: sobe bem alto (fora do alcance) e depois volta a atacar
+                            local altE = tonumber(shared.CelestialEsquivaAltura) or ALTURA_ESQUIVA
+                            destino = Vector3.new(root.Position.X, (yMar or raizAlvo.Position.Y) + altE, root.Position.Z)
+                        else
+                            -- Segue o bicho, mas nunca sobe demais (piranhas voadoras pulam alto e puxavam o boneco junto)
+                            local yDest = raizAlvo.Position.Y + ALTURA_EV
+                            if yMar then
+                                yDest = math.clamp(yDest, yMar + ALTURA_MIN_EV, yMar + ALTURA_MAX_EV)
+                            end
+                            destino = Vector3.new(raizAlvo.Position.X, yDest, raizAlvo.Position.Z)
+                        end
                         local falta = destino - root.Position
                         local distFalta = falta.Magnitude
                         local novaPos = root.Position
+                        local velocidade = esquivando and (VEL_EV * 2.5) or VEL_EV
                         if distFalta > 0.01 then
-                            novaPos = root.Position + falta.Unit * math.min(distFalta, VEL_EV * math.min(dt, 0.1))
+                            novaPos = root.Position + falta.Unit * math.min(distFalta, velocidade * math.min(dt, 0.1))
                         end
                         local cfR = root.CFrame
                         root.CFrame = CFrame.new(novaPos) * (cfR - cfR.Position)
                         root.AssemblyLinearVelocity = Vector3.zero
-                        setEvMsg("Matando: " .. alvoAtual.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                        if esquivando then
+                            setEvMsg("Esquivando do Terrorshark...", COR_AMARELO)
+                        else
+                            setEvMsg("Matando: " .. alvoAtual.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                        end
                         return
                     end
                     shared.CelestialEventoAlvo = nil
@@ -6425,6 +6588,7 @@ do
                     if hum.SeatPart ~= seatBarco then
                         -- Sem bicho por perto: volta para o piloto do barco.
                         esperado = nil
+                        estacionarBarco()
                         if os.clock() >= proxSentar then
                             proxSentar = os.clock() + 0.25
                             root.CFrame = seatBarco.CFrame * CFrame.new(0, 2.5, 0)
@@ -6433,6 +6597,8 @@ do
                         setEvMsg("Voltando para o barco...", COR_AMARELO)
                         return
                     end
+                    cfEstac = nil
+                    pcall(function() yMar = modeloBarcoRef:GetPivot().Position.Y end)
                     if shared.CelestialGateFindAtivo then
                         -- Auto Find Leviathan Gate está ligado e dirige o barco; aqui só espera um bicho aparecer.
                         esperado = nil
