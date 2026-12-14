@@ -7848,6 +7848,114 @@ do
         atualizarLista("")
     end)
 
+    ;(function() -- [DRAGONSTORM DIRETO] função própria (não consome o limite de 200 variáveis locais do escopo)
+        -- Dragonstorm atira sozinha: não depende de clique nem do valor Enabled da ferramenta.
+        local RSd = game:GetService("ReplicatedStorage")
+        local Data = {MaxOverheat = 3, Cooldown = 0, TotalOverheat = 0, Distance = 350, Shooting = false, LastActive = 0}
+        local okShoot, shootFn = pcall(function()
+            return getupvalue(require(RSd.Controllers.CombatController).Attack, 9)
+        end)
+        if not okShoot then shootFn = nil end
+
+        local function gerarValidator()
+            if not shootFn then return nil end
+            local v1 = getupvalue(shootFn, 15)
+            local v2 = getupvalue(shootFn, 13)
+            local v3 = getupvalue(shootFn, 16)
+            local v4 = getupvalue(shootFn, 17)
+            local v5 = getupvalue(shootFn, 14)
+            local v6 = getupvalue(shootFn, 12)
+            local v7 = getupvalue(shootFn, 18)
+            local v8 = v6 * v2
+            local v9 = (v5 * v2 + v6 * v1) % v3
+            v9 = (v9 * v3 + v8) % v4
+            v5 = math.floor(v9 / v3)
+            v6 = v9 - v5 * v3
+            v7 = v7 + 1
+            setupvalue(shootFn, 15, v1)
+            setupvalue(shootFn, 13, v2)
+            setupvalue(shootFn, 16, v3)
+            setupvalue(shootFn, 17, v4)
+            setupvalue(shootFn, 14, v5)
+            setupvalue(shootFn, 12, v6)
+            setupvalue(shootFn, 18, v7)
+            return math.floor(v9 / v4 * 16777215), v7
+        end
+
+        local function vivo(m)
+            local h = m and m:FindFirstChild("Humanoid")
+            return h ~= nil and h.Health > 0
+        end
+
+        shared.CelestialDragonstorm = function(Character, Tool, filtroAlvo, alvoDireto)
+            -- Trava de segurança: se "Shooting" ficou preso (erro no meio do loop), libera após 10s sem atividade
+            if Data.Shooting then
+                if (tick() - Data.LastActive) > 10 then
+                    Data.Shooting = false
+                    Data.TotalOverheat = 0
+                else
+                    return
+                end
+            end
+            local root = Character and Character:FindFirstChild("HumanoidRootPart")
+            if not root then return end
+
+            local alvo = nil
+            if alvoDireto then
+                local r = alvoDireto:FindFirstChild("HumanoidRootPart")
+                if r and vivo(alvoDireto) and (r.Position - root.Position).Magnitude <= Data.Distance then
+                    alvo = alvoDireto
+                end
+            else
+                local enemies = workspace:FindFirstChild("Enemies")
+                if not enemies then return end
+                local menor = math.huge
+                for _, m in ipairs(enemies:GetChildren()) do
+                    local r = m:FindFirstChild("HumanoidRootPart")
+                    if r and vivo(m) and (not filtroAlvo or filtroAlvo(m)) then
+                        local d = (r.Position - root.Position).Magnitude
+                        if d <= Data.Distance and d < menor then menor = d; alvo = m end
+                    end
+                end
+            end
+            if not alvo then return end
+            local parte = alvo:FindFirstChild("HumanoidRootPart")
+            if not parte then return end
+
+            local Modules = RSd:FindFirstChild("Modules")
+            local net = Modules and Modules:FindFirstChild("Net")
+            local reShoot = net and net:FindFirstChild("RE/ShootGunEvent")
+            local remotes = RSd:FindFirstChild("Remotes")
+            local gunValidator = remotes and remotes:FindFirstChild("Validator2")
+            if not reShoot then return end
+
+            Data.Shooting = true
+            Data.LastActive = tick()
+            -- pcall garante que o "Shooting" sempre volta para false, mesmo se der erro
+            pcall(function()
+                while Tool and Tool.Parent == Character and Data.TotalOverheat < Data.MaxOverheat do
+                    if parte and parte.Parent and vivo(parte.Parent) then
+                        Tool:SetAttribute("LocalTotalShots", (Tool:GetAttribute("LocalTotalShots") or 0) + 1)
+                        if gunValidator and shootFn then
+                            pcall(function() gunValidator:FireServer(gerarValidator()) end)
+                        end
+                        reShoot:FireServer(parte.Position, {parte})
+                        Data.TotalOverheat += task.wait(Data.Cooldown)
+                        Data.LastActive = tick()
+                    else
+                        break
+                    end
+                end
+                while Data.TotalOverheat > 0 do
+                    Data.TotalOverheat = math.clamp(Data.TotalOverheat - task.wait(), 0, Data.MaxOverheat)
+                    Data.LastActive = tick()
+                end
+            end)
+            Data.TotalOverheat = 0
+            Data.Shooting = false
+        end
+    end)() -- [DRAGONSTORM DIRETO] fim
+
     -- FUNÇÃO DE ATAQUE
     local AttackNoCoolDown = function(filtroAlvo, alvoDireto)
         local Character = player.Character
@@ -7857,6 +7965,11 @@ do
         local Hum = Character:FindFirstChildOfClass("Humanoid")
         if not Hum then return end
         if Hum.WalkSpeed == 0 then Hum.WalkSpeed = 16 end
+        -- Dragonstorm: ataque direto (sem clique), usa o módulo próprio de tiro com overheat
+        if Tool.Name == "Dragonstorm" and shared.CelestialDragonstorm then
+            task.spawn(shared.CelestialDragonstorm, Character, Tool, filtroAlvo, alvoDireto)
+            return
+        end
         local target = nil
         local shortest = math.huge
         if alvoDireto then
