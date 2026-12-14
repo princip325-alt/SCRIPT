@@ -5701,7 +5701,6 @@ do
         local gfAtivo = false
         local gfId = 0
         local gfConn = nil
-        local gfSharkConn = nil
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 16)
@@ -5738,7 +5737,6 @@ do
             gfAtivo = false
             gfId = gfId + 1
             if gfConn then gfConn:Disconnect(); gfConn = nil end
-            if gfSharkConn then gfSharkConn:Disconnect(); gfSharkConn = nil end
             if zerarVel and seatParada and seatParada.Parent then
                 local vz = seatParada.AssemblyLinearVelocity
                 seatParada.AssemblyLinearVelocity = Vector3.new(0, vz.Y, 0)
@@ -5825,11 +5823,6 @@ do
                 local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
                 -- A frente do barco vira aos poucos para a direção do movimento, sem dar voltas bruscas.
-                local baseMar = modelo:GetPivot().Position.Y
-                local alvoAltura = baseMar
-                local sharkPerto = false
-                local sharkDist = nil
-                local sharkProximoCheck = 0
                 local sentarProximoTry = 0
                 local esperado = nil
                 local function moverBarco(dirV, dt)
@@ -5847,40 +5840,18 @@ do
                     -- quando o barco fica para trás (o servidor puxando de volta) ou quando precisa virar.
                     esperado = esperado + headingAtual * velocidade * dt
                     local atraso = Vector3.new(esperado.X - cf.Position.X, 0, esperado.Z - cf.Position.Z)
-                    -- Subida/descida suave até a altura alvo (100 com Terror Shark perto, altura normal sem ele).
-                    local diffY = alvoAltura - cf.Position.Y
-                    local passoY = 0
-                    if math.abs(diffY) > 0.5 then
-                        passoY = math.sign(diffY) * math.min(math.abs(diffY), 100 * dt)
-                    end
                     local olhar = cf.LookVector
                     local frenteAtual = Vector3.new(olhar.X, 0, olhar.Z)
                     local precisaVirar = frenteAtual.Magnitude > 0.01 and frenteAtual.Unit:Dot(headingAtual) < 0.998
-                    if atraso.Magnitude > 4 or precisaVirar or passoY ~= 0 then
-                        local pos = Vector3.new(esperado.X, cf.Position.Y + passoY, esperado.Z)
+                    if atraso.Magnitude > 4 or precisaVirar then
+                        local pos = Vector3.new(esperado.X, cf.Position.Y, esperado.Z)
                         modelo:PivotTo(CFrame.lookAt(pos, pos + headingAtual))
                         esperado = pos
                     end
-                    -- Velocidade vertical acompanha a subida/descida, para a física do jogo não puxar o barco de volta.
+                    -- Velocidade vertical só compensa a gravidade.
                     local velY = workspace.Gravity * dt
-                    if passoY ~= 0 then velY = passoY / dt end
                     seat.AssemblyLinearVelocity = Vector3.new(headingAtual.X * velocidade, velY, headingAtual.Z * velocidade)
                     seat.AssemblyAngularVelocity = Vector3.zero
-                end
-                -- Rastreia o Terrorshark em qualquer lugar do workspace (Enemies, SeaBeasts ou outra pasta).
-                local sharksVivos = {}
-                local function registrarShark(obj)
-                    if obj:IsA("PVInstance") and string.find((string.lower(obj.Name):gsub("[%s_%-]", "")), "terrorshark", 1, true) then
-                        sharksVivos[obj] = true
-                    end
-                end
-                for _, d in ipairs(workspace:GetDescendants()) do registrarShark(d) end
-                if gfSharkConn then gfSharkConn:Disconnect() end
-                gfSharkConn = workspace.DescendantAdded:Connect(registrarShark)
-                local function textoShark(base)
-                    if sharkPerto then return "Terrorshark perto (" .. math.floor(sharkDist or 0) .. ") - barco subindo..." end
-                    if sharkDist then return base .. " | Terrorshark: " .. math.floor(sharkDist) end
-                    return base
                 end
                 gfConn = RunService.Stepped:Connect(function(_, dtS)
                     if not gfAtivo or gfId ~= meuId then return end
@@ -5901,31 +5872,14 @@ do
                         setGfMsg("Voltando para o piloto do barco...", Color3.fromRGB(255, 205, 90))
                         return
                     end
+                    if shared.CelestialEventoAlvo then
+                        -- Auto Fazer Eventos do Mar está matando um bicho: pausa a navegação e ressincroniza ao voltar.
+                        esperado = nil
+                        setGfMsg("Matando evento marítimo...", Color3.fromRGB(255, 205, 90))
+                        return
+                    end
                     local BSv = BS and BS.valor or 400
                     local posAgora = modelo:GetPivot().Position
-                    if os.clock() >= sharkProximoCheck then
-                        sharkProximoCheck = os.clock() + 0.5
-                        sharkPerto = false
-                        sharkDist = nil
-                        for m in pairs(sharksVivos) do
-                            if m.Parent then
-                                local okP, pShark = pcall(function()
-                                    local raiz = m:FindFirstChild("HumanoidRootPart")
-                                    if raiz and raiz:IsA("BasePart") then return raiz.Position end
-                                    if m:IsA("Model") and m.PrimaryPart then return m.PrimaryPart.Position end
-                                    return m:GetPivot().Position
-                                end)
-                                if okP and pShark then
-                                    local dShark = (pShark - posAgora).Magnitude
-                                    if not sharkDist or dShark < sharkDist then sharkDist = dShark end
-                                    if dShark < 500 then sharkPerto = true end
-                                end
-                            else
-                                sharksVivos[m] = nil
-                            end
-                        end
-                    end
-                    alvoAltura = sharkPerto and (baseMar + 100) or baseMar
                     local v = seat.AssemblyLinearVelocity
                     local alvo = acharPortaoLeviata()
                     if not alvo then
@@ -5939,7 +5893,7 @@ do
                             headingAtual = frente
                         end
                         moverBarco(buscaDir, dtS or 1 / 60)
-                        setGfMsg(textoShark("Procurando o portão no mar..."), Color3.fromRGB(255, 205, 90))
+                        setGfMsg("Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local pos = modelo:GetPivot().Position
@@ -5950,10 +5904,353 @@ do
                     end
                     local dir = plano.Unit
                     moverBarco(dir, dtS or 1 / 60)
-                    setGfMsg(textoShark("Indo para o portão..."), Color3.fromRGB(0, 220, 0))
+                    setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
                 end)
             end)
         end)
+    end
+
+    -- Auto Fazer Eventos do Mar: escolhe (com ✓) quais eventos matar e mata automaticamente.
+    do
+        local okEv, erroEv = pcall(function()
+            local EVENTOS = {
+                { nome = "Shark / Piranha", chaves = {"piranha", "shark"}, excluir = {"terrorshark"} },
+                { nome = "Ship Raid", chaves = {"piratebrigade", "grandbrigade", "pirateship", "enemyship", "fishboat", "fishcrew", "shipraid"} },
+                { nome = "Ghost Ship", chaves = {"ghostship", "ghostcrew", "ghostpirate"} },
+                { nome = "Sea Beast", chaves = {"seabeast"} },
+                { nome = "Terror Shark", chaves = {"terrorshark"} },
+            }
+            local ALTURA_EV = 30     -- fica 30 acima do bicho (fora do alcance das mordidas)
+            local VEL_EV = 300       -- velocidade de aproximação (studs/s)
+            local COR_AMARELO = Color3.fromRGB(255, 205, 90)
+            local COR_VERDE = Color3.fromRGB(150, 255, 150)
+            local selEv = {}
+
+            local molduraEv = criarMoldura(containerMar, 0, 140, "Auto Fazer Eventos do Mar")
+
+            local selBtn = Instance.new("TextButton", molduraEv)
+            selBtn.Size = UDim2.new(1, -20, 0, 30)
+            selBtn.Position = UDim2.new(0, 10, 0, 34)
+            selBtn.BackgroundColor3 = COR_CARD
+            selBtn.TextColor3 = COR_TEXTO
+            selBtn.Text = "Selecionar eventos ▼"
+            selBtn.Font = FONTE_TEXTO
+            selBtn.TextSize = 15
+            selBtn.TextTruncate = Enum.TextTruncate.AtEnd
+            selBtn.ZIndex = 3
+            Instance.new("UICorner", selBtn).CornerRadius = UDim.new(0, 6)
+            addWhiteStroke(selBtn)
+
+            local evBox, evToggleBtn = criarToggle(molduraEv)
+            local evCircle = evBox:FindFirstChild("Circle")
+            evBox.Position = UDim2.new(1, -15, 0, 92)
+            evToggleBtn.Position = UDim2.new(1, -15, 0, 92)
+
+            local evMsg = Instance.new("TextLabel", molduraEv)
+            evMsg.Size = UDim2.new(1, -20, 0, 16)
+            evMsg.Position = UDim2.new(0, 10, 0, 116)
+            evMsg.BackgroundTransparency = 1
+            evMsg.Text = "Selecione os eventos e ative"
+            evMsg.TextColor3 = COR_TEXTO_SUB
+            evMsg.Font = FONTE_TEXTO
+            evMsg.TextSize = 11
+            evMsg.TextXAlignment = Enum.TextXAlignment.Center
+
+            local function setEvMsg(txt, cor)
+                evMsg.Text = txt
+                evMsg.TextColor3 = cor or COR_TEXTO_SUB
+            end
+
+            local function setEvVisual(ativo)
+                TweenService:Create(evBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+                if evCircle then TweenService:Create(evCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+            end
+
+            -- Popup de seleção múltipla (mesmo padrão dos outros seletores).
+            local evPopup = Instance.new("Frame", gui)
+            evPopup.Name = "EventosMarPopup"
+            evPopup.Size = UDim2.new(0, 240, 0, 195)
+            evPopup.BackgroundColor3 = Color3.fromRGB(45, 30, 60)
+            evPopup.BorderSizePixel = 0
+            evPopup.Visible = false
+            evPopup.ZIndex = 9999
+            Instance.new("UICorner", evPopup).CornerRadius = UDim.new(0, 6)
+            addWhiteStroke(evPopup)
+
+            local evSearch = Instance.new("TextBox", evPopup)
+            evSearch.Size = UDim2.new(1, -12, 0, 30)
+            evSearch.Position = UDim2.new(0, 6, 0, 6)
+            evSearch.BackgroundColor3 = COR_CARD
+            evSearch.TextColor3 = COR_TEXTO
+            evSearch.PlaceholderText = " Pesquisar evento"
+            evSearch.PlaceholderColor3 = COR_TEXTO_SUB
+            evSearch.Text = ""
+            evSearch.Font = FONTE_TEXTO
+            evSearch.TextSize = 12
+            evSearch.ClearTextOnFocus = false
+            evSearch.ZIndex = 10000
+            Instance.new("UICorner", evSearch).CornerRadius = UDim.new(0, 6)
+
+            local evVoltar = Instance.new("TextButton", evPopup)
+            evVoltar.Size = UDim2.new(1, -12, 0, 28)
+            evVoltar.Position = UDim2.new(0, 6, 0, 42)
+            evVoltar.BackgroundColor3 = COR_CARD
+            evVoltar.Text = "‹ Voltar"
+            evVoltar.TextColor3 = COR_TEXTO
+            evVoltar.Font = FONTE_TEXTO
+            evVoltar.TextSize = 15
+            evVoltar.ZIndex = 10000
+            Instance.new("UICorner", evVoltar).CornerRadius = UDim.new(0, 6)
+
+            local evLista = Instance.new("ScrollingFrame", evPopup)
+            evLista.Size = UDim2.new(1, -10, 0, 118)
+            evLista.Position = UDim2.new(0, 6, 0, 74)
+            evLista.BackgroundTransparency = 1
+            evLista.BorderSizePixel = 0
+            evLista.ScrollBarThickness = 2
+            evLista.ZIndex = 10000
+            evLista.CanvasSize = UDim2.new(0, 0, 0, 0)
+            evLista.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            Instance.new("UIListLayout", evLista).Padding = UDim.new(0, 4)
+            aplicarPadraoDropdownIdiomas(evPopup, evSearch, evVoltar, evLista, "Pesquisar eventos...")
+            evVoltar.TextSize = 15
+            evLista.ScrollingDirection = Enum.ScrollingDirection.Y
+            evLista.ElasticBehavior = Enum.ElasticBehavior.Never
+
+            local function atualizarTextoSel()
+                local n = 0
+                for i = 1, #EVENTOS do if selEv[i] then n = n + 1 end end
+                if n == 0 then
+                    selBtn.Text = "Selecionar eventos ▼"
+                    selBtn.TextColor3 = COR_TEXTO
+                else
+                    selBtn.Text = n .. " selecionado(s) ▼"
+                    selBtn.TextColor3 = COR_VERDE
+                end
+            end
+
+            local function atualizarListaEv(filtro)
+                for _, c in ipairs(evLista:GetChildren()) do
+                    if c:IsA("TextButton") then c:Destroy() end
+                end
+                filtro = string.lower(filtro or "")
+                for i, ev in ipairs(EVENTOS) do
+                    if string.find(string.lower(ev.nome), filtro, 1, true) then
+                        local item = Instance.new("TextButton", evLista)
+                        item.Size = UDim2.new(1, 0, 0, 30)
+                        item.BackgroundColor3 = Color3.fromRGB(60, 40, 80)
+                        item.Text = (selEv[i] and "✓  " or "      ") .. ev.nome
+                        item.TextColor3 = selEv[i] and COR_VERDE or COR_TEXTO
+                        item.Font = FONTE_TEXTO
+                        item.TextSize = 15
+                        item.TextXAlignment = Enum.TextXAlignment.Left
+                        item.TextTruncate = Enum.TextTruncate.AtEnd
+                        item.ZIndex = 10001
+                        Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
+                        Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+                        item.MouseButton1Click:Connect(function()
+                            vibrar()
+                            selEv[i] = not selEv[i]
+                            item.Text = (selEv[i] and "✓  " or "      ") .. ev.nome
+                            item.TextColor3 = selEv[i] and COR_VERDE or COR_TEXTO
+                            atualizarTextoSel()
+                        end)
+                    end
+                end
+            end
+
+            selBtn.MouseButton1Click:Connect(function()
+                vibrar()
+                if evPopup.Visible then
+                    evPopup.Visible = false
+                    evSearch.Text = ""
+                else
+                    atualizarListaEv("")
+                    evPopup.Visible = true
+                end
+            end)
+            evVoltar.MouseButton1Click:Connect(function()
+                vibrar()
+                evPopup.Visible = false
+                evSearch.Text = ""
+            end)
+            evSearch:GetPropertyChangedSignal("Text"):Connect(function()
+                atualizarListaEv(evSearch.Text)
+            end)
+
+            -- ===== Lógica =====
+            local ativoEv = false
+            local idEv = 0
+            local connEv = nil
+
+            local function nomeNormEv(n)
+                return (string.lower(tostring(n or "")):gsub("[%s_%-]", ""))
+            end
+
+            local function casaEvento(norm, ev)
+                if ev.excluir then
+                    for _, x in ipairs(ev.excluir) do
+                        if string.find(norm, x, 1, true) then return false end
+                    end
+                end
+                for _, k in ipairs(ev.chaves) do
+                    if string.find(norm, k, 1, true) then return true end
+                end
+                return false
+            end
+
+            -- Procura o bicho vivo mais perto, dos eventos marcados (Enemies, SeaBeasts e direto no workspace).
+            local function acharAlvoEv(posRef)
+                local Jogadores = game:GetService("Players")
+                local melhor, melhorDist = nil, math.huge
+                local pastas = {}
+                local pEnemies = workspace:FindFirstChild("Enemies")
+                local pSeaBeasts = workspace:FindFirstChild("SeaBeasts")
+                if pEnemies then table.insert(pastas, pEnemies) end
+                if pSeaBeasts then table.insert(pastas, pSeaBeasts) end
+                table.insert(pastas, workspace)
+                for _, pasta in ipairs(pastas) do
+                    for _, m in ipairs(pasta:GetChildren()) do
+                        if m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then
+                            local hAlvo = m:FindFirstChildOfClass("Humanoid")
+                            local rAlvo = m:FindFirstChild("HumanoidRootPart")
+                            if hAlvo and rAlvo and hAlvo.Health > 0 then
+                                local norm = nomeNormEv(m.Name)
+                                local casou = false
+                                for i, ev in ipairs(EVENTOS) do
+                                    if selEv[i] and casaEvento(norm, ev) then casou = true end
+                                end
+                                if casou then
+                                    local d = (rAlvo.Position - posRef).Magnitude
+                                    if d < melhorDist then melhor = m; melhorDist = d end
+                                end
+                            end
+                        end
+                    end
+                end
+                return melhor
+            end
+
+            local function pararEv(msg)
+                ativoEv = false
+                idEv = idEv + 1
+                if connEv then connEv:Disconnect(); connEv = nil end
+                shared.CelestialEventoAlvo = nil
+                local c = player.Character
+                local ferr = c and c:FindFirstChildOfClass("Tool")
+                if ferr then ferr.Enabled = true end
+                setEvVisual(false)
+                setEvMsg(msg or "Auto Fazer Eventos do Mar desligado")
+            end
+
+            evToggleBtn.MouseButton1Click:Connect(function()
+                vibrar()
+                if ativoEv then
+                    pararEv()
+                    return
+                end
+                local algum = false
+                for i = 1, #EVENTOS do if selEv[i] then algum = true end end
+                if not algum then
+                    setEvMsg("Selecione ao menos um evento", Color3.fromRGB(255, 120, 120))
+                    return
+                end
+                ativoEv = true
+                idEv = idEv + 1
+                local meuId = idEv
+                setEvVisual(true)
+                setEvMsg("Procurando eventos marítimos...", COR_AMARELO)
+                shared.CelestialEventoAlvo = nil
+                local alvoAtual = nil
+                local proxBusca = 0
+
+                -- Movimento: chega perto do bicho (no barco, se estiver sentado; senão, o personagem).
+                connEv = RunService.Heartbeat:Connect(function(dt)
+                    if not ativoEv or idEv ~= meuId then return end
+                    local char = player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    local root = char and char:FindFirstChild("HumanoidRootPart")
+                    if not hum or not root then
+                        shared.CelestialEventoAlvo = nil
+                        return
+                    end
+                    local assento = hum.SeatPart
+                    local modeloBarco = nil
+                    if assento and assento:IsA("VehicleSeat") then modeloBarco = modeloDoBarco(assento) end
+                    local posBase = modeloBarco and modeloBarco:GetPivot().Position or root.Position
+                    local vivo = false
+                    if alvoAtual and alvoAtual.Parent then
+                        local hA = alvoAtual:FindFirstChildOfClass("Humanoid")
+                        vivo = hA ~= nil and hA.Health > 0
+                    end
+                    if not vivo or os.clock() >= proxBusca then
+                        proxBusca = os.clock() + 0.3
+                        alvoAtual = acharAlvoEv(posBase)
+                    end
+                    local raizAlvo = alvoAtual and alvoAtual:FindFirstChild("HumanoidRootPart")
+                    if not raizAlvo then
+                        shared.CelestialEventoAlvo = nil
+                        setEvMsg("Procurando eventos marítimos...", COR_AMARELO)
+                        return
+                    end
+                    shared.CelestialEventoAlvo = true
+                    local destino = raizAlvo.Position + Vector3.new(0, ALTURA_EV, 0)
+                    local falta = destino - posBase
+                    local distFalta = falta.Magnitude
+                    local novaPos = posBase
+                    if distFalta > 0.01 then
+                        novaPos = posBase + falta.Unit * math.min(distFalta, VEL_EV * math.min(dt, 0.1))
+                    end
+                    if modeloBarco then
+                        local cf = modeloBarco:GetPivot()
+                        modeloBarco:PivotTo(CFrame.new(novaPos) * (cf - cf.Position))
+                        assento.AssemblyLinearVelocity = Vector3.zero
+                        assento.AssemblyAngularVelocity = Vector3.zero
+                    else
+                        local cfR = root.CFrame
+                        root.CFrame = CFrame.new(novaPos) * (cfR - cfR.Position)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                    end
+                    setEvMsg("Matando: " .. alvoAtual.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                end)
+
+                -- Ataque: mesmo ataque do Kill Aura, mirando só no bicho escolhido.
+                task.spawn(function()
+                    while ativoEv and idEv == meuId do
+                        pcall(function()
+                            local alvo = alvoAtual
+                            if not alvo or not alvo.Parent then return end
+                            local atacar = shared.CelestialAtacarAlvo
+                            if not atacar then
+                                setEvMsg("Ataque indisponível (aba MULTI FARM não carregou)", Color3.fromRGB(255, 120, 120))
+                                return
+                            end
+                            local char = player.Character
+                            local hum = char and char:FindFirstChildOfClass("Humanoid")
+                            if not char or not hum then return end
+                            local ferr = char:FindFirstChildOfClass("Tool")
+                            if _G.TipoArma and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
+                                for _, tool in ipairs(player.Backpack:GetChildren()) do
+                                    if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
+                                        hum:EquipTool(tool)
+                                        break
+                                    end
+                                end
+                            end
+                            ferr = char:FindFirstChildOfClass("Tool")
+                            if not ferr then
+                                setEvMsg("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", Color3.fromRGB(255, 120, 120))
+                                return
+                            end
+                            ferr.Enabled = false
+                            atacar(nil, alvo)
+                        end)
+                        task.wait(0.1)
+                    end
+                end)
+            end)
+        end)
+        if not okEv then warn("[Celestial] Auto Fazer Eventos do Mar: " .. tostring(erroEv)) end
     end
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
@@ -6861,7 +7158,7 @@ do
 
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1432)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1582)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
@@ -7420,7 +7717,7 @@ do
     end)
 
     -- FUNÇÃO DE ATAQUE
-    local AttackNoCoolDown = function(filtroAlvo)
+    local AttackNoCoolDown = function(filtroAlvo, alvoDireto)
         local Character = player.Character
         if not Character then return end
         local Tool = Character:FindFirstChildOfClass("Tool")
@@ -7428,19 +7725,29 @@ do
         local Hum = Character:FindFirstChildOfClass("Humanoid")
         if not Hum then return end
         if Hum.WalkSpeed == 0 then Hum.WalkSpeed = 16 end
-        local enemies = workspace:FindFirstChild("Enemies")
-        if not enemies then return end
         local target = nil
         local shortest = math.huge
-        for _, v1 in ipairs(enemies:GetChildren()) do
-            local Humanoid = v1:FindFirstChild("Humanoid")
-            local HumanoidRootPart = v1:FindFirstChild("HumanoidRootPart")
-            if Humanoid and HumanoidRootPart and Humanoid.Health > 0
-                and (not filtroAlvo or filtroAlvo(v1)) then
-                local charRoot = Character:FindFirstChild("HumanoidRootPart")
-                if not charRoot then return end
-                local dist = (HumanoidRootPart.Position - charRoot.Position).Magnitude
-                if dist <= 60 and dist < shortest then shortest = dist; target = v1 end
+        if alvoDireto then
+            -- Alvo escolhido de fora (Auto Fazer Eventos do Mar): ataca só ele, se estiver ao alcance.
+            local hDireto = alvoDireto:FindFirstChild("Humanoid")
+            local rDireto = alvoDireto:FindFirstChild("HumanoidRootPart")
+            local cDireto = Character:FindFirstChild("HumanoidRootPart")
+            if hDireto and rDireto and cDireto and hDireto.Health > 0 and (rDireto.Position - cDireto.Position).Magnitude <= 60 then
+                target = alvoDireto
+            end
+        else
+            local enemies = workspace:FindFirstChild("Enemies")
+            if not enemies then return end
+            for _, v1 in ipairs(enemies:GetChildren()) do
+                local Humanoid = v1:FindFirstChild("Humanoid")
+                local HumanoidRootPart = v1:FindFirstChild("HumanoidRootPart")
+                if Humanoid and HumanoidRootPart and Humanoid.Health > 0
+                    and (not filtroAlvo or filtroAlvo(v1)) then
+                    local charRoot = Character:FindFirstChild("HumanoidRootPart")
+                    if not charRoot then return end
+                    local dist = (HumanoidRootPart.Position - charRoot.Position).Magnitude
+                    if dist <= 60 and dist < shortest then shortest = dist; target = v1 end
+                end
             end
         end
         if not target then return end
@@ -7492,6 +7799,7 @@ do
         end
         Tool.Enabled = false 
     end
+    shared.CelestialAtacarAlvo = AttackNoCoolDown -- usado pelo Auto Fazer Eventos do Mar (aba Sea Event)
 
     -- KILL AURA
  local molduraAura = criarMoldura(contMulti, 0, 60, "KILL AURA")
