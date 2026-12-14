@@ -1138,6 +1138,110 @@ do
     end
 end
 
+-- ===================== ABA ADMIN: COPIAR CONSOLE =====================
+do
+    local contAdmin = frame:FindFirstChild("ContainerAba_admin")
+    if contAdmin then
+        local LogServ = game:GetService("LogService")
+        local buffer = {} -- reserva: guarda as mensagens desde que o script abriu (caso GetLogHistory não exista)
+        pcall(function()
+            Cx(LogServ.MessageOut, function(msg, tp)
+                buffer[#buffer + 1] = {os.time(), tp, tostring(msg)}
+                if #buffer > 3000 then table.remove(buffer, 1) end
+            end)
+        end)
+
+        local function nomeTipo(tp)
+            if tp == Enum.MessageType.MessageError then return "ERRO" end
+            if tp == Enum.MessageType.MessageWarning then return "AVISO" end
+            if tp == Enum.MessageType.MessageInfo then return "INFO" end
+            return "OUT"
+        end
+
+        -- Junta as linhas do console (opcionalmente só as que contêm o texto "filtro")
+        local function coletar(filtro)
+            local linhas = {}
+            local function add(t, tp, m)
+                if filtro and not string.find(m, filtro, 1, true) then return end
+                if #m > 2000 then m = string.sub(m, 1, 2000) .. " ...(cortado)" end
+                linhas[#linhas + 1] = "[" .. os.date("%H:%M:%S", t) .. "] [" .. nomeTipo(tp) .. "] " .. m
+            end
+            local ok, hist = pcall(function() return LogServ:GetLogHistory() end)
+            if ok and type(hist) == "table" and #hist > 0 then
+                for _, e in ipairs(hist) do
+                    add(tonumber(e.timestamp) or os.time(), e.messageType, tostring(e.message))
+                end
+            else
+                for _, e in ipairs(buffer) do add(e[1], e[2], e[3]) end
+            end
+            return table.concat(linhas, "\n"), #linhas
+        end
+
+        local moldura = criarMoldura(contAdmin, 185, 175, "Copiar Console")
+
+        local desc = Instance.new("TextLabel", moldura)
+        desc.Size = UDim2.new(1, -20, 0, 28)
+        desc.Position = UDim2.new(0, 10, 0, 28)
+        desc.BackgroundTransparency = 1
+        desc.Text = "Copia as mensagens do console (F9) para a área de transferência."
+        desc.TextColor3 = COR_TEXTO_SUB
+        desc.Font = FONTE_TEXTO
+        desc.TextSize = 11
+        desc.TextWrapped = true
+        desc.TextXAlignment = Enum.TextXAlignment.Left
+
+        local msg = Instance.new("TextLabel", moldura)
+        msg.Size = UDim2.new(1, -20, 0, 30)
+        msg.Position = UDim2.new(0, 10, 0, 138)
+        msg.BackgroundTransparency = 1
+        msg.Text = ""
+        msg.TextColor3 = COR_TEXTO
+        msg.Font = FONTE_TEXTO
+        msg.TextSize = 11
+        msg.TextWrapped = true
+        msg.TextXAlignment = Enum.TextXAlignment.Center
+
+        local function criarBotao(y, texto, filtro)
+            local btn = Instance.new("TextButton", moldura)
+            btn.Size = UDim2.new(1, -20, 0, 34)
+            btn.Position = UDim2.new(0, 10, 0, y)
+            btn.BackgroundColor3 = COR_BOTAO_ATIVO
+            btn.Text = texto
+            btn.TextColor3 = COR_TEXTO
+            btn.Font = FONTE_TITULO
+            btn.TextSize = 13
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+            addWhiteStroke(btn)
+            btn.MouseButton1Click:Connect(function()
+                vibrar()
+                local copiar = setclipboard or toclipboard or set_clipboard
+                if not copiar then
+                    msg.TextColor3 = COR_ALERTA
+                    msg.Text = "Seu executor não tem função de copiar."
+                    return
+                end
+                local texto2, qtd = coletar(filtro)
+                if qtd == 0 then
+                    msg.TextColor3 = COR_ALERTA
+                    msg.Text = "Nenhuma mensagem encontrada."
+                    return
+                end
+                local okc = pcall(copiar, texto2)
+                if okc then
+                    msg.TextColor3 = Color3.fromRGB(0, 220, 0)
+                    msg.Text = "Copiado! " .. qtd .. " linhas."
+                else
+                    msg.TextColor3 = COR_ALERTA
+                    msg.Text = "Falha ao copiar."
+                end
+            end)
+        end
+
+        criarBotao(60, "📋 Copiar console inteiro", nil)
+        criarBotao(98, "📋 Copiar só [Celestial]", "[Celestial")
+    end
+end
+
 -- ===================== IDIOMAS / TRADUÇÃO AUTOMÁTICA =====================
 do
     local contIdiomas = frame:FindFirstChild("ContainerAba_idiomas")
@@ -7873,6 +7977,22 @@ do
         end
 
         -- Diagnóstico: lista no console os upvalues da função Attack do CombatController
+        -- e mostra, em UMA linha só, o conteúdo da função candidata (a que tem mais upvalues numéricos)
+        local function detalhar(f, rotulo)
+            local partes = {}
+            for j = 1, 40 do
+                local okn, n = pcall(getupvalue, f, j)
+                if not okn then break end
+                local t = typeof(n)
+                if t == "number" then
+                    partes[#partes + 1] = j .. "=" .. tostring(n)
+                else
+                    partes[#partes + 1] = j .. ":" .. t
+                end
+            end
+            print("[Celestial] Dragonstorm DIAG " .. rotulo .. " -> " .. table.concat(partes, " | "))
+        end
+
         local function diagnostico()
             local okc, ctrl = pcall(function() return require(RSd.Controllers.CombatController) end)
             local atk = okc and ctrl and ctrl.Attack
@@ -7881,6 +8001,7 @@ do
                 return
             end
             print("[Celestial] Dragonstorm DIAG: upvalues de CombatController.Attack:")
+            local melhor, melhorIdx, melhorNums = nil, nil, -1
             for i = 1, 60 do
                 local okv, v = pcall(getupvalue, atk, i)
                 if not okv then break end
@@ -7892,8 +8013,12 @@ do
                         if okn and type(n) == "number" then nums = nums + 1 end
                     end
                     linha = linha .. " (upvalues numéricos: " .. nums .. ", 12..18 numéricos: " .. tostring(funcaoValida(v)) .. ")"
+                    if nums > melhorNums then melhor, melhorIdx, melhorNums = v, i, nums end
                 end
                 print(linha)
+            end
+            if melhor then
+                detalhar(melhor, "função do upvalue " .. melhorIdx)
             end
         end
         shared.CelestialDragonstormDiag = diagnostico
