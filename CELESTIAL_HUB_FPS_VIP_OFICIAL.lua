@@ -607,6 +607,14 @@ do -- escopo limitado: não cria variáveis locais extras no topo do script
             end
         end
     end)
+    -- Reinicia a tentativa de carregar a imagem (usado quando o usuário escolhe "Modo com imagem")
+    shared.CelestialReiniciarIcone = function()
+        indiceImg = 1
+        iconeOpen.Image = candidatos[1]
+        tempoImg = os.clock()
+        falhouAntes = false
+        shared.CelestialIconeFalhou = false
+    end
 end
 
 -- Botão original com texto (fica disponível quando a opção de imagem estiver desligada)
@@ -2307,6 +2315,9 @@ do
     local function escolherEstilo(usarImagem)
         vibrar()
         shared.CelestialUsarImagemBotao = usarImagem
+        if usarImagem and shared.CelestialReiniciarIcone then
+            shared.CelestialReiniciarIcone()
+        end
         atualizarEstilo()
         if shared.CelestialAtualizarBotoes then
             shared.CelestialAtualizarBotoes(shared.CelestialBotoesLiberados == true)
