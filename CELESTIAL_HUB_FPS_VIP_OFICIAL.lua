@@ -575,7 +575,7 @@ do -- escopo limitado: não cria variáveis locais extras no topo do script
     iconeOpen.Size = UDim2.new(1, 0, 1, 0)
     iconeOpen.BackgroundTransparency = 1
     iconeOpen.ZIndex = 51
-    iconeOpen.Image = "rbxassetid://82912832199380"
+    iconeOpen.Image = "rbxassetid://73451900165763"
     iconeOpen.ScaleType = Enum.ScaleType.Fit
     Instance.new("UICorner", iconeOpen).CornerRadius = UDim.new(0, 12)
     local bordaOpen = Instance.new("UIStroke", openBtn)
