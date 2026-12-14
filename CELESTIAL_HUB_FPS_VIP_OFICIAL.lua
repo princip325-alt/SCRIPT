@@ -5735,6 +5735,7 @@ do
 
         local function pararGateFind(msg, zerarVel, seatParada)
             gfAtivo = false
+            shared.CelestialGateFindAtivo = false
             gfId = gfId + 1
             if gfConn then gfConn:Disconnect(); gfConn = nil end
             if zerarVel and seatParada and seatParada.Parent then
@@ -5781,6 +5782,7 @@ do
                 return
             end
             gfAtivo = true
+            shared.CelestialGateFindAtivo = true
             gfId = gfId + 1
             local meuId = gfId
             setGfVisual(true)
@@ -5861,6 +5863,12 @@ do
                         return
                     end
                     if not h then return end
+                    if shared.CelestialEventoAlvo then
+                        -- Auto Fazer Eventos do Mar está matando um bicho: pausa a navegação e ressincroniza ao voltar.
+                        esperado = nil
+                        setGfMsg("Matando evento marítimo...", Color3.fromRGB(255, 205, 90))
+                        return
+                    end
                     if h.SeatPart ~= seat then
                         -- Saiu do piloto: volta o personagem pro assento e continua procurando.
                         local rootVolta = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
@@ -5870,12 +5878,6 @@ do
                             pcall(function() seat:Sit(h) end)
                         end
                         setGfMsg("Voltando para o piloto do barco...", Color3.fromRGB(255, 205, 90))
-                        return
-                    end
-                    if shared.CelestialEventoAlvo then
-                        -- Auto Fazer Eventos do Mar está matando um bicho: pausa a navegação e ressincroniza ao voltar.
-                        esperado = nil
-                        setGfMsg("Matando evento marítimo...", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local BSv = BS and BS.valor or 400
@@ -6037,10 +6039,11 @@ do
                 for i, ev in ipairs(EVENTOS) do
                     if string.find(string.lower(ev.nome), filtro, 1, true) then
                         local item = Instance.new("TextButton", evLista)
+                        item.RichText = true
                         item.Size = UDim2.new(1, 0, 0, 30)
                         item.BackgroundColor3 = Color3.fromRGB(60, 40, 80)
-                        item.Text = (selEv[i] and "✓  " or "      ") .. ev.nome
-                        item.TextColor3 = selEv[i] and COR_VERDE or COR_TEXTO
+                        item.Text = selEv[i] and ("<s>" .. ev.nome .. "</s>") or ev.nome
+                        item.TextColor3 = COR_TEXTO
                         item.Font = FONTE_TEXTO
                         item.TextSize = 15
                         item.TextXAlignment = Enum.TextXAlignment.Left
@@ -6051,8 +6054,7 @@ do
                         item.MouseButton1Click:Connect(function()
                             vibrar()
                             selEv[i] = not selEv[i]
-                            item.Text = (selEv[i] and "✓  " or "      ") .. ev.nome
-                            item.TextColor3 = selEv[i] and COR_VERDE or COR_TEXTO
+                            item.Text = selEv[i] and ("<s>" .. ev.nome .. "</s>") or ev.nome
                             atualizarTextoSel()
                         end)
                     end
@@ -6143,6 +6145,44 @@ do
                 setEvMsg(msg or "Auto Fazer Eventos do Mar desligado")
             end
 
+            -- Garante que o personagem esteja sentado num barco: se não tiver barco, compra o selecionado
+            -- (Auto Comprar Barco, perto do Boat Dealer) e senta. Devolve o assento ou nil.
+            local function garantirBarcoEv(meuId)
+                local function assentoDoBarco()
+                    local c = player.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid")
+                    local s = h and h.SeatPart
+                    if s and s:IsA("VehicleSeat") and modeloDoBarco(s) then return s end
+                    return nil
+                end
+                local seat = assentoDoBarco()
+                if seat then return seat end
+                local temBarco = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                if not temBarco then
+                    setEvMsg("Comprando o barco...", COR_AMARELO)
+                    local comprou = shared.CelestialComprarBarco and shared.CelestialComprarBarco()
+                    if not ativoEv or idEv ~= meuId then return nil end
+                    if not comprou then return nil end
+                end
+                setEvMsg("Sentando no barco...", COR_AMARELO)
+                local inicio = os.clock()
+                while ativoEv and idEv == meuId and os.clock() - inicio < 8 do
+                    seat = assentoDoBarco()
+                    if seat then return seat end
+                    local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                    local seatB = boat and boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                    local c = player.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid")
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if seatB and r and h then
+                        r.CFrame = seatB.CFrame * CFrame.new(0, 2.5, 0)
+                        pcall(function() seatB:Sit(h) end)
+                    end
+                    task.wait(0.25)
+                end
+                return assentoDoBarco()
+            end
+
             evToggleBtn.MouseButton1Click:Connect(function()
                 vibrar()
                 if ativoEv then
@@ -6159,14 +6199,62 @@ do
                 idEv = idEv + 1
                 local meuId = idEv
                 setEvVisual(true)
-                setEvMsg("Procurando eventos marítimos...", COR_AMARELO)
+                setEvMsg("Preparando...", COR_AMARELO)
                 shared.CelestialEventoAlvo = nil
                 local alvoAtual = nil
                 local proxBusca = 0
+                local preparando = true
+                local seatBarco, modeloBarcoRef = nil, nil
+                local proxSentar = 0
+                local VEL_BUSCA = 400
+                local headingAtual, dtSuave, esperado, buscaDir = nil, nil, nil, nil
 
-                -- Movimento: chega perto do bicho (no barco, se estiver sentado; senão, o personagem).
+                -- 1) Compra o barco (se não tiver), senta e fica pronto para procurar eventos.
+                task.spawn(function()
+                    local seat = garantirBarcoEv(meuId)
+                    if not ativoEv or idEv ~= meuId then return end
+                    if seat then
+                        seatBarco = seat
+                        modeloBarcoRef = modeloDoBarco(seat)
+                        local BS = shared.CelestialBarcoShared
+                        if BS then
+                            BS.valor = VEL_BUSCA
+                            BS.ativo = true
+                        end
+                    else
+                        setEvMsg("Sem barco (selecione em Auto Comprar Barco). Só matando eventos.", Color3.fromRGB(255, 120, 120))
+                    end
+                    preparando = false
+                end)
+
+                -- Navega em linha reta pelo mar procurando eventos (mesmo método do Auto Find Leviathan Gate).
+                local function navegarBarco(dirV, dtN)
+                    dtN = math.min(dtN, 0.05)
+                    dtSuave = dtSuave and (dtSuave * 0.85 + dtN * 0.15) or dtN
+                    local dS = dtSuave
+                    if not headingAtual then headingAtual = dirV end
+                    local mistura = headingAtual:Lerp(dirV, math.min(1, dS * 4))
+                    if mistura.Magnitude > 0.001 then headingAtual = mistura.Unit end
+                    local cf = modeloBarcoRef:GetPivot()
+                    if not esperado then esperado = cf.Position end
+                    esperado = esperado + headingAtual * VEL_BUSCA * dS
+                    local atraso = Vector3.new(esperado.X - cf.Position.X, 0, esperado.Z - cf.Position.Z)
+                    local olhar = cf.LookVector
+                    local frenteAtual = Vector3.new(olhar.X, 0, olhar.Z)
+                    local precisaVirar = frenteAtual.Magnitude > 0.01 and frenteAtual.Unit:Dot(headingAtual) < 0.998
+                    if atraso.Magnitude > 4 or precisaVirar then
+                        local pos = Vector3.new(esperado.X, cf.Position.Y, esperado.Z)
+                        modeloBarcoRef:PivotTo(CFrame.lookAt(pos, pos + headingAtual))
+                        esperado = pos
+                    end
+                    seatBarco.AssemblyLinearVelocity = Vector3.new(headingAtual.X * VEL_BUSCA, workspace.Gravity * dS, headingAtual.Z * VEL_BUSCA)
+                    seatBarco.AssemblyAngularVelocity = Vector3.zero
+                end
+
+                -- 2) Achou bicho: o personagem sai do barco e voa até ele. Acabou: volta pro barco e continua procurando.
                 connEv = RunService.Heartbeat:Connect(function(dt)
                     if not ativoEv or idEv ~= meuId then return end
+                    if preparando then return end
                     local char = player.Character
                     local hum = char and char:FindFirstChildOfClass("Humanoid")
                     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -6174,10 +6262,10 @@ do
                         shared.CelestialEventoAlvo = nil
                         return
                     end
-                    local assento = hum.SeatPart
-                    local modeloBarco = nil
-                    if assento and assento:IsA("VehicleSeat") then modeloBarco = modeloDoBarco(assento) end
-                    local posBase = modeloBarco and modeloBarco:GetPivot().Position or root.Position
+                    if seatBarco and (not seatBarco.Parent or not modeloBarcoRef or not modeloBarcoRef.Parent) then
+                        seatBarco, modeloBarcoRef = nil, nil
+                    end
+                    local posBase = root.Position
                     local vivo = false
                     if alvoAtual and alvoAtual.Parent then
                         local hA = alvoAtual:FindFirstChildOfClass("Humanoid")
@@ -6188,30 +6276,60 @@ do
                         alvoAtual = acharAlvoEv(posBase)
                     end
                     local raizAlvo = alvoAtual and alvoAtual:FindFirstChild("HumanoidRootPart")
-                    if not raizAlvo then
-                        shared.CelestialEventoAlvo = nil
-                        setEvMsg("Procurando eventos marítimos...", COR_AMARELO)
-                        return
-                    end
-                    shared.CelestialEventoAlvo = true
-                    local destino = raizAlvo.Position + Vector3.new(0, ALTURA_EV, 0)
-                    local falta = destino - posBase
-                    local distFalta = falta.Magnitude
-                    local novaPos = posBase
-                    if distFalta > 0.01 then
-                        novaPos = posBase + falta.Unit * math.min(distFalta, VEL_EV * math.min(dt, 0.1))
-                    end
-                    if modeloBarco then
-                        local cf = modeloBarco:GetPivot()
-                        modeloBarco:PivotTo(CFrame.new(novaPos) * (cf - cf.Position))
-                        assento.AssemblyLinearVelocity = Vector3.zero
-                        assento.AssemblyAngularVelocity = Vector3.zero
-                    else
+                    if raizAlvo then
+                        shared.CelestialEventoAlvo = true
+                        esperado = nil
+                        if hum.SeatPart then
+                            -- Ainda sentado no barco: sai do assento antes de ir até o bicho.
+                            hum.Sit = false
+                            hum.Jump = true
+                            setEvMsg("Saindo do barco...", COR_AMARELO)
+                            return
+                        end
+                        local destino = raizAlvo.Position + Vector3.new(0, ALTURA_EV, 0)
+                        local falta = destino - root.Position
+                        local distFalta = falta.Magnitude
+                        local novaPos = root.Position
+                        if distFalta > 0.01 then
+                            novaPos = root.Position + falta.Unit * math.min(distFalta, VEL_EV * math.min(dt, 0.1))
+                        end
                         local cfR = root.CFrame
                         root.CFrame = CFrame.new(novaPos) * (cfR - cfR.Position)
                         root.AssemblyLinearVelocity = Vector3.zero
+                        setEvMsg("Matando: " .. alvoAtual.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                        return
                     end
-                    setEvMsg("Matando: " .. alvoAtual.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                    shared.CelestialEventoAlvo = nil
+                    if not seatBarco then
+                        setEvMsg("Procurando eventos marítimos...", COR_AMARELO)
+                        return
+                    end
+                    if hum.SeatPart ~= seatBarco then
+                        -- Sem bicho por perto: volta para o piloto do barco.
+                        esperado = nil
+                        if os.clock() >= proxSentar then
+                            proxSentar = os.clock() + 0.25
+                            root.CFrame = seatBarco.CFrame * CFrame.new(0, 2.5, 0)
+                            pcall(function() seatBarco:Sit(hum) end)
+                        end
+                        setEvMsg("Voltando para o barco...", COR_AMARELO)
+                        return
+                    end
+                    if shared.CelestialGateFindAtivo then
+                        -- Auto Find Leviathan Gate está ligado e dirige o barco; aqui só espera um bicho aparecer.
+                        esperado = nil
+                        setEvMsg("Procurando o portão (eventos em espera)...", COR_AMARELO)
+                        return
+                    end
+                    if not buscaDir then
+                        local olhar = modeloBarcoRef:GetPivot().LookVector
+                        local frente = Vector3.new(olhar.X, 0, olhar.Z)
+                        if frente.Magnitude < 0.01 then frente = Vector3.new(0, 0, -1) end
+                        buscaDir = frente.Unit
+                        headingAtual = buscaDir
+                    end
+                    navegarBarco(buscaDir, dt)
+                    setEvMsg("Procurando eventos marítimos...", COR_AMARELO)
                 end)
 
                 -- Ataque: mesmo ataque do Kill Aura, mirando só no bicho escolhido.
@@ -6242,7 +6360,7 @@ do
                                 setEvMsg("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", Color3.fromRGB(255, 120, 120))
                                 return
                             end
-                            ferr.Enabled = false
+                            ferr.Enabled = (shared.CelestialDragonStormClick == true)
                             atacar(nil, alvo)
                         end)
                         task.wait(0.1)
@@ -7797,7 +7915,7 @@ do
                 pcall(function() vim1:SendMouseButtonEvent(0, 0, 0, true, game, 1); task.wait(0.01); vim1:SendMouseButtonEvent(0, 0, 0, false, game, 1) end)
             end
         end
-        Tool.Enabled = false 
+        Tool.Enabled = (shared.CelestialDragonStormClick == true)
     end
     shared.CelestialAtacarAlvo = AttackNoCoolDown -- usado pelo Auto Fazer Eventos do Mar (aba Sea Event)
 
@@ -7814,6 +7932,22 @@ do
         TweenService:Create(auraBox, TweenInfo.new(0.15), {BackgroundColor3 = auraAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
         if auraCircle then TweenService:Create(auraCircle, TweenInfo.new(0.15), {Position = auraAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
         if auraAtivo then
+            -- Ao ligar, marca (equipa) a arma/estilo escolhido UMA vez. Depois disso o jogador pode desmarcar
+            -- na hotbar para andar normal, e marcar de novo quando quiser voltar a matar.
+            pcall(function()
+                if not _G.TipoArma then return end
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not char or not hum then return end
+                local atual = char:FindFirstChildOfClass("Tool")
+                if atual and atual.ToolTip == _G.TipoArma then return end
+                for _, tool in ipairs(player.Backpack:GetChildren()) do
+                    if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
+                        hum:EquipTool(tool)
+                        break
+                    end
+                end
+            end)
             auraLoop = task.spawn(function()
                 while auraAtivo do
                     pcall(function()
@@ -7822,19 +7956,10 @@ do
                         local hum = char and char:FindFirstChildOfClass("Humanoid")
                         if not char or not hum then return end
 
+                        -- Não força equipar: sem a ferramenta marcada na hotbar, o Kill Aura só espera.
                         local currentTool = char:FindFirstChildOfClass("Tool")
-                        if not currentTool or currentTool.ToolTip ~= _G.TipoArma then
-                            for _, tool in ipairs(player.Backpack:GetChildren()) do
-                                if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
-                                    hum:EquipTool(tool)
-                                    break
-                                end
-                            end
-                        end
-
-                        -- Busca novamente depois do EquipTool para não usar a referência antiga.
-                        currentTool = char:FindFirstChildOfClass("Tool")
-                        if currentTool then currentTool.Enabled = false end
+                        if not currentTool or currentTool.ToolTip ~= _G.TipoArma then return end
+                        currentTool.Enabled = (shared.CelestialDragonStormClick == true)
                         AttackNoCoolDown()
                     end)
                     task.wait(0.1)
@@ -7851,6 +7976,26 @@ do
             end)
         end
     end)
+
+    do -- [DRAGON STORM CLICK] escopo próprio (evita estourar o limite de variáveis locais)
+        local molduraDragon = criarMoldura(contMulti, 0, 60, "DRAGON STORM CLICK")
+        local dragonBox, dragonBtn = criarToggle(molduraDragon)
+        local dragonCircle = dragonBox:FindFirstChild("Circle")
+        shared.CelestialDragonStormClick = false
+        dragonBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            local ligado = not (shared.CelestialDragonStormClick == true)
+            shared.CelestialDragonStormClick = ligado
+            TweenService:Create(dragonBox, TweenInfo.new(0.15), {BackgroundColor3 = ligado and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if dragonCircle then TweenService:Create(dragonCircle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+            -- Ligou: deixa a ferramenta equipada liberada para o clique da Dragon Storm funcionar.
+            if ligado then
+                local char = player.Character
+                local ferr = char and char:FindFirstChildOfClass("Tool")
+                if ferr then ferr.Enabled = true end
+            end
+        end)
+    end -- [DRAGON STORM CLICK] fim do escopo
 
     do -- [AUTO CLICK] escopo próprio (evita estourar o limite de variáveis locais)
     -- AUTO CLICK (intervalo configurável: ms / seg / min)
@@ -7973,7 +8118,7 @@ do
     end)
 
     end -- [AUTO CLICK] fim do escopo
-    contMulti.CanvasSize = UDim2.new(0, 0, 0, 1105)
+    contMulti.CanvasSize = UDim2.new(0, 0, 0, 1175)
 
     -- FLY LOGIC (adaptado do Infinite Yield; mantém o botão original)
     local flyConnection = nil
@@ -41686,13 +41831,14 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     if ch:IsA("Frame") and ch.Name ~= "CustomTrack" then table.insert(cartoes, ch) end
                 end
                 table.sort(cartoes, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
-                local arma, haki, fly, noclip, aura, autoclick
+                local arma, haki, fly, noclip, aura, autoclick, dragon
                 for _, c in ipairs(cartoes) do
                     local t = tituloDoCartao(c)
                     if c.Name == "ToggleNoclipPersonagem" then noclip = c
                     elseif t == "Auto Equipar Arma" then arma = c
                     elseif t == "KILL AURA" then aura = c
                     elseif t == "AUTO CLICK" then autoclick = c
+                    elseif t == "DRAGON STORM CLICK" then dragon = c
                     elseif t == "Auto Haki (Buso)" then haki = c
                     elseif t == "Voar (Fly)" then fly = c end
                 end
@@ -41716,10 +41862,16 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     tirar(aura)
                     table.insert(cartoes, indiceDe(haki) or 1, aura)
                 end
-                -- AUTO CLICK fica logo abaixo do KILL AURA.
-                if autoclick and aura then
+                -- DRAGON STORM CLICK fica logo abaixo do KILL AURA.
+                if dragon and aura then
+                    tirar(dragon)
+                    table.insert(cartoes, (indiceDe(aura) or #cartoes) + 1, dragon)
+                end
+                -- AUTO CLICK fica logo abaixo do DRAGON STORM CLICK (ou do KILL AURA).
+                if autoclick and (dragon or aura) then
+                    local refCartao = dragon or aura
                     tirar(autoclick)
-                    table.insert(cartoes, (indiceDe(aura) or #cartoes) + 1, autoclick)
+                    table.insert(cartoes, (indiceDe(refCartao) or #cartoes) + 1, autoclick)
                 end
                 if noclip and fly then
                     tirar(noclip)
