@@ -5410,7 +5410,7 @@ do
             local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
             if not root then return end
             local okPos, pos = pcall(function() return vigia:GetPivot().Position end)
-            if not okPos or (pos - root.Position).Magnitude > 150 then return end
+            if not okPos or (pos - root.Position).Magnitude > 250 then return end
             local cd = vigia:FindFirstChildWhichIsA("ClickDetector", true)
             if cd then pcall(function() fireclickdetector(cd) end) end
             local pp = vigia:FindFirstChildWhichIsA("ProximityPrompt", true)
@@ -5839,14 +5839,30 @@ do
             return nil
         end
 
+        -- Distância (em studs) em que o barco para antes do portão.
+        local DIST_PARADA = 250
+        -- Última posição conhecida do portão (guarda mesmo se o NPC sair do streaming).
+        local portaoCache = nil
+        local freioConn = nil
+
         local function pararGateFind(msg, zerarVel, seatParada)
             gfAtivo = false
             shared.CelestialGateFindAtivo = false
             gfId = gfId + 1
             if gfConn then gfConn:Disconnect(); gfConn = nil end
             if zerarVel and seatParada and seatParada.Parent then
-                local vz = seatParada.AssemblyLinearVelocity
-                seatParada.AssemblyLinearVelocity = Vector3.new(0, vz.Y, 0)
+                -- Freio: segura o barco parado por ~1.5s (senão a inércia/velocidade do barco o empurra para frente).
+                if freioConn then freioConn:Disconnect(); freioConn = nil end
+                local fim = os.clock() + 1.5
+                freioConn = RunService.Stepped:Connect(function()
+                    if os.clock() > fim or not seatParada.Parent or gfAtivo then
+                        if freioConn then freioConn:Disconnect(); freioConn = nil end
+                        return
+                    end
+                    local vz = seatParada.AssemblyLinearVelocity
+                    seatParada.AssemblyLinearVelocity = Vector3.new(0, vz.Y, 0)
+                    seatParada.AssemblyAngularVelocity = Vector3.zero
+                end)
             end
             setGfVisual(false)
             setGfMsg(msg or "Auto Find desligado")
@@ -5891,6 +5907,8 @@ do
             shared.CelestialGateFindAtivo = true
             gfId = gfId + 1
             local meuId = gfId
+            portaoCache = nil
+            if freioConn then freioConn:Disconnect(); freioConn = nil end
             setGfVisual(true)
             setGfMsg("Preparando...", Color3.fromRGB(255, 205, 90))
 
@@ -5992,6 +6010,11 @@ do
                     local posAgora = modelo:GetPivot().Position
                     local v = seat.AssemblyLinearVelocity
                     local alvo = acharPortaoLeviata()
+                    if alvo then
+                        portaoCache = alvo
+                    else
+                        alvo = portaoCache
+                    end
                     if not alvo then
                         -- Vai em linha reta para onde o barco está virado, até o portão aparecer.
                         if not buscaDir then
@@ -6008,13 +6031,13 @@ do
                     end
                     local pos = modelo:GetPivot().Position
                     local plano = Vector3.new(alvo.X - pos.X, 0, alvo.Z - pos.Z)
-                    if plano.Magnitude < 15 then
+                    if plano.Magnitude <= DIST_PARADA then
                         pararGateFind("Chegou no portão", true, seat)
                         return
                     end
                     local dir = plano.Unit
                     moverBarco(dir, dtS or 1 / 60)
-                    setGfMsg("Indo para o portão...", Color3.fromRGB(0, 220, 0))
+                    setGfMsg("Indo para o portão... (" .. math.floor(plano.Magnitude) .. " studs)", Color3.fromRGB(0, 220, 0))
                 end)
             end)
         end)
