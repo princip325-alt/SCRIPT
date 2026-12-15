@@ -6057,9 +6057,9 @@ do
             local VEL_EV = 300       -- velocidade de aproximação (studs/s)
             local ALTURA_MIN_EV = 8  -- nunca fica mais baixo que isso acima do nível do mar (barco)
             local ALTURA_MAX_EV = 45 -- nunca sobe mais que isso acima do nível do mar (piranhas voadoras puxavam o boneco lá pra cima)
-            local ALTURA_FUGA = 70     -- altura máxima acima do mar ao fugir das piranhas (pode mudar com shared.CelestialAlturaFuga)
+            local ALTURA_FUGA = 55     -- altura máxima acima do mar ao fugir das piranhas (pode mudar com shared.CelestialAlturaFuga)
             local DIST_PERIGO = 45     -- piranha viva a menos disso do boneco = perigo (sobe e se afasta)
-            local RAIO_ORBITA = 30     -- raio do giro em volta da piranha (boneco nunca fica parado)
+            local RAIO_ORBITA = 15     -- raio do giro em volta da piranha (boneco nunca fica parado)
             local DIST_PULO_BARCO = 35 -- ao descer, quando chegar a essa distância do assento, "pula" no barco
             local ALTURA_ESQUIVA = 130 -- altura da esquiva do Terrorshark (pode mudar com shared.CelestialEsquivaAltura)
             local TEMPO_ESQUIVA = 2.5  -- quanto tempo fica lá em cima (pode mudar com shared.CelestialEsquivaTempo)
@@ -6246,6 +6246,42 @@ do
                 return false
             end
 
+            -- Vida/raiz de qualquer alvo do mar: bichos têm Humanoid, mas barcos de evento (e Sea Beast) guardam a vida num valor "Health".
+            local function vidaEv(m)
+                local h = m:FindFirstChildOfClass("Humanoid")
+                if h then return h.Health, true end
+                for _, nome in ipairs({"Health", "HP", "BoatHealth"}) do
+                    local v = m:FindFirstChild(nome)
+                    if v and (v:IsA("NumberValue") or v:IsA("IntValue")) then return v.Value, false end
+                end
+                local n = 0
+                for _, d in ipairs(m:GetDescendants()) do
+                    n = n + 1
+                    if n > 400 then break end
+                    if d:IsA("NumberValue") or d:IsA("IntValue") then
+                        local nm = string.lower(d.Name)
+                        if nm == "health" or nm == "hp" or nm == "boathealth" then return d.Value, false end
+                    end
+                end
+                local a = m:GetAttribute("Health")
+                if type(a) == "number" then return a, false end
+                return nil, false
+            end
+
+            local function raizEv(m)
+                if not m then return nil end
+                return m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+            end
+
+            -- Barco de jogador (tem assento de piloto / dono): nunca é alvo.
+            local function ehBarcoDeJogadorEv(m)
+                if m:FindFirstChild("Owner") or m:GetAttribute("Owner") ~= nil then return true end
+                local meu = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                if meu and (m == meu or m:IsDescendantOf(meu) or meu:IsDescendantOf(m)) then return true end
+                if m:FindFirstChildWhichIsA("VehicleSeat", true) then return true end
+                return false
+            end
+
             -- Lista de candidatos montada varrendo TODO o workspace (barcos fantasma etc. podem estar em outra pasta).
             local candidatosEv = {}
             local connDescEv = nil
@@ -6281,9 +6317,22 @@ do
             local function iniciarVarreduraEv(meuId)
                 candidatosEv = {}
                 if connDescEv then connDescEv:Disconnect(); connDescEv = nil end
+                local function registrarPorVida(d)
+                    local a = d.Parent
+                    for _ = 1, 4 do
+                        if not a or a == workspace then break end
+                        if a:IsA("Model") then registrarEv(a) end
+                        a = a.Parent
+                    end
+                end
                 connDescEv = Cx(workspace.DescendantAdded, function(d)
                     if d:IsA("Humanoid") then
                         task.defer(registrarEv, d.Parent)
+                    elseif d:IsA("NumberValue") or d:IsA("IntValue") then
+                        local nm = string.lower(d.Name)
+                        if nm == "health" or nm == "hp" or nm == "boathealth" then
+                            task.defer(registrarPorVida, d)
+                        end
                     end
                 end)
                 task.spawn(function()
@@ -6291,7 +6340,12 @@ do
                     if not ok then return end
                     for i, d in ipairs(todos) do
                         if not ativoEv or idEv ~= meuId then return end
-                        if d:IsA("Humanoid") then registrarEv(d.Parent) end
+                        if d:IsA("Humanoid") then
+                            registrarEv(d.Parent)
+                        elseif d:IsA("NumberValue") or d:IsA("IntValue") then
+                            local nm = string.lower(d.Name)
+                            if nm == "health" or nm == "hp" or nm == "boathealth" then registrarPorVida(d) end
+                        end
                         if i % 3000 == 0 then task.wait() end
                     end
                 end)
@@ -6305,9 +6359,9 @@ do
                     if visto[m] then return end
                     visto[m] = true
                     if not m:IsA("Model") or JogadoresEv:GetPlayerFromCharacter(m) then return end
-                    local hAlvo = m:FindFirstChildOfClass("Humanoid")
-                    local rAlvo = m:FindFirstChild("HumanoidRootPart")
-                    if hAlvo and rAlvo and hAlvo.Health > 0 then
+                    local vidaA, viaHumanoid = vidaEv(m)
+                    local rAlvo = raizEv(m)
+                    if vidaA and rAlvo and vidaA > 0 and (viaHumanoid or not ehBarcoDeJogadorEv(m)) then
                         local norm = nomeNormEv(m.Name)
                         local casou = false
                         for i, ev in ipairs(EVENTOS) do
@@ -6575,8 +6629,8 @@ do
                     local posBase = root.Position
                     local vivo = false
                     if alvoAtual and alvoAtual.Parent then
-                        local hA = alvoAtual:FindFirstChildOfClass("Humanoid")
-                        vivo = hA ~= nil and hA.Health > 0
+                        local vA = vidaEv(alvoAtual)
+                        vivo = vA ~= nil and vA > 0
                     end
                     if not vivo or os.clock() >= proxBusca then
                         proxBusca = os.clock() + 0.3
@@ -6585,7 +6639,7 @@ do
                             perigoAte = os.clock() + 0.8
                         end
                     end
-                    local raizAlvo = alvoAtual and alvoAtual:FindFirstChild("HumanoidRootPart")
+                    local raizAlvo = alvoAtual and raizEv(alvoAtual)
                     if raizAlvo then
                         shared.CelestialEventoAlvo = true
                         esperado = nil
@@ -8764,6 +8818,11 @@ do
         local char = player.Character
         local ferramentaAtual = char and char:FindFirstChildOfClass("Tool")
         if ferramentaAtual then ferramentaAtual.Enabled = true end
+        -- Desmarca a arma/estilo na hotbar (embaixo da tela): a ferramenta volta para a mochila.
+        pcall(function()
+            local humReset = char and char:FindFirstChildOfClass("Humanoid")
+            if humReset then humReset:UnequipTools() end
+        end)
         dropdownFrame.Visible = false
         searchBox.Text = ""
         atualizarLista("")
@@ -9036,6 +9095,31 @@ do
     end)() -- [DRAGONSTORM DIRETO] fim
 
     -- FUNÇÃO DE ATAQUE
+    -- Vida/raiz de qualquer alvo: bichos têm Humanoid; barcos de evento e Sea Beast podem ter só um valor "Health".
+    local function vidaModeloAtk(m)
+        local h = m:FindFirstChild("Humanoid")
+        if h then return h.Health end
+        for _, nome in ipairs({"Health", "HP", "BoatHealth"}) do
+            local v = m:FindFirstChild(nome)
+            if v and (v:IsA("NumberValue") or v:IsA("IntValue")) then return v.Value end
+        end
+        local n = 0
+        for _, d in ipairs(m:GetDescendants()) do
+            n = n + 1
+            if n > 400 then break end
+            if d:IsA("NumberValue") or d:IsA("IntValue") then
+                local nm = string.lower(d.Name)
+                if nm == "health" or nm == "hp" or nm == "boathealth" then return d.Value end
+            end
+        end
+        local a = m:GetAttribute("Health")
+        if type(a) == "number" then return a end
+        return nil
+    end
+    local function raizModeloAtk(m)
+        return m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+    end
+
     local AttackNoCoolDown = function(filtroAlvo, alvoDireto)
         local Character = player.Character
         if not Character then return end
@@ -9055,10 +9139,10 @@ do
         local shortest = math.huge
         if alvoDireto then
             -- Alvo escolhido de fora (Auto Fazer Eventos do Mar): ataca só ele, se estiver ao alcance.
-            local hDireto = alvoDireto:FindFirstChild("Humanoid")
-            local rDireto = alvoDireto:FindFirstChild("HumanoidRootPart")
+            local vidaDireto = vidaModeloAtk(alvoDireto)
+            local rDireto = raizModeloAtk(alvoDireto)
             local cDireto = Character:FindFirstChild("HumanoidRootPart")
-            if hDireto and rDireto and cDireto and hDireto.Health > 0 then
+            if vidaDireto and rDireto and cDireto and vidaDireto > 0 then
                 local dDireto = (rDireto.Position - cDireto.Position).Magnitude
                 if dDireto > ALCANCE_MELEE then
                     -- Barcos e bichos grandes: a raiz pode ficar longe do corpo. Mede pela parte mais perto.
@@ -9090,8 +9174,26 @@ do
             end
         end
         if not target then return end
-        local targetPart = target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")
-        local targetRoot = target:FindFirstChild("HumanoidRootPart")
+        local targetPart = target:FindFirstChild("Head") or raizModeloAtk(target)
+        local targetRoot = raizModeloAtk(target)
+        -- MULTI-HIT: além do alvo principal, acerta todos os bichos vivos ao alcance (até 12).
+        local extrasHit = {}
+        if shared.CelestialMultiHit == true then
+            local cr = Character:FindFirstChild("HumanoidRootPart")
+            local pastaE = workspace:FindFirstChild("Enemies")
+            if cr and pastaE then
+                for _, m in ipairs(pastaE:GetChildren()) do
+                    if m ~= target and m:IsA("Model") and (not filtroAlvo or filtroAlvo(m)) then
+                        local hE = m:FindFirstChild("Humanoid")
+                        local rE = m:FindFirstChild("HumanoidRootPart")
+                        if hE and rE and hE.Health > 0 and (rE.Position - cr.Position).Magnitude <= ALCANCE_MELEE then
+                            extrasHit[#extrasHit + 1] = {m, rE}
+                            if #extrasHit >= 12 then break end
+                        end
+                    end
+                end
+            end
+        end
         local ReplicatedStorage4 = game:GetService("ReplicatedStorage")
         local Modules = ReplicatedStorage4:FindFirstChild("Modules")
         local net = Modules and Modules:FindFirstChild("Net")
@@ -9108,6 +9210,7 @@ do
                     end
                 end
             end
+            for _, ex in ipairs(extrasHit) do table.insert(t59, {ex[1], ex[2]}) end
             if #t59 > 0 and net then
                 local ok_seed, response = pcall(function() return net.seed:InvokeServer() end)
                 if not ok_seed then return end
@@ -9139,7 +9242,9 @@ do
         elseif Tool.ToolTip == "Gun" or Tool:GetAttribute("WeaponType") == "Gun" then
             local REShootGunEvent = net and net:FindFirstChild("RE/ShootGunEvent")
             if REShootGunEvent and targetRoot then
-                pcall(function() REShootGunEvent:FireServer(targetRoot.Position, {targetRoot}) end)
+                local listaTiro = {targetRoot}
+                for _, ex in ipairs(extrasHit) do listaTiro[#listaTiro + 1] = ex[2] end
+                pcall(function() REShootGunEvent:FireServer(targetRoot.Position, listaTiro) end)
                 pcall(function() Tool:Activate() end)
             end
         end
@@ -9224,6 +9329,128 @@ do
             end
         end)
     end -- [DRAGON STORM CLICK] fim do escopo
+
+    do -- [BRING MOB] escopo próprio (evita estourar o limite de variáveis locais)
+        local molduraBring = criarMoldura(contMulti, 0, 60, "Bring Mob")
+        local bringBox, bringBtn = criarToggle(molduraBring)
+        local bringCircle = bringBox:FindFirstChild("Circle")
+        shared.CelestialBringMob = false
+        local PlayersBM = game:GetService("Players")
+        local conexaoBM = nil
+        local grupo = {}
+        local salvos = setmetatable({}, {__mode = "k"})
+        local lider, lockPos = nil, nil
+        local proxEscolha = 0
+        local RAIO_BM = 300
+        local OFFSETS = {Vector3.new(0, 0, 0), Vector3.new(3, 0, 0), Vector3.new(-3, 0, 0)}
+        local MARINHOS = {"seabeast", "leviathan", "shark", "piranha", "brigade", "ship", "boat", "haunted", "ghost", "fishcrew"}
+
+        local function ehMarinhoBM(m)
+            local n = string.lower(m.Name):gsub("[%s_%-]", "")
+            for _, k in ipairs(MARINHOS) do
+                if string.find(n, k, 1, true) then return true end
+            end
+            return false
+        end
+
+        local function soltarTodos()
+            for m, o in pairs(salvos) do
+                pcall(function()
+                    local h = m:FindFirstChildOfClass("Humanoid")
+                    if h then h.WalkSpeed = o.ws; h.JumpPower = o.jp end
+                end)
+            end
+            salvos = setmetatable({}, {__mode = "k"})
+            grupo = {}
+            lider, lockPos = nil, nil
+        end
+
+        local function pararBring()
+            if conexaoBM then conexaoBM:Disconnect(); conexaoBM = nil end
+            soltarTodos()
+        end
+
+        local function vivoBM(m)
+            if not m or not m.Parent then return false end
+            local h = m:FindFirstChildOfClass("Humanoid")
+            return h ~= nil and h.Health > 0 and m:FindFirstChild("HumanoidRootPart") ~= nil
+        end
+
+        local function iniciarBring()
+            pcall(function() if sethiddenproperty then sethiddenproperty(player, "SimulationRadius", math.huge) end end)
+            pcall(function() player.MaximumSimulationRadius = math.huge end)
+            conexaoBM = RunService.Heartbeat:Connect(function()
+                if not shared.CelestialBringMob then return end
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local pasta = workspace:FindFirstChild("Enemies")
+                if not root or not pasta then return end
+                -- Durante o Auto Fazer Eventos do Mar não puxa nada (são bichos do mar).
+                if shared.CelestialEventoAlvo then return end
+
+                for i = #grupo, 1, -1 do
+                    if not vivoBM(grupo[i]) then table.remove(grupo, i) end
+                end
+                if #grupo < 3 or os.clock() >= proxEscolha then
+                    proxEscolha = os.clock() + 0.5
+                    local cand = {}
+                    for _, m in ipairs(pasta:GetChildren()) do
+                        if m:IsA("Model") and vivoBM(m) and not table.find(grupo, m)
+                            and not PlayersBM:GetPlayerFromCharacter(m) and not ehMarinhoBM(m) then
+                            local d = (m.HumanoidRootPart.Position - root.Position).Magnitude
+                            if d <= RAIO_BM then cand[#cand + 1] = {m, d} end
+                        end
+                    end
+                    table.sort(cand, function(a, b) return a[2] < b[2] end)
+                    local k = 1
+                    while #grupo < 3 and cand[k] do
+                        grupo[#grupo + 1] = cand[k][1]
+                        k = k + 1
+                    end
+                end
+                if #grupo == 0 then lider, lockPos = nil, nil; return end
+                if lider ~= grupo[1] or not lockPos then
+                    lider = grupo[1]
+                    lockPos = lider.HumanoidRootPart.Position
+                end
+                for i, m in ipairs(grupo) do
+                    local h = m:FindFirstChildOfClass("Humanoid")
+                    local r = m:FindFirstChild("HumanoidRootPart")
+                    if h and r then
+                        if not salvos[m] then salvos[m] = {ws = h.WalkSpeed, jp = h.JumpPower} end
+                        h.WalkSpeed = 0
+                        h.JumpPower = 0
+                        r.CFrame = CFrame.new(lockPos + OFFSETS[i])
+                        r.AssemblyLinearVelocity = Vector3.zero
+                        r.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+            end)
+        end
+
+        bringBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            local ligado = not (shared.CelestialBringMob == true)
+            shared.CelestialBringMob = ligado
+            TweenService:Create(bringBox, TweenInfo.new(0.15), {BackgroundColor3 = ligado and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if bringCircle then TweenService:Create(bringCircle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+            if ligado then iniciarBring() else pararBring() end
+        end)
+    end -- [BRING MOB] fim do escopo
+
+    do -- [MULTI-HIT] escopo próprio (evita estourar o limite de variáveis locais)
+        local molduraMulti = criarMoldura(contMulti, 0, 60, "Multi-Hit")
+        local multiBox, multiBtn = criarToggle(molduraMulti)
+        local multiCircle = multiBox:FindFirstChild("Circle")
+        shared.CelestialMultiHit = false
+        multiBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            local ligado = not (shared.CelestialMultiHit == true)
+            shared.CelestialMultiHit = ligado
+            TweenService:Create(multiBox, TweenInfo.new(0.15), {BackgroundColor3 = ligado and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if multiCircle then TweenService:Create(multiCircle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        end)
+    end -- [MULTI-HIT] fim do escopo
 
     do -- [AUTO CLICK] escopo próprio (evita estourar o limite de variáveis locais)
     -- AUTO CLICK (intervalo configurável: ms / seg / min)
@@ -43059,7 +43286,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     if ch:IsA("Frame") and ch.Name ~= "CustomTrack" then table.insert(cartoes, ch) end
                 end
                 table.sort(cartoes, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
-                local arma, haki, fly, noclip, aura, autoclick, dragon
+                local arma, haki, fly, noclip, aura, autoclick, dragon, bringmob, multihit
                 for _, c in ipairs(cartoes) do
                     local t = tituloDoCartao(c)
                     if c.Name == "ToggleNoclipPersonagem" then noclip = c
@@ -43067,6 +43294,8 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     elseif t == "KILL AURA" then aura = c
                     elseif t == "AUTO CLICK" then autoclick = c
                     elseif t == "Ativar Dragon Storm Click" then dragon = c
+                    elseif t == "Bring Mob" then bringmob = c
+                    elseif t == "Multi-Hit" then multihit = c
                     elseif t == "Auto Haki (Buso)" then haki = c
                     elseif t == "Voar (Fly)" then fly = c end
                 end
@@ -43096,8 +43325,17 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     table.insert(cartoes, (indiceDe(aura) or #cartoes) + 1, dragon)
                 end
                 -- AUTO CLICK fica logo abaixo do DRAGON STORM CLICK (ou do KILL AURA).
+                -- BRING MOB e MULTI-HIT ficam logo abaixo do DRAGON STORM CLICK.
+                local ultimoCartao = dragon or aura
+                for _, extra in ipairs({bringmob, multihit}) do
+                    if extra and ultimoCartao then
+                        tirar(extra)
+                        table.insert(cartoes, (indiceDe(ultimoCartao) or #cartoes) + 1, extra)
+                        ultimoCartao = extra
+                    end
+                end
                 if autoclick and (dragon or aura) then
-                    local refCartao = dragon or aura
+                    local refCartao = ultimoCartao
                     tirar(autoclick)
                     table.insert(cartoes, (indiceDe(refCartao) or #cartoes) + 1, autoclick)
                 end
