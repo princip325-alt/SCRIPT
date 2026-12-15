@@ -8294,6 +8294,88 @@ do
     rochaLoop = task.spawn(function() while rochaAtivo do removerPastaRocks(); task.wait(0.5) end end)
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+    do -- [NOCLIP BARCO] botão separado na aba Sea Event
+ local molduraNoclipBarco = criarMoldura(containerMar, 0, 60, "Noclip do Barco")
+    local ncBox, ncBtn = criarToggleDireita(molduraNoclipBarco, 22)
+    local ncCircle = ncBox:FindFirstChild("Circle")
+    local ncAtivo = false
+    local ncConn = nil
+    local ncOriginais = {}   -- [BasePart] = CanCollide original
+    local ncModelo = nil
+    local ncPartes = {}
+    local ncUltimaBusca = 0
+    local ncAlvoY = nil
+
+    local function ncRestaurar()
+        for parte, original in pairs(ncOriginais) do
+            pcall(function() if parte and parte.Parent then parte.CanCollide = original end end)
+        end
+        ncOriginais = {}
+        ncPartes = {}
+        ncModelo = nil
+        ncAlvoY = nil
+    end
+
+    local function ncAtualizarPartes(modelo, seat)
+        ncPartes = {}
+        for _, d in ipairs(modelo:GetDescendants()) do
+            -- O assento mantém a colisão para o barco continuar te carregando.
+            if d:IsA("BasePart") and d ~= seat then
+                if ncOriginais[d] == nil then ncOriginais[d] = d.CanCollide end
+                table.insert(ncPartes, d)
+            end
+        end
+    end
+
+    local function ncLigar()
+        ncConn = RunService.Stepped:Connect(function(_, dt)
+            if not ncAtivo then return end
+            local seat = Dono.acharSeat(player)
+            if not seat or not seat.Parent then
+                if ncModelo then ncRestaurar() end
+                return
+            end
+            local modelo = modeloDoBarco(seat)
+            if not modelo then return end
+            -- Trocou de barco (ou primeira vez): refaz a lista e o Y de referência.
+            if modelo ~= ncModelo then
+                if ncModelo then ncRestaurar() end
+                ncModelo = modelo
+                ncAtualizarPartes(modelo, seat)
+                ncUltimaBusca = tick()
+                ncAlvoY = modelo:GetPivot().Position.Y
+            elseif tick() - ncUltimaBusca > 1 then
+                ncAtualizarPartes(modelo, seat)
+                ncUltimaBusca = tick()
+            end
+            -- Todo frame, porque o jogo pode religar a colisão.
+            for _, parte in ipairs(ncPartes) do
+                if parte.Parent and parte.CanCollide then parte.CanCollide = false end
+            end
+            -- Sem colisão com a água o barco afundaria: segura a altura de quando ligou.
+            if ncAlvoY then
+                local diff = ncAlvoY - modelo:GetPivot().Position.Y
+                local v = seat.AssemblyLinearVelocity
+                local vy = math.clamp(diff * 8, -40, 40) + workspace.Gravity * (dt or 1 / 60)
+                seat.AssemblyLinearVelocity = Vector3.new(v.X, vy, v.Z)
+            end
+        end)
+    end
+
+    ncBtn.MouseButton1Click:Connect(function()
+        ncAtivo = not ncAtivo
+        TweenService:Create(ncBox, TweenInfo.new(0.15), {BackgroundColor3 = ncAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+        if ncCircle then TweenService:Create(ncCircle, TweenInfo.new(0.15), {Position = ncAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        vibrar()
+        if ncAtivo then
+            ncLigar()
+        else
+            if ncConn then ncConn:Disconnect(); ncConn = nil end
+            ncRestaurar()
+        end
+    end)
+
+    end -- [NOCLIP BARCO]
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
  local molduraDia = criarMoldura(containerMar, 680, 85, "Sempre Dia")
     local diaBox, diaBtn = criarToggle(molduraDia)
@@ -9105,7 +9187,9 @@ do
         local function vidaDe(m)
             if not m or not m.Parent then return nil end
             local h = m:FindFirstChild("Humanoid")
-            if h then return h.Health end
+            -- "Humanoid" nem sempre é Humanoid: Sea Beast tem AnimationController, FishBoat tem NumberValue.
+            if h and h:IsA("Humanoid") then return h.Health end
+            if h and (h:IsA("NumberValue") or h:IsA("IntValue")) then return h.Value end
             for _, nome in ipairs({"Health", "HP", "BoatHealth"}) do
                 local v = m:FindFirstChild(nome)
                 if v and (v:IsA("NumberValue") or v:IsA("IntValue")) then return v.Value end
@@ -9157,7 +9241,7 @@ do
                 if m ~= alvoPrincipal and m:IsA("Model") and (not filtroAlvo or filtroAlvo(m)) then
                     local h = m:FindFirstChild("Humanoid")
                     local r = m:FindFirstChild("HumanoidRootPart")
-                    if h and r and h.Health > 0 and (r.Position - posJogador).Magnitude <= alcance then
+                    if h and h:IsA("Humanoid") and r and h.Health > 0 and (r.Position - posJogador).Magnitude <= alcance then
                         lista[#lista + 1] = r
                         if #lista >= 12 then break end
                     end
@@ -9299,7 +9383,8 @@ do
     -- Vida/raiz de qualquer alvo: bichos têm Humanoid; barcos de evento e Sea Beast podem ter só um valor "Health".
     local function vidaModeloAtk(m)
         local h = m:FindFirstChild("Humanoid")
-        if h then return h.Health end
+        if h and h:IsA("Humanoid") then return h.Health end
+        if h and (h:IsA("NumberValue") or h:IsA("IntValue")) then return h.Value end
         for _, nome in ipairs({"Health", "HP", "BoatHealth"}) do
             local v = m:FindFirstChild(nome)
             if v and (v:IsA("NumberValue") or v:IsA("IntValue")) then return v.Value end
@@ -9365,7 +9450,7 @@ do
             for _, v1 in ipairs(enemies:GetChildren()) do
                 local Humanoid = v1:FindFirstChild("Humanoid")
                 local HumanoidRootPart = v1:FindFirstChild("HumanoidRootPart")
-                if Humanoid and HumanoidRootPart and Humanoid.Health > 0
+                if Humanoid and Humanoid:IsA("Humanoid") and HumanoidRootPart and Humanoid.Health > 0
                     and (not filtroAlvo or filtroAlvo(v1)) then
                     local charRoot = Character:FindFirstChild("HumanoidRootPart")
                     if not charRoot then return end
@@ -9388,7 +9473,7 @@ do
                     if m ~= target and m:IsA("Model") and (not filtroAlvo or filtroAlvo(m)) then
                         local hE = m:FindFirstChild("Humanoid")
                         local rE = m:FindFirstChild("HumanoidRootPart")
-                        if hE and rE and hE.Health > 0 then
+                        if hE and hE:IsA("Humanoid") and rE and hE.Health > 0 then
                             local dE = (rE.Position - cr.Position).Magnitude
                             if dE <= ALCANCE_MELEE then candE[#candE + 1] = {m, rE, dE} end
                         end
