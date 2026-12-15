@@ -3724,6 +3724,131 @@ do
             if ilhasCircle then TweenService:Create(ilhasCircle, TweenInfo.new(0.15), {Position = ilhasAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
         end)
 
+        -- ===== ESP Engrenagem da Miragem: marca onde a engrenagem aparece na ilha da Miragem =====
+        do
+            local molduraGear = criarMoldura(contLocation, 240, 85, "ESP Engrenagem da Miragem")
+            local gearBox, gearBtn = criarToggle(molduraGear)
+            local gearCircle = gearBox:FindFirstChild("Circle")
+            local gearMsg = Instance.new("TextLabel", molduraGear)
+            gearMsg.Size = UDim2.new(1, -20, 0, 30)
+            gearMsg.Position = UDim2.new(0, 10, 0, 50)
+            gearMsg.BackgroundTransparency = 1
+            gearMsg.Text = "Desativado"
+            gearMsg.TextColor3 = COR_TEXTO_SUB
+            gearMsg.Font = FONTE_TEXTO
+            gearMsg.TextSize = 11
+            gearMsg.TextWrapped = true
+            gearMsg.TextXAlignment = Enum.TextXAlignment.Center
+
+            local COR_GEAR = Color3.fromRGB(0, 210, 255)
+            local gearAtivo = false
+            local gearId = 0
+            local gearTags = {}
+
+            -- A engrenagem é uma MeshPart de Neon dentro da ilha da Miragem (Map.MysticIsland).
+            local function acharEngrenagens()
+                local achadas = {}
+                local mapa = workspace:FindFirstChild("Map")
+                local ilha = (mapa and mapa:FindFirstChild("MysticIsland")) or workspace:FindFirstChild("MysticIsland")
+                if not ilha then return achadas, false end
+                for _, v in ipairs(ilha:GetChildren()) do
+                    if v:IsA("MeshPart") and v.Material == Enum.Material.Neon then achadas[#achadas + 1] = v end
+                end
+                if #achadas == 0 then
+                    for _, v in ipairs(ilha:GetDescendants()) do
+                        if v:IsA("BasePart") and string.find(string.lower(v.Name), "gear", 1, true) then achadas[#achadas + 1] = v end
+                    end
+                end
+                return achadas, true
+            end
+
+            local function limparGear()
+                for _, tag in pairs(gearTags) do pcall(function() tag.bb:Destroy() end) end
+                gearTags = {}
+            end
+
+            local function criarTagGear(parte)
+                local bb = Instance.new("BillboardGui")
+                bb.Name = "GEAR_MIRAGEM_ESP"
+                bb.Adornee = parte
+                bb.AlwaysOnTop = true
+                bb.Size = UDim2.new(0, 220, 0, 44)
+                bb.ResetOnSpawn = false
+                bb.Parent = gui
+                local lbl = Instance.new("TextLabel", bb)
+                lbl.Size = UDim2.new(1, 0, 1, 0)
+                lbl.BackgroundTransparency = 1
+                lbl.Text = "Engrenagem da Miragem"
+                lbl.TextColor3 = COR_GEAR
+                lbl.TextStrokeTransparency = 0
+                lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+                lbl.Font = FONTE_TEXTO
+                lbl.TextSize = 14
+                gearTags[parte] = {bb = bb, lbl = lbl, ultima = -1}
+            end
+
+            local function atualizarGear()
+                local achadas, temIlha = acharEngrenagens()
+                local emJogo = {}
+                for _, parte in ipairs(achadas) do
+                    emJogo[parte] = true
+                    if not gearTags[parte] then pcall(criarTagGear, parte) end
+                end
+                for parte, tag in pairs(gearTags) do
+                    if not emJogo[parte] or not parte.Parent then
+                        pcall(function() tag.bb:Destroy() end)
+                        gearTags[parte] = nil
+                    end
+                end
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local total = 0
+                for parte, tag in pairs(gearTags) do
+                    total = total + 1
+                    if root and parte.Parent then
+                        local dist = math.floor((parte.Position - root.Position).Magnitude)
+                        if dist ~= tag.ultima then
+                            tag.ultima = dist
+                            tag.lbl.Text = "Engrenagem da Miragem\n" .. dist .. "m"
+                        end
+                    end
+                end
+                if total > 0 then
+                    gearMsg.TextColor3 = COR_BOLINHA_VERDE
+                    gearMsg.Text = "Engrenagem localizada!"
+                elseif temIlha then
+                    gearMsg.TextColor3 = Color3.fromRGB(255, 205, 90)
+                    gearMsg.Text = "Miragem aberta. Engrenagem ainda não apareceu (deixe a lua brilhar)"
+                else
+                    gearMsg.TextColor3 = COR_TEXTO_SUB
+                    gearMsg.Text = "Procurando a ilha da Miragem..."
+                end
+            end
+
+            gearBtn.MouseButton1Click:Connect(function()
+                vibrar()
+                gearAtivo = not gearAtivo
+                gearId = gearId + 1
+                local meuId = gearId
+                TweenService:Create(gearBox, TweenInfo.new(0.15), {BackgroundColor3 = gearAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+                if gearCircle then TweenService:Create(gearCircle, TweenInfo.new(0.15), {Position = gearAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+                if gearAtivo then
+                    gearMsg.TextColor3 = COR_BOLINHA_VERDE
+                    gearMsg.Text = "Procurando a ilha da Miragem..."
+                    task.spawn(function()
+                        while gearAtivo and gearId == meuId do
+                            pcall(atualizarGear)
+                            task.wait(0.5)
+                        end
+                    end)
+                else
+                    limparGear()
+                    gearMsg.TextColor3 = COR_TEXTO_SUB
+                    gearMsg.Text = "Desativado"
+                end
+            end)
+        end
+
  local molduraSpawn = criarMoldura(contLocation, 240, 85, "ESP Player")
         local spawnBox, spawnBtn = criarToggle(molduraSpawn)
         local spawnCircle = spawnBox:FindFirstChild("Circle")
@@ -4254,7 +4379,7 @@ do
             atualizarXHigh(not xhighAtivo)
         end)
 
-        contLocation.CanvasSize = UDim2.new(0, 0, 0, 560)
+        contLocation.CanvasSize = UDim2.new(0, 0, 0, 655)
     end
 end
 -- ===================== FRUTAS =====================
@@ -8976,9 +9101,69 @@ do
             return math.floor(v9 / v4 * 16777215), v7
         end
 
+        -- Vida de qualquer alvo: bichos têm Humanoid; Sea Beast / Leviatã / barcos guardam a vida num valor "Health".
+        local function vidaDe(m)
+            if not m or not m.Parent then return nil end
+            local h = m:FindFirstChild("Humanoid")
+            if h then return h.Health end
+            for _, nome in ipairs({"Health", "HP", "BoatHealth"}) do
+                local v = m:FindFirstChild(nome)
+                if v and (v:IsA("NumberValue") or v:IsA("IntValue")) then return v.Value end
+            end
+            local n = 0
+            for _, d in ipairs(m:GetDescendants()) do
+                n = n + 1
+                if n > 400 then break end
+                if d:IsA("NumberValue") or d:IsA("IntValue") then
+                    local nm = string.lower(d.Name)
+                    if nm == "health" or nm == "hp" or nm == "boathealth" then return d.Value end
+                end
+            end
+            local a = m:GetAttribute("Health")
+            if type(a) == "number" then return a end
+            return nil
+        end
+        -- Sem Humanoid e sem valor de vida legível: considera vivo enquanto o modelo existir no mapa.
         local function vivo(m)
-            local h = m and m:FindFirstChild("Humanoid")
-            return h ~= nil and h.Health > 0
+            if not m or not m.Parent then return false end
+            local v = vidaDe(m)
+            if v == nil then return true end
+            return v > 0
+        end
+        local function raizDe(m)
+            return m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+        end
+        -- Distância até o alvo: raiz, ou a parte mais perto (bichos do mar são enormes).
+        local function distAlvo(m, r, posJogador)
+            local d = (r.Position - posJogador).Magnitude
+            local n = 0
+            for _, pt in ipairs(m:GetDescendants()) do
+                if pt:IsA("BasePart") then
+                    n = n + 1
+                    local dd = (pt.Position - posJogador).Magnitude
+                    if dd < d then d = dd end
+                    if n >= 400 then break end
+                end
+            end
+            return d
+        end
+        -- MULTI-HIT (Dragonstorm): outros bichos vivos ao alcance, além do alvo principal.
+        local function coletarExtras(alvoPrincipal, filtroAlvo, posJogador)
+            local lista = {}
+            local pastaE = workspace:FindFirstChild("Enemies")
+            if not pastaE then return lista end
+            local alcance = tonumber(shared.CelestialAlcanceMelee) or 100
+            for _, m in ipairs(pastaE:GetChildren()) do
+                if m ~= alvoPrincipal and m:IsA("Model") and (not filtroAlvo or filtroAlvo(m)) then
+                    local h = m:FindFirstChild("Humanoid")
+                    local r = m:FindFirstChild("HumanoidRootPart")
+                    if h and r and h.Health > 0 and (r.Position - posJogador).Magnitude <= alcance then
+                        lista[#lista + 1] = r
+                        if #lista >= 12 then break end
+                    end
+                end
+            end
+            return lista
         end
 
         -- Bichos e barcos do mar são grandes: a parte "HumanoidRootPart" pode ficar longe do corpo.
@@ -9028,24 +9213,28 @@ do
 
             local alvo = nil
             if alvoDireto then
-                local r = alvoDireto:FindFirstChild("HumanoidRootPart")
-                if r and vivo(alvoDireto) and (r.Position - root.Position).Magnitude <= Data.Distance then
+                -- Sea Beast / Leviatã não têm Humanoid: usa a vida/raiz genéricas (antes o clique ignorava eles).
+                local r = raizDe(alvoDireto)
+                if r and vivo(alvoDireto) and distAlvo(alvoDireto, r, root.Position) <= Data.Distance then
                     alvo = alvoDireto
                 end
             else
-                local enemies = workspace:FindFirstChild("Enemies")
-                if not enemies then return end
                 local menor = math.huge
-                for _, m in ipairs(enemies:GetChildren()) do
-                    local r = m:FindFirstChild("HumanoidRootPart")
-                    if r and vivo(m) and (not filtroAlvo or filtroAlvo(m)) then
-                        local d = (r.Position - root.Position).Magnitude
-                        if d <= Data.Distance and d < menor then menor = d; alvo = m end
+                for _, nomePasta in ipairs({"Enemies", "SeaBeasts"}) do
+                    local pasta = workspace:FindFirstChild(nomePasta)
+                    if pasta then
+                        for _, m in ipairs(pasta:GetChildren()) do
+                            local r = m:IsA("Model") and raizDe(m)
+                            if r and vivo(m) and (not filtroAlvo or filtroAlvo(m)) then
+                                local d = (r.Position - root.Position).Magnitude
+                                if d <= Data.Distance and d < menor then menor = d; alvo = m end
+                            end
+                        end
                     end
                 end
             end
             if not alvo then return end
-            local parte = alvo:FindFirstChild("HumanoidRootPart")
+            local parte = raizDe(alvo)
             if not parte then return end
 
             local Modules = RSd:FindFirstChild("Modules")
@@ -9061,10 +9250,11 @@ do
             Data.LastActive = tick()
             local marinho = ehMarinho(alvo)
             local hitsMar, miraMar, proxMira = {parte}, parte.Position, 0
+            local extrasMulti, proxExtra = {}, 0
             -- pcall garante que o "Shooting" sempre volta para false, mesmo se der erro
             pcall(function()
                 while Tool and Tool.Parent == Character and Data.TotalOverheat < Data.MaxOverheat do
-                    if parte and parte.Parent and vivo(parte.Parent) then
+                    if parte and parte.Parent and vivo(alvo) then
                         Tool:SetAttribute("LocalTotalShots", (Tool:GetAttribute("LocalTotalShots") or 0) + 1)
                         if gunValidator and shootFn then
                             pcall(function() gunValidator:FireServer(gerarValidator()) end)
@@ -9075,6 +9265,17 @@ do
                                 hitsMar, miraMar = mirarMarinho(alvo, parte, root)
                             end
                             reShoot:FireServer(miraMar, hitsMar)
+                        elseif shared.CelestialMultiHit == true then
+                            -- MULTI-HIT: um único tiro acerta o alvo principal + os outros bichos ao alcance.
+                            if os.clock() >= proxExtra then
+                                proxExtra = os.clock() + 0.3
+                                extrasMulti = coletarExtras(alvo, filtroAlvo, root.Position)
+                            end
+                            local listaTiro = {parte}
+                            for _, e in ipairs(extrasMulti) do
+                                if e.Parent and vivo(e.Parent) then listaTiro[#listaTiro + 1] = e end
+                            end
+                            reShoot:FireServer(parte.Position, listaTiro)
                         else
                             reShoot:FireServer(parte.Position, {parte})
                         end
@@ -9182,62 +9383,80 @@ do
             local cr = Character:FindFirstChild("HumanoidRootPart")
             local pastaE = workspace:FindFirstChild("Enemies")
             if cr and pastaE then
+                local candE = {}
                 for _, m in ipairs(pastaE:GetChildren()) do
                     if m ~= target and m:IsA("Model") and (not filtroAlvo or filtroAlvo(m)) then
                         local hE = m:FindFirstChild("Humanoid")
                         local rE = m:FindFirstChild("HumanoidRootPart")
-                        if hE and rE and hE.Health > 0 and (rE.Position - cr.Position).Magnitude <= ALCANCE_MELEE then
-                            extrasHit[#extrasHit + 1] = {m, rE}
-                            if #extrasHit >= 12 then break end
+                        if hE and rE and hE.Health > 0 then
+                            local dE = (rE.Position - cr.Position).Magnitude
+                            if dE <= ALCANCE_MELEE then candE[#candE + 1] = {m, rE, dE} end
                         end
                     end
                 end
+                table.sort(candE, function(a, b) return a[3] < b[3] end)
+                for i = 1, math.min(12, #candE) do extrasHit[i] = {candE[i][1], candE[i][2]} end
             end
         end
         local ReplicatedStorage4 = game:GetService("ReplicatedStorage")
         local Modules = ReplicatedStorage4:FindFirstChild("Modules")
         local net = Modules and Modules:FindFirstChild("Net")
+        -- Envia o ataque registrado (RegisterAttack/RegisterHit) para a lista de alvos {modelo, parte}.
+        local function registrarHits(parteMira, lista)
+            if not net or #lista == 0 or not parteMira then return end
+            local ok_seed, response = pcall(function() return net.seed:InvokeServer() end)
+            if not ok_seed then return end
+            local reRegisterHit = net:FindFirstChild("RE/RegisterHit")
+            local reRegisterAttack = net:FindFirstChild("RE/RegisterAttack")
+            if reRegisterHit and reRegisterAttack then
+                reRegisterAttack:FireServer()
+                pcall(function() Tool:Activate() end)
+                reRegisterHit:FireServer(parteMira, lista, {})
+                local u1599, attribute
+                for _, v1 in ipairs({ReplicatedStorage4.Util, ReplicatedStorage4.Common, ReplicatedStorage4.Remotes, ReplicatedStorage4.Assets, ReplicatedStorage4.FX}) do
+                    for _, child in ipairs(v1:GetChildren()) do
+                        if child:IsA("RemoteEvent") and child:GetAttribute("Id") then u1599 = child; attribute = child:GetAttribute("Id") end
+                    end
+                end
+                if u1599 and attribute then
+                    local v1623 = math.floor(workspace:GetServerTimeNow() / 10 % 10) + 1
+                    local RegisterHit = string.gsub("RE/RegisterHit", ".", function(p369) return string.char(bit32.bxor(string.byte(p369), v1623)) end)
+                    local v1625 = bit32.bxor(attribute + 909090, response * 2)
+                    pcall(function() cloneref(u1599):FireServer(RegisterHit, v1625, parteMira, lista) end)
+                end
+            end
+        end
         Tool.Enabled = true 
         if Tool:GetAttribute("WeaponType") == "Melee" or Tool:GetAttribute("WeaponType") == "Sword" or Tool.ToolTip == "Sword" or Tool.ToolTip == "Melee" then
             local t59 = {}
-            for _, v2 in ipairs(target:GetChildren()) do if v2:IsA("BasePart") then table.insert(t59, {target, v2}) end end
-            if #t59 == 0 then
-                -- Barcos: as partes ficam em sub-modelos (não são filhas diretas), então pega as de dentro.
-                for _, v2 in ipairs(target:GetDescendants()) do
-                    if v2:IsA("BasePart") then
-                        table.insert(t59, {target, v2})
-                        if #t59 >= 4 then break end
-                    end
-                end
-            end
-            for _, ex in ipairs(extrasHit) do table.insert(t59, {ex[1], ex[2]}) end
-            if #t59 > 0 and net then
-                local ok_seed, response = pcall(function() return net.seed:InvokeServer() end)
-                if not ok_seed then return end
-                local reRegisterHit = net:FindFirstChild("RE/RegisterHit")
-                local reRegisterAttack = net:FindFirstChild("RE/RegisterAttack")
-                if reRegisterHit and reRegisterAttack and targetPart then
-                    reRegisterAttack:FireServer()
-                    pcall(function() Tool:Activate() end)
-                    reRegisterHit:FireServer(targetPart, t59, {})
-                    local u1599, attribute
-                    for _, v1 in ipairs({ReplicatedStorage4.Util, ReplicatedStorage4.Common, ReplicatedStorage4.Remotes, ReplicatedStorage4.Assets, ReplicatedStorage4.FX}) do
-                        for _, child in ipairs(v1:GetChildren()) do
-                            if child:IsA("RemoteEvent") and child:GetAttribute("Id") then u1599 = child; attribute = child:GetAttribute("Id") end
+            if #extrasHit > 0 then
+                -- MULTI-HIT: UMA entrada por bicho (alvo principal + extras). Antes o alvo principal mandava todas as
+                -- partes do corpo e os extras iam no fim da lista, onde o servidor podia descartá-los.
+                t59[1] = {target, targetRoot or targetPart}
+                for _, ex in ipairs(extrasHit) do t59[#t59 + 1] = {ex[1], ex[2]} end
+            else
+                for _, v2 in ipairs(target:GetChildren()) do if v2:IsA("BasePart") then table.insert(t59, {target, v2}) end end
+                if #t59 == 0 then
+                    -- Barcos: as partes ficam em sub-modelos (não são filhas diretas), então pega as de dentro.
+                    for _, v2 in ipairs(target:GetDescendants()) do
+                        if v2:IsA("BasePart") then
+                            table.insert(t59, {target, v2})
+                            if #t59 >= 4 then break end
                         end
                     end
-                    if u1599 and attribute then
-                        local v1623 = math.floor(workspace:GetServerTimeNow() / 10 % 10) + 1
-                        local RegisterHit = string.gsub("RE/RegisterHit", ".", function(p369) return string.char(bit32.bxor(string.byte(p369), v1623)) end)
-                        local v1625 = bit32.bxor(attribute + 909090, response * 2)
-                        pcall(function() cloneref(u1599):FireServer(RegisterHit, v1625, targetPart, t59) end)
-                    end
                 end
             end
+            if #t59 > 0 then registrarHits(targetPart, t59) end
         elseif Tool.ToolTip == "Blox Fruit" or Tool:GetAttribute("WeaponType") == "Blox Fruit" then
             local LeftClickRemote = Tool:FindFirstChild("LeftClickRemote")
             if LeftClickRemote and targetPart then
                 pcall(function() LeftClickRemote:FireServer(Vector3.new(0.01, -500, 0.01), 1, true); LeftClickRemote:FireServer(false) end)
+                -- MULTI-HIT com fruta: registra o golpe em todos os bichos ao alcance (antes só o clique da fruta saía).
+                if #extrasHit > 0 then
+                    local t59f = {{target, targetRoot or targetPart}}
+                    for _, ex in ipairs(extrasHit) do t59f[#t59f + 1] = {ex[1], ex[2]} end
+                    registrarHits(targetPart, t59f)
+                end
             end
         elseif Tool.ToolTip == "Gun" or Tool:GetAttribute("WeaponType") == "Gun" then
             local REShootGunEvent = net and net:FindFirstChild("RE/ShootGunEvent")
@@ -9376,9 +9595,21 @@ do
             return h ~= nil and h.Health > 0 and m:FindFirstChild("HumanoidRootPart") ~= nil
         end
 
+        -- Âncora: ponto onde os 3 bichos ficam travados. Fica sempre PERTO DE VOCÊ (12 studs à frente) e só muda
+        -- quando você se afasta. Assim cada grupo novo é puxado para o mesmo lugar e o ciclo repete para sempre.
+        -- (Antes a âncora virava a posição do 1º bicho do grupo novo, que podia estar a 300 studs: fora do alcance.)
+        -- Outros módulos (Auto Farm Level) podem forçar um ponto em shared.CelestialBringAncora e um filtro de
+        -- bichos em shared.CelestialBringFiltro.
+        local ancora = nil
+        local DIST_REANCORAR = 35
+        shared.CelestialBringAncora = nil
+        shared.CelestialBringFiltro = nil
+
         local function iniciarBring()
             pcall(function() if sethiddenproperty then sethiddenproperty(player, "SimulationRadius", math.huge) end end)
             pcall(function() player.MaximumSimulationRadius = math.huge end)
+            if conexaoBM then conexaoBM:Disconnect(); conexaoBM = nil end
+            ancora = nil
             conexaoBM = RunService.Heartbeat:Connect(function()
                 if not shared.CelestialBringMob then return end
                 local char = player.Character
@@ -9388,16 +9619,34 @@ do
                 -- Durante o Auto Fazer Eventos do Mar não puxa nada (são bichos do mar).
                 if shared.CelestialEventoAlvo then return end
 
+                -- 1) define a âncora
+                local forcada = shared.CelestialBringAncora
+                if typeof(forcada) == "Vector3" then
+                    ancora = forcada
+                else
+                    local rp = root.Position
+                    if not ancora
+                        or (Vector3.new(rp.X, 0, rp.Z) - Vector3.new(ancora.X, 0, ancora.Z)).Magnitude > DIST_REANCORAR
+                        or math.abs(rp.Y - ancora.Y) > 40 then
+                        ancora = rp + root.CFrame.LookVector * 12
+                    end
+                end
+
+                -- 2) tira os mortos do grupo
                 for i = #grupo, 1, -1 do
                     if not vivoBM(grupo[i]) then table.remove(grupo, i) end
                 end
-                if #grupo < 3 or os.clock() >= proxEscolha then
-                    proxEscolha = os.clock() + 0.5
+
+                -- 3) completa o grupo até 3 bichos assim que sobrar vaga (repõe sem parar)
+                if #grupo < 3 and os.clock() >= proxEscolha then
+                    proxEscolha = os.clock() + 0.25
+                    local filtro = shared.CelestialBringFiltro
                     local cand = {}
                     for _, m in ipairs(pasta:GetChildren()) do
                         if m:IsA("Model") and vivoBM(m) and not table.find(grupo, m)
-                            and not PlayersBM:GetPlayerFromCharacter(m) and not ehMarinhoBM(m) then
-                            local d = (m.HumanoidRootPart.Position - root.Position).Magnitude
+                            and not PlayersBM:GetPlayerFromCharacter(m) and not ehMarinhoBM(m)
+                            and (not filtro or filtro(m)) then
+                            local d = (m.HumanoidRootPart.Position - ancora).Magnitude
                             if d <= RAIO_BM then cand[#cand + 1] = {m, d} end
                         end
                     end
@@ -9408,11 +9657,9 @@ do
                         k = k + 1
                     end
                 end
-                if #grupo == 0 then lider, lockPos = nil, nil; return end
-                if lider ~= grupo[1] or not lockPos then
-                    lider = grupo[1]
-                    lockPos = lider.HumanoidRootPart.Position
-                end
+                if #grupo == 0 then return end
+
+                -- 4) trava os bichos na âncora
                 for i, m in ipairs(grupo) do
                     local h = m:FindFirstChildOfClass("Humanoid")
                     local r = m:FindFirstChild("HumanoidRootPart")
@@ -9420,7 +9667,7 @@ do
                         if not salvos[m] then salvos[m] = {ws = h.WalkSpeed, jp = h.JumpPower} end
                         h.WalkSpeed = 0
                         h.JumpPower = 0
-                        r.CFrame = CFrame.new(lockPos + OFFSETS[i])
+                        r.CFrame = CFrame.new(ancora + OFFSETS[i])
                         r.AssemblyLinearVelocity = Vector3.zero
                         r.AssemblyAngularVelocity = Vector3.zero
                     end
@@ -9428,14 +9675,22 @@ do
             end)
         end
 
-        bringBtn.MouseButton1Click:Connect(function()
-            vibrar()
-            local ligado = not (shared.CelestialBringMob == true)
+        local function aplicarBring(ligado)
             shared.CelestialBringMob = ligado
             TweenService:Create(bringBox, TweenInfo.new(0.15), {BackgroundColor3 = ligado and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
             if bringCircle then TweenService:Create(bringCircle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
-            if ligado then iniciarBring() else pararBring() end
+            if ligado then iniciarBring() else ancora = nil; pararBring() end
+        end
+
+        bringBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            aplicarBring(not (shared.CelestialBringMob == true))
         end)
+        -- Usado pelo Auto Farm Level (aba MAIN) para ligar/desligar o Bring Mob por código.
+        shared.CelestialBringMobLigar = function(ligado)
+            ligado = (ligado == true)
+            if (shared.CelestialBringMob == true) ~= ligado then aplicarBring(ligado) end
+        end
     end -- [BRING MOB] fim do escopo
 
     do -- [MULTI-HIT] escopo próprio (evita estourar o limite de variáveis locais)
@@ -10897,6 +11152,407 @@ local ILHAS_CHEST = {
 }
 local ilhaChestIndex = 1
 
+-- ===================== AUTO FARM LEVEL =====================
+-- Pega a quest do seu nível sozinho (lê a tabela de quests do próprio jogo), voa 100 studs acima dos bichos,
+-- puxa 3 de cada vez com o Bring Mob e mata com a arma escolhida em MULTI FARM. Quando a quest acaba, pega outra.
+do
+    local molduraFarm = criarMoldura(contMain, 40, 110, "Auto Farm Level")
+    local farmBox, farmBtn = criarToggle(molduraFarm)
+    local farmCircle = farmBox:FindFirstChild("Circle")
+
+    local farmStatus = Instance.new("TextLabel", molduraFarm)
+    farmStatus.Size = UDim2.new(1, -20, 0, 40)
+    farmStatus.Position = UDim2.new(0, 10, 0, 58)
+    farmStatus.BackgroundTransparency = 1
+    farmStatus.Text = "Desativado"
+    farmStatus.TextColor3 = COR_TEXTO_SUB
+    farmStatus.Font = FONTE_TEXTO
+    farmStatus.TextSize = 11
+    farmStatus.TextWrapped = true
+    farmStatus.TextXAlignment = Enum.TextXAlignment.Center
+
+    local ALTURA_FARM = 100   -- studs acima dos bichos
+    local DESCE_BICHO = 70    -- os bichos ficam travados 70 studs abaixo de você (dentro do alcance de 100 do ataque)
+    local COR_AMA = Color3.fromRGB(255, 205, 90)
+
+    local ativo, idFarm = false, 0
+    local noclipConn, vooConn = nil, nil
+    local noclipOrig = {}
+    local tweenAtual = nil
+    local posVoo = nil
+    local bringAntes = nil
+    local questIniciada = nil
+    local giverCache = {}
+    local listaQuestsCache = nil
+
+    local function status(txt, cor)
+        farmStatus.Text = txt
+        farmStatus.TextColor3 = cor or COR_BOLINHA_VERDE
+    end
+
+    local function raiz()
+        local c = player.Character
+        return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
+    end
+
+    local function nivelAtual()
+        local d = player:FindFirstChild("Data")
+        local l = d and d:FindFirstChild("Level")
+        return l and tonumber(l.Value) or 1
+    end
+
+    -- "Bandit [Lv. 5]" -> "bandit"
+    local function nomeLimpo(n)
+        return string.lower((tostring(n):gsub("%s*%[.-%]", "")))
+    end
+
+    local function getCommF()
+        local rem = ReplicatedStorage:FindFirstChild("Remotes")
+        return rem and rem:FindFirstChild("CommF_")
+    end
+
+    -- ===== movimento (noclip + voo parado) =====
+    local function ligarNoclip()
+        if noclipConn then return end
+        noclipConn = RunService.Stepped:Connect(function()
+            local char = player.Character
+            if not char then return end
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    if noclipOrig[p] == nil then noclipOrig[p] = p.CanCollide end
+                    p.CanCollide = false
+                end
+            end
+            local r = char:FindFirstChild("HumanoidRootPart")
+            if r then r.AssemblyLinearVelocity = Vector3.zero end
+        end)
+    end
+    local function desligarNoclip()
+        if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
+        for p, v in pairs(noclipOrig) do if p and p.Parent then p.CanCollide = v end end
+        noclipOrig = {}
+    end
+    local function ligarVoo()
+        if vooConn then return end
+        vooConn = RunService.Heartbeat:Connect(function()
+            if not posVoo then return end
+            local r = raiz()
+            if not r then return end
+            r.CFrame = CFrame.new(posVoo)
+            r.AssemblyLinearVelocity = Vector3.zero
+            r.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+
+    local function irPara(pos, meuId)
+        local r = raiz()
+        if not r then return end
+        local dist = (r.Position - pos).Magnitude
+        if dist < 3 then return end
+        posVoo = nil
+        local vel = tonumber(_G.FarmSpeed) or 225
+        local tempo = math.max(dist / vel, 0.1)
+        local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
+        tweenAtual = tw
+        tw:Play()
+        local ini = tick()
+        while ativo and idFarm == meuId and tw.PlaybackState == Enum.PlaybackState.Playing and tick() - ini < tempo + 1 do
+            task.wait(0.05)
+        end
+        tw:Cancel()
+        if tweenAtual == tw then tweenAtual = nil end
+    end
+
+    -- ===== quests =====
+    local function carregarQuests()
+        if listaQuestsCache then return listaQuestsCache end
+        local mod = ReplicatedStorage:FindFirstChild("Quests")
+        if not mod then return nil end
+        local ok, tbl = pcall(require, mod)
+        if not ok or type(tbl) ~= "table" then return nil end
+        local lista = {}
+        for nome, q in pairs(tbl) do
+            if type(q) == "table" then
+                for idx, d in pairs(q) do
+                    if type(idx) == "number" and type(d) == "table" and type(d.LevelReq) == "number" and type(d.Task) == "table" then
+                        local mob, qtd, n = nil, nil, 0
+                        for k, v in pairs(d.Task) do n = n + 1; mob, qtd = k, v end
+                        -- só quests de matar vários bichos de um tipo (chefes têm quantidade 1)
+                        if n == 1 and type(mob) == "string" and type(qtd) == "number" and qtd > 1 then
+                            lista[#lista + 1] = {nome = nome, idx = idx, mob = mob, qtd = qtd, nivel = d.LevelReq}
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(lista, function(a, b)
+            if a.nivel ~= b.nivel then return a.nivel < b.nivel end
+            return (a.nome .. a.idx) < (b.nome .. b.idx)
+        end)
+        listaQuestsCache = lista
+        return lista
+    end
+
+    -- Posições onde o bicho existe neste mar: spawns (_WorldOrigin.EnemySpawns) + bichos vivos em Enemies.
+    local function acharPontos(mob)
+        local alvoN = nomeLimpo(mob)
+        local exatos, parecidos = {}, {}
+        local function ver(o)
+            local n = nomeLimpo(o.Name)
+            if n ~= alvoN and not string.find(n, alvoN, 1, true) then return end
+            local pos = nil
+            if o:IsA("BasePart") then
+                pos = o.Position
+            elseif o:IsA("Model") then
+                local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart
+                if r then pos = r.Position else
+                    local ok, cf = pcall(function() return o:GetPivot() end)
+                    if ok and cf then pos = cf.Position end
+                end
+            end
+            if not pos then return end
+            if n == alvoN then exatos[#exatos + 1] = pos else parecidos[#parecidos + 1] = pos end
+        end
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        local es = wo and wo:FindFirstChild("EnemySpawns")
+        if es then for _, o in ipairs(es:GetChildren()) do ver(o) end end
+        local en = workspace:FindFirstChild("Enemies")
+        if en then for _, o in ipairs(en:GetChildren()) do ver(o) end end
+        if #exatos > 0 then return exatos end
+        return parecidos
+    end
+
+    -- Maior quest com nível <= o seu cujo bicho existe NESTE mar.
+    local function escolherQuest(nivel)
+        local lista = carregarQuests()
+        if not lista then return nil, "Tabela de quests do jogo não encontrada" end
+        for i = #lista, 1, -1 do
+            local q = lista[i]
+            if q.nivel <= nivel then
+                local pts = acharPontos(q.mob)
+                if #pts > 0 then return q, pts end
+            end
+        end
+        return nil, "Nenhuma quest para o seu nível neste mar"
+    end
+
+    local function maisPerto(pts, ref)
+        local melhor, md = pts[1], math.huge
+        for _, p in ipairs(pts) do
+            local d = (p - ref).Magnitude
+            if d < md then md = d; melhor = p end
+        end
+        return melhor
+    end
+
+    local function questAtiva()
+        local ok, vis = pcall(function() return player.PlayerGui.Main.Quest.Visible end)
+        return ok and vis == true
+    end
+
+    local function abandonarQuest()
+        local rem = getCommF()
+        if rem then pcall(function() rem:InvokeServer("AbandonQuest") end) end
+        questIniciada = nil
+    end
+
+    local function pedirQuest(q)
+        local rem = getCommF()
+        if not rem then return false end
+        pcall(function() rem:InvokeServer("StartQuest", q.nome, q.idx) end)
+        for _ = 1, 8 do
+            if questAtiva() then return true end
+            task.wait(0.1)
+        end
+        return questAtiva()
+    end
+
+    local function listaNPCs()
+        local res = {}
+        local pasta = workspace:FindFirstChild("NPCs")
+        if not pasta then return res end
+        for _, m in ipairs(pasta:GetChildren()) do
+            if m:IsA("Model") then
+                local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+                if r then res[#res + 1] = {nome = m.Name, pos = r.Position} end
+            end
+        end
+        return res
+    end
+
+    -- O jogo não diz qual NPC dá cada quest, então: tenta cache -> tenta de onde está -> testa os NPCs mais
+    -- perto dos bichos até a quest abrir. Guarda o NPC que funcionou.
+    local function pegarQuest(q, centro, meuId)
+        local key = q.nome .. "#" .. q.idx
+        status("Pegando quest: " .. q.mob, COR_AMA)
+        local gp = giverCache[key]
+        if gp then
+            irPara(gp, meuId)
+            if not (ativo and idFarm == meuId) then return false end
+            if pedirQuest(q) then return true end
+            giverCache[key] = nil
+        end
+        if pedirQuest(q) then return true end
+        local cands = listaNPCs()
+        table.sort(cands, function(a, b) return (a.pos - centro).Magnitude < (b.pos - centro).Magnitude end)
+        for i = 1, math.min(#cands, 10) do
+            if not (ativo and idFarm == meuId) then return false end
+            local alvoPos = cands[i].pos + Vector3.new(0, 4, 0)
+            status("Procurando quest (" .. i .. "): " .. cands[i].nome, COR_AMA)
+            irPara(alvoPos, meuId)
+            if not (ativo and idFarm == meuId) then return false end
+            if pedirQuest(q) then
+                giverCache[key] = alvoPos
+                print("[Celestial] Auto Farm Level: quest " .. key .. " pega com o NPC '" .. cands[i].nome .. "'")
+                return true
+            end
+        end
+        return false
+    end
+
+    -- ===== farmar =====
+    local function equiparEAtacar(filtro)
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not hum then return false end
+        local ferr = char:FindFirstChildOfClass("Tool")
+        if _G.TipoArma and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
+            for _, tool in ipairs(player.Backpack:GetChildren()) do
+                if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
+                    hum:EquipTool(tool)
+                    break
+                end
+            end
+        end
+        ferr = char:FindFirstChildOfClass("Tool")
+        if not ferr then return false end
+        ferr.Enabled = (shared.CelestialDragonStormClick == true)
+        local atacar = shared.CelestialAtacarAlvo
+        if atacar then atacar(filtro) end
+        return true
+    end
+
+    local function farmar(q, centro, meuId)
+        local hover = centro + Vector3.new(0, ALTURA_FARM, 0)
+        status("Indo para os " .. q.mob .. "...", COR_AMA)
+        irPara(hover, meuId)
+        if not (ativo and idFarm == meuId) then return end
+        posVoo = hover
+        local alvoN = nomeLimpo(q.mob)
+        local filtro = function(m) return nomeLimpo(m.Name) == alvoN end
+        shared.CelestialBringAncora = hover - Vector3.new(0, DESCE_BICHO, 0)
+        shared.CelestialBringFiltro = filtro
+        if shared.CelestialBringMobLigar then
+            if bringAntes == nil then bringAntes = (shared.CelestialBringMob == true) end
+            shared.CelestialBringMobLigar(true)
+        end
+        local nivelInicio = nivelAtual()
+        while ativo and Hub.vivo and idFarm == meuId do
+            if not questAtiva() then break end
+            if nivelAtual() ~= nivelInicio then break end -- subiu de nível: recalcula a quest
+            local r, hum = raiz()
+            if not r or not hum or hum.Health <= 0 then break end
+            local temArma = equiparEAtacar(filtro)
+            if temArma then
+                status("Farmando " .. q.mob .. " (Lv " .. nivelInicio .. ")", COR_BOLINHA_VERDE)
+            else
+                status("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", COR_ALERTA)
+            end
+            task.wait(0.1)
+        end
+        posVoo = nil
+    end
+
+    local function loopPrincipal(meuId)
+        while ativo and Hub.vivo and idFarm == meuId do
+            local ok, err = pcall(function()
+                local r, hum = raiz()
+                if not r or not hum or hum.Health <= 0 then
+                    status("Aguardando renascer...", COR_AMA)
+                    task.wait(1)
+                    return
+                end
+                local q, pts = escolherQuest(nivelAtual())
+                if not q then
+                    status(tostring(pts), COR_ALERTA)
+                    task.wait(2)
+                    return
+                end
+                local centro = maisPerto(pts, r.Position)
+                local key = q.nome .. "#" .. q.idx
+                if questAtiva() and questIniciada ~= key then
+                    abandonarQuest()
+                    task.wait(0.4)
+                end
+                if not questAtiva() then
+                    if not pegarQuest(q, centro, meuId) then
+                        if ativo and idFarm == meuId then
+                            status("Não consegui pegar a quest. Tentando de novo...", COR_ALERTA)
+                            task.wait(1.5)
+                        end
+                        return
+                    end
+                    questIniciada = key
+                end
+                if not (ativo and idFarm == meuId) then return end
+                farmar(q, centro, meuId)
+            end)
+            if not ok then
+                warn("[Celestial] Auto Farm Level:", err)
+                task.wait(1)
+            end
+        end
+    end
+
+    local function parar()
+        ativo = false
+        idFarm = idFarm + 1
+        posVoo = nil
+        if tweenAtual then pcall(function() tweenAtual:Cancel() end); tweenAtual = nil end
+        if vooConn then vooConn:Disconnect(); vooConn = nil end
+        shared.CelestialBringAncora = nil
+        shared.CelestialBringFiltro = nil
+        if bringAntes ~= nil and not bringAntes and shared.CelestialBringMobLigar then
+            shared.CelestialBringMobLigar(false)
+        end
+        bringAntes = nil
+        -- desce até o chão para não ficar parado a 100 studs de altura
+        pcall(function()
+            local r = raiz()
+            if r then
+                local params = RaycastParams.new()
+                params.FilterDescendantsInstances = {player.Character}
+                params.FilterType = Enum.RaycastFilterType.Exclude
+                local hit = workspace:Raycast(r.Position, Vector3.new(0, -1000, 0), params)
+                if hit then r.CFrame = CFrame.new(hit.Position + Vector3.new(0, 4, 0)) end
+            end
+        end)
+        desligarNoclip()
+        status("Desativado", COR_TEXTO_SUB)
+    end
+
+    farmBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        local ligar = not ativo
+        TweenService:Create(farmBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+        if farmCircle then TweenService:Create(farmCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        if ligar then
+            ativo = true
+            idFarm = idFarm + 1
+            local meuId = idFarm
+            questIniciada = nil
+            bringAntes = nil
+            ligarNoclip()
+            ligarVoo()
+            status("Iniciando...", COR_BOLINHA_VERDE)
+            task.spawn(loopPrincipal, meuId)
+        else
+            parar()
+        end
+    end)
+end
+-- ===================== FIM AUTO FARM LEVEL =====================
+
 local molduraChest = criarMoldura(contMain, 40, 110, "Auto Chest (Farm Rápido)")
 local chestBox, chestBtn = criarToggle(molduraChest)
 local chestCircle = chestBox:FindFirstChild("Circle")
@@ -11052,7 +11708,7 @@ chestBtn.MouseButton1Click:Connect(function()
     end
 end)
 -- ===================== FIM AUTO CHEST =====================
-    contMain.CanvasSize = UDim2.new(0, 0, 0, 170)
+    contMain.CanvasSize = UDim2.new(0, 0, 0, 300)
 end
 -- ===================== ATUALIZAÇÃO DE ARMA/STORE =====================
 task.spawn(function()
