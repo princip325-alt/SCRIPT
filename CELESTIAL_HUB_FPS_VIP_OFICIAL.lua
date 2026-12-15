@@ -6051,12 +6051,16 @@ do
                 { nome = "Shark", chaves = {"shark"}, excluir = {"terrorshark"} },
                 { nome = "Piranha", chaves = {"piranha"} },
                 { nome = "Sea Beast", chaves = {"seabeast"} },
-                { nome = "Ship", chaves = {"piratebrigade", "grandbrigade", "pirateship", "enemyship", "fishboat", "fishcrew", "shipraid", "ghostship", "ghostcrew", "ghostpirate", "brigade", "hauntedship", "hauntedcrew", "hauntedpirate", "ghostshark"} },
+                { nome = "Ship", chaves = {"piratebrigade", "grandbrigade", "pirateship", "enemyship", "fishboat", "fishcrew", "shipraid", "ghostship", "ghostcrew", "ghostpirate", "brigade", "hauntedship", "hauntedcrew", "hauntedpirate", "ghostshark", "ghost", "haunted", "phantom", "spectral", "cursedship"} },
             }
             local ALTURA_EV = 30     -- fica 30 acima do bicho (fora do alcance das mordidas)
             local VEL_EV = 300       -- velocidade de aproximação (studs/s)
             local ALTURA_MIN_EV = 8  -- nunca fica mais baixo que isso acima do nível do mar (barco)
             local ALTURA_MAX_EV = 45 -- nunca sobe mais que isso acima do nível do mar (piranhas voadoras puxavam o boneco lá pra cima)
+            local ALTURA_FUGA = 70     -- altura máxima acima do mar ao fugir das piranhas (pode mudar com shared.CelestialAlturaFuga)
+            local DIST_PERIGO = 45     -- piranha viva a menos disso do boneco = perigo (sobe e se afasta)
+            local RAIO_ORBITA = 30     -- raio do giro em volta da piranha (boneco nunca fica parado)
+            local DIST_PULO_BARCO = 35 -- ao descer, quando chegar a essa distância do assento, "pula" no barco
             local ALTURA_ESQUIVA = 130 -- altura da esquiva do Terrorshark (pode mudar com shared.CelestialEsquivaAltura)
             local TEMPO_ESQUIVA = 2.5  -- quanto tempo fica lá em cima (pode mudar com shared.CelestialEsquivaTempo)
             local COR_AMARELO = Color3.fromRGB(255, 205, 90)
@@ -6167,6 +6171,10 @@ do
                     selBtn.TextColor3 = COR_VERDE
                 end
             end
+
+            -- Os 5 eventos já vêm marcados de fábrica.
+            for i = 1, #EVENTOS do selEv[i] = true end
+            atualizarTextoSel()
 
             local function atualizarListaEv(filtro)
                 for _, c in ipairs(evLista:GetChildren()) do
@@ -6409,6 +6417,7 @@ do
                 local yMar = nil                 -- altura do mar (medida pelo barco)
                 local cfEstac = nil              -- posição do barco estacionado enquanto o boneco mata
                 local esquivaAte = 0             -- enquanto os segundos não passam, o boneco fica lá em cima (esquiva)
+                local perigoAte = 0              -- enquanto os segundos não passam, tem piranha perto: o boneco sobe e se afasta
                 local avisosEsq = 0
                 local observados = setmetatable({}, {__mode = "k"})
                 local vistos = setmetatable({}, {__mode = "k"})
@@ -6531,6 +6540,24 @@ do
                     end)
                 end
 
+                -- Piranha viva perto do boneco? (qualquer piranha, marcada ou não)
+                local function haPiranhaPerto(posRef)
+                    local function checar(m)
+                        if not m:IsA("Model") or not string.find(nomeNormEv(m.Name), "piranha", 1, true) then return false end
+                        local h = m:FindFirstChildOfClass("Humanoid")
+                        local r = m:FindFirstChild("HumanoidRootPart")
+                        return h ~= nil and r ~= nil and h.Health > 0 and (r.Position - posRef).Magnitude <= DIST_PERIGO
+                    end
+                    local pE = workspace:FindFirstChild("Enemies")
+                    if pE then
+                        for _, m in ipairs(pE:GetChildren()) do if checar(m) then return true end end
+                    end
+                    for m in pairs(candidatosEv) do
+                        if m.Parent and checar(m) then return true end
+                    end
+                    return false
+                end
+
                 -- 2) Achou bicho: o personagem sai do barco e voa até ele. Acabou: volta pro barco e continua procurando.
                 connEv = RunService.Heartbeat:Connect(function(dt)
                     if not ativoEv or idEv ~= meuId then return end
@@ -6554,6 +6581,9 @@ do
                     if not vivo or os.clock() >= proxBusca then
                         proxBusca = os.clock() + 0.3
                         alvoAtual = acharAlvoEv(posBase)
+                        if alvoAtual and haPiranhaPerto(posBase) then
+                            perigoAte = os.clock() + 0.8
+                        end
                     end
                     local raizAlvo = alvoAtual and alvoAtual:FindFirstChild("HumanoidRootPart")
                     if raizAlvo then
@@ -6580,17 +6610,31 @@ do
                             local altE = tonumber(shared.CelestialEsquivaAltura) or ALTURA_ESQUIVA
                             destino = Vector3.new(root.Position.X, (yMar or raizAlvo.Position.Y) + altE, root.Position.Z)
                         else
-                            -- Segue o bicho, mas nunca sobe demais (piranhas voadoras pulam alto e puxavam o boneco junto)
+                            -- Segue o bicho. Com piranha perto, sobe (até ALTURA_FUGA) e gira em volta dela,
+                            -- matando e se afastando ao mesmo tempo (nunca fica parado). Sem perigo, volta à altura normal.
+                            local ehPiranha = string.find(nomeNormEv(alvoAtual.Name), "piranha", 1, true) ~= nil
+                            local emPerigo = os.clock() < perigoAte
+                            local altFuga = tonumber(shared.CelestialAlturaFuga) or ALTURA_FUGA
                             local yDest = raizAlvo.Position.Y + ALTURA_EV
-                            if yMar then
-                                yDest = math.clamp(yDest, yMar + ALTURA_MIN_EV, yMar + ALTURA_MAX_EV)
+                            local teto = ALTURA_MAX_EV
+                            if emPerigo then
+                                teto = altFuga
+                                yDest = math.max(yDest, (yMar or raizAlvo.Position.Y) + altFuga)
                             end
-                            destino = Vector3.new(raizAlvo.Position.X, yDest, raizAlvo.Position.Z)
+                            if yMar then
+                                yDest = math.clamp(yDest, yMar + ALTURA_MIN_EV, yMar + teto)
+                            end
+                            local ox, oz = 0, 0
+                            if ehPiranha or emPerigo then
+                                local ang = os.clock() * 1.8
+                                ox, oz = math.cos(ang) * RAIO_ORBITA, math.sin(ang) * RAIO_ORBITA
+                            end
+                            destino = Vector3.new(raizAlvo.Position.X + ox, yDest, raizAlvo.Position.Z + oz)
                         end
                         local falta = destino - root.Position
                         local distFalta = falta.Magnitude
                         local novaPos = root.Position
-                        local velocidade = esquivando and (VEL_EV * 2.5) or VEL_EV
+                        local velocidade = esquivando and (VEL_EV * 2.5) or ((os.clock() < perigoAte) and (VEL_EV * 2) or VEL_EV)
                         if distFalta > 0.01 then
                             novaPos = root.Position + falta.Unit * math.min(distFalta, velocidade * math.min(dt, 0.1))
                         end
@@ -6600,7 +6644,7 @@ do
                         if esquivando then
                             setEvMsg("Esquivando do Terrorshark...", COR_AMARELO)
                         else
-                            setEvMsg("Matando: " .. alvoAtual.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                            setEvMsg((os.clock() < perigoAte and "Fugindo e matando: " or "Matando: ") .. alvoAtual.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
                         end
                         return
                     end
@@ -6613,12 +6657,25 @@ do
                         -- Sem bicho por perto: volta para o piloto do barco.
                         esperado = nil
                         estacionarBarco()
+                        -- Desce voando devagar até o barco; só "pula" nele quando chegar perto (DIST_PULO_BARCO).
+                        local pontoBarco = seatBarco.Position + Vector3.new(0, 3, 0)
+                        local faltaB = pontoBarco - root.Position
+                        local distB = faltaB.Magnitude
+                        if distB > DIST_PULO_BARCO then
+                            local velDesce = math.clamp(distB * 1.5, 120, 300)
+                            local passo = math.min(distB - DIST_PULO_BARCO + 1, velDesce * math.min(dt, 0.1))
+                            local cfR = root.CFrame
+                            root.CFrame = CFrame.new(root.Position + faltaB.Unit * passo) * (cfR - cfR.Position)
+                            root.AssemblyLinearVelocity = Vector3.zero
+                            setEvMsg("Descendo para o barco... (" .. math.floor(distB) .. ")", COR_AMARELO)
+                            return
+                        end
                         if os.clock() >= proxSentar then
                             proxSentar = os.clock() + 0.25
                             root.CFrame = seatBarco.CFrame * CFrame.new(0, 2.5, 0)
                             pcall(function() seatBarco:Sit(hum) end)
                         end
-                        setEvMsg("Voltando para o barco...", COR_AMARELO)
+                        setEvMsg("Pulando no barco...", COR_AMARELO)
                         return
                     end
                     cfEstac = nil
@@ -9001,8 +9058,21 @@ do
             local hDireto = alvoDireto:FindFirstChild("Humanoid")
             local rDireto = alvoDireto:FindFirstChild("HumanoidRootPart")
             local cDireto = Character:FindFirstChild("HumanoidRootPart")
-            if hDireto and rDireto and cDireto and hDireto.Health > 0 and (rDireto.Position - cDireto.Position).Magnitude <= ALCANCE_MELEE then
-                target = alvoDireto
+            if hDireto and rDireto and cDireto and hDireto.Health > 0 then
+                local dDireto = (rDireto.Position - cDireto.Position).Magnitude
+                if dDireto > ALCANCE_MELEE then
+                    -- Barcos e bichos grandes: a raiz pode ficar longe do corpo. Mede pela parte mais perto.
+                    local nP = 0
+                    for _, pt in ipairs(alvoDireto:GetDescendants()) do
+                        if pt:IsA("BasePart") then
+                            nP = nP + 1
+                            local dd = (pt.Position - cDireto.Position).Magnitude
+                            if dd < dDireto then dDireto = dd end
+                            if nP >= 600 then break end
+                        end
+                    end
+                end
+                if dDireto <= ALCANCE_MELEE then target = alvoDireto end
             end
         else
             local enemies = workspace:FindFirstChild("Enemies")
@@ -9029,6 +9099,15 @@ do
         if Tool:GetAttribute("WeaponType") == "Melee" or Tool:GetAttribute("WeaponType") == "Sword" or Tool.ToolTip == "Sword" or Tool.ToolTip == "Melee" then
             local t59 = {}
             for _, v2 in ipairs(target:GetChildren()) do if v2:IsA("BasePart") then table.insert(t59, {target, v2}) end end
+            if #t59 == 0 then
+                -- Barcos: as partes ficam em sub-modelos (não são filhas diretas), então pega as de dentro.
+                for _, v2 in ipairs(target:GetDescendants()) do
+                    if v2:IsA("BasePart") then
+                        table.insert(t59, {target, v2})
+                        if #t59 >= 4 then break end
+                    end
+                end
+            end
             if #t59 > 0 and net then
                 local ok_seed, response = pcall(function() return net.seed:InvokeServer() end)
                 if not ok_seed then return end
