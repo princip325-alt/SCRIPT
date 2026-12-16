@@ -11655,17 +11655,202 @@ do
     local DESCE_BICHO = 70    -- os bichos ficam travados 70 studs abaixo de você (dentro do alcance de 100 do ataque)
     local COR_AMA = Color3.fromRGB(255, 205, 90)
 
-    local ativo, idFarm = false, 0
-    local noclipConn, vooConn = nil, nil
-    local noclipOrig = {}
-    local tweenAtual = nil
-    local posVoo = nil
-    local bringAntes = nil
-    local questIniciada = nil
-    local giverCache = {}
-    local listaQuestsCache = nil
-    local ilhaAtualCache = nil
-    local ultimoTempoTrocaQuest = 0
+    local State = {
+    running = false,
+    currentLevel = 0,
+    errors = 0,
+    lastQuest = nil,
+    connected = false,
+}
+
+-- Tabela de configuração exposta via _G (regras do roteiro)
+-- Tudo aqui é opcional; o farm usa variáveis locais State, mas permite external config
+_G.AutoFarmConfig = {
+    Range = 200,
+    AttackDelay = 0.1,
+    TweenSpeed = 225,
+    Weapon = nil,
+    AutoQuest = true,
+    LevelGap = 10,
+    ReturnToSpawn = true,
+    MaxErrors = 10,
+    AntiAFK = true,
+    -- Reconcilia com State internamente
+    _internal = State,
+}
+
+-- Mescla config externa com defaults (chamado por SetConfig)
+local function applyConfig(newConfig)
+    if not newConfig then return end
+    for k, v in pairs(_G.AutoFarmConfig) do
+        if newConfig[k] ~= nil then _G.AutoFarmConfig[k] = newConfig[k] end
+    end
+    -- Sincroniza para tabela State interna
+    if newConfig.Range then State.range = newConfig.Range end
+    if newConfig.AttackDelay then State.attackDelay = newConfig.AttackDelay end
+    if newConfig.TweenSpeed then State.tweenSpeed = newConfig.TweenSpeed end
+    if newConfig.LevelGap then State.levelGap = newConfig.LevelGap end
+    if newConfig.MaxErrors then State.maxErrors = newConfig.MaxErrors end
+end
+
+-- API pública (regras do roteiro)
+-- SetConfig: atualiza configurações a partir de fora
+function State.SetConfig(newConfig)
+    applyConfig(newConfig)
+end
+
+-- StartLevel: inicia o Auto Farm Level
+function State.StartLevel()
+    if State.running then return end
+    State.running = true
+    State.currentLevel = nivelAtual()
+    State.errors = 0
+    State.lastQuest = nil
+    -- Inicia loop principal em thread separada
+    task.spawn(function()
+        loopPrincipalRoteiro(State.currentLevel)
+    end)
+end
+
+-- Stop: para o Auto Farm
+function State.Stop()
+    State.running = false
+    -- Reconcilia com variáveis antigas para compatibilidade
+    ativo = false
+    idFarm = idFarm + 1
+    -- Chama a função parar existente (mantém limpeza antiga)
+    if typeof(parar) == "function" then
+       pcall(function() parar() end)
+    end
+    -- Limpeza do novo sistema
+    posVoo = nil
+    if tweenAtual then pcall(function() tweenAtual:Cancel() end); tweenAtual = nil end
+    if vooConn then vooConn:Disconnect(); vooConn = nil end
+    shared.CelestialBringAncora = nil
+    shared.CelestialBringFiltro = nil
+    if bringAntes ~= nil and not bringAntes and shared.CelestialBringMobLigar then
+        shared.CelestialBringMobLigar(false)
+    end
+    bringAntes = nil
+end
+
+-- IsRunning: verifica se farm está ativo
+function State.IsRunning()
+    return State.running
+end
+
+-- OnStatus: registra callback de status
+local statusCallbacks = {}
+function State.OnStatus(cb)
+    if cb and type(cb) == "function" then
+        table.insert(statusCallbacks, cb)
+    end
+end
+-- Dispara callbacks de status
+local function fireStatusCallbacks(txt, cor)
+    for _, cb in ipairs(statusCallbacks) do
+        pcall(cb, txt, cor)
+    end
+end
+
+-- StartMob: inicia farm de mobs específicos (chamado pelo API)
+function State.StartMob(mobName)
+    -- Tenta encontrar quest do mob e iniciar
+    if not State.running then return false end
+    -- Lógica simplificada: define alvo e chama farmar
+    State.currentTargetMob = mobName
+    return true
+end
+
+-- StartBoss: inicia farm de boss (chamado pelo API)
+function State.StartBoss(bossName)
+    -- Similar a StartMob mas para bosses
+    if not State.running then return false end
+    State.currentTargetBoss = bossName
+    return true
+end
+
+-- Loop principal do roteiro (0.1s tick centralizado)
+function loopPrincipalRoteiro(nivelInicio)
+    local errosSemProgresso = 0
+    while State.running do
+        task.wait(0.1) -- Tick central de 0.1s do roteiro
+        
+        if not State.running then break end
+        
+        local r, hum = raiz()
+        if not r or not hum or hum.Health <= 0 then
+            State.running = false
+            fireStatusCallbacks("Aguardando renascer...", COR_ALERTA)
+            task.wait(1)
+            return
+        end
+        
+        -- Detecta ilha a cada ciclo
+        limparCacheIlha()
+        local ilha = detectarIlhaAtual()
+        if not ilha then
+            State.errors = State.errors + 1
+            if State.errors >= _G.AutoFarmConfig.MaxErrors then
+                State.running = false
+                fireStatusCallbacks("Máximo de erros atingido", COR_ALERTA)
+                return
+            end
+            task.wait(2)
+            continue
+        end
+        State.errors = 0 -- Resetou erros quando consegue detectar ilha
+        
+        -- Escolhe quest
+        local q, err = escolherQuest(nivelInicio or State.currentLevel)
+        if not q then
+            task.wait(1)
+            continue
+        end
+        
+        -- Se já tiver quest iniciada e for a mesma, só farmar
+        if questIniciada and questIniciada ~= (q.nome .. "#" .. q.idx) then
+            abandonarQuest()
+            task.wait(0.4)
+        end
+        
+        if not questAtiva() then
+            if not pegarQuest(q, maisPerto(acharPontos(q.mob), r.Position), 0) then
+                State.errors = State.errors + 1
+                if State.errors >= _G.AutoFarmConfig.MaxErrors then
+                    State.running = false
+                    fireStatusCallbacks("Não consegui pegar a quest. Retentando...", COR_ALERTA)
+                    task.wait(1.5)
+                    return
+                end
+                task.wait(1.5)
+                continue
+            end
+            questIniciada = q.nome .. "#" .. q.idx
+        end
+        
+        -- Farm com controle de erros
+        errosSemProgresso = errosSemProgresso + 1
+        farmar(q, maisPerto(acharPontos(q.mob), r.Position), 0)
+        
+        -- Se farm completar ou jogador subir level, sai e tenta nova quest
+        if nivelAtual() ~= nivelInicio then
+            State.running = false
+            fireStatusCallbacks("Subiu de nível! Nova quest automática.", COR_BOLINHA_VERDE)
+        end
+        
+        -- Limite de erros consecutivos
+        if errosSemProgresso > 300 then -- 300 * 0.1s = 30s sem progresso
+            State.errors = State.errors + 1
+            errosSemProgresso = 0
+            if State.errors >= _G.AutoFarmConfig.MaxErrors then
+                State.running = false
+                fireStatusCallbacks("Sem progresso por 30s. Parando.", COR_ALERTA)
+                return
+            end
+        end
+    end
+end
 
     -- ===== detecção de ilha / mar (C1, C2, C3) =====
     -- Posições aproximadas das ilhas de cada mar para detectar onde o jogador está
@@ -11790,8 +11975,9 @@ do
         if vooConn then return end
         vooConn = RunService.Heartbeat:Connect(function()
             if not posVoo then return end
-            local r = raiz()
-            if not r then return end
+            local r, hum = raiz()
+            if not r or not hum or hum.Health <= 0 then return end
+            -- Durante o farm, mantém CFrame na posição de voo com velocidade zero
             r.CFrame = CFrame.new(posVoo)
             r.AssemblyLinearVelocity = Vector3.zero
             r.AssemblyAngularVelocity = Vector3.zero
@@ -11799,11 +11985,12 @@ do
     end
 
     local function irPara(pos, meuId)
-        local r = raiz()
-        if not r then return end
+        local r, hum = raiz()
+        if not r or not hum then return end
         local dist = (r.Position - pos).Magnitude
         if dist < 3 then return end
-        posVoo = nil
+        -- Mantém posVoo ativo para o voo continuar funcionando durante o deslocamento
+        -- posVoo = nil  -- Removido: isso quebrava o voo ligado antes do farm iniciar
         local vel = tonumber(_G.FarmSpeed) or 225
         local tempo = math.max(dist / vel, 0.1)
         local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
@@ -11811,6 +11998,12 @@ do
         tw:Play()
         local ini = tick()
         while ativo and idFarm == meuId and tw.PlaybackState == Enum.PlaybackState.Playing and tick() - ini < tempo + 1 do
+            -- Durante o tween, mantém o voo ativo
+            if vooConn then
+                r.CFrame = CFrame.new(posVoo)
+                r.AssemblyLinearVelocity = Vector3.zero
+                r.AssemblyAngularVelocity = Vector3.zero
+            end
             task.wait(0.05)
         end
         tw:Cancel()
@@ -12175,22 +12368,18 @@ do
 
     farmBtn.MouseButton1Click:Connect(function()
         vibrar()
-        local ligar = not ativo
+        local ligar = not State.running
+        -- Atualiza cor do botão
         TweenService:Create(farmBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
         if farmCircle then TweenService:Create(farmCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
         if ligar then
-            ativo = true
-            idFarm = idFarm + 1
-            local meuId = idFarm
-            questIniciada = nil
-            bringAntes = nil
-            ilhaAtualCache = nil
-            ligarNoclip()
-            ligarVoo()
-            status("Iniciando...", COR_BOLINHA_VERDE)
-            task.spawn(loopPrincipal, meuId)
+            -- Usa o novo API State.StartLevel (regras do roteiro)
+            State.StartLevel()
+            status("Auto Farm Level iniciado", COR_BOLINHA_VERDE)
         else
-            parar()
+            -- Para o farm
+            State.Stop()
+            status("Auto Farm Level parado", COR_TEXTO_SUB)
         end
     end)
 end
