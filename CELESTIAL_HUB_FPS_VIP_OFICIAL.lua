@@ -11844,7 +11844,7 @@ do
         end
 
         local resultadoFallback = nil
-        local msgFallback = nil
+        local ptsFallback = nil
 
         for i = #lista, 1, -1 do
             local q = lista[i]
@@ -11863,7 +11863,7 @@ do
                         -- Guarda como fallback (bicho existe mas não nesta ilha)
                         if not resultadoFallback then
                             resultadoFallback = q
-                            msgFallback = "Bicho '" .. q.mob .. "' encontrado, mas fora da ilha detectada (" .. (ilha or "?") .. ")"
+                            ptsFallback = pts
                         end
                     else
                         -- Sem ilha detectada: aceita qualquer bicho existente
@@ -11875,10 +11875,10 @@ do
 
         -- Fallback: retorna a melhor quest encontrada mesmo que não esteja na ilha atual
         if resultadoFallback then
-            return resultadoFallback, msgFallback
+            return resultadoFallback, ptsFallback
         end
 
-        return nil, "Nenhuma quest para o seu nível (nível " .. tostring(nivel) .. ", ilha: " .. (ilha or "não detectada") .. ")"
+        return nil, nil
     end
 
     local function maisPerto(pts, ref)
@@ -12064,8 +12064,8 @@ do
                 if not q then
                     status("Nenhuma quest encontrada na ilha. Retentando...", COR_ALERTA)
                     task.wait(2)
-                    -- Não sai do loop: tenta novamente no próximo ciclo
-                    continue
+                    -- Sai do callback do pcall; o while loop continua naturalmente
+                    return
                 end
                 local centro = maisPerto(pts, r.Position)
                 local key = q.nome .. "#" .. q.idx
@@ -12079,7 +12079,8 @@ do
                             status("Não consegui pegar a quest. Retentando...", COR_ALERTA)
                             task.wait(1.5)
                         end
-                        continue -- tenta novamente no próximo ciclo, não para o farm
+                        -- Sai do callback do pcall; o while loop continua naturalmente
+                        return
                     end
                     questIniciada = key
                 end
