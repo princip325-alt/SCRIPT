@@ -11853,12 +11853,6 @@ end
         tw:Play()
         local ini = tick()
         while ativo and idFarm == meuId and tw.PlaybackState == Enum.PlaybackState.Playing and tick() - ini < tempo + 1 do
-            -- Durante o tween, mantém o voo ativo
-            if vooConn then
-                r.CFrame = CFrame.new(posVoo)
-                r.AssemblyLinearVelocity = Vector3.zero
-                r.AssemblyAngularVelocity = Vector3.zero
-            end
             task.wait(0.05)
         end
         tw:Cancel()
@@ -12051,6 +12045,7 @@ end
 
         -- Monta lista de candidatos: NPCs da ilha atual, ordenados pelo mais perto do jogador
         local cands = listaNPCsDaIlha()
+        if #cands == 0 then cands = listaNPCs() end
         table.sort(cands, function(a, b) return (a.pos - centro).Magnitude < (b.pos - centro).Magnitude end)
 
         -- Tenta o NPC cacheado primeiro (se funcionar, economiza tempo)
@@ -12238,7 +12233,12 @@ function State.StartLevel()
     State.lastQuest = nil
     -- Inicia loop principal em thread separada
     task.spawn(function()
-        loopPrincipalRoteiro(State.currentLevel, meuId)
+        local ok, err = pcall(loopPrincipalRoteiro, State.currentLevel, meuId)
+        if not ok then
+            warn("[Celestial] Auto Farm Level:", err)
+            status("Erro: " .. tostring(err), COR_ALERTA)
+            State.running = false
+        end
     end)
 end
 
