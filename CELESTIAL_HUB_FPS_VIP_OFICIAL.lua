@@ -250,7 +250,7 @@ local COR_ALERTA = Color3.fromRGB(255, 60, 60)
 
 _G.AutoDevilFruit = false
 _G.AutoStoreFruit = false
-_G.FlySpeed = 230
+_G.FlySpeed = 120
 _G.FarmSpeed = 225
 _G.AntBanAtivo = true
 
@@ -3994,11 +3994,19 @@ do
             refreshEspBtn.Font = FONTE_TITULO
             refreshEspBtn.TextSize = 13
             refreshEspBtn.ZIndex = 3
+            refreshEspBtn.RichText = true
             Instance.new("UICorner", refreshEspBtn).CornerRadius = UDim.new(0, 8)
             addWhiteStroke(refreshEspBtn)
             refreshEspBtn.MouseButton1Click:Connect(function()
                 vibrar()
                 refazerEspPlayer()
+                -- Feedback visual com texto cortado (estrikethrough), sem mudar o nome
+                refreshEspBtn.Text = "<strike>🔄 Refresh</strike>"
+                task.delay(1.5, function()
+                    if refreshEspBtn and refreshEspBtn.Parent then
+                        refreshEspBtn.Text = "🔄 Refresh"
+                    end
+                end)
             end)
         end -- [ESP PLAYER REFRESH] fim
 
@@ -4489,9 +4497,35 @@ do
     girarOssoStatus.TextWrapped = true
     girarOssoStatus.TextXAlignment = Enum.TextXAlignment.Center
 
+    -- Detecta NPC do Castelo Assombrado que troca ossos (Bones / Bonne)
+    local function acharNpcGirarOsso()
+        local melhor, melhorDist = nil, math.huge
+        local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if not root then return nil end
+        local npcs = workspace:FindFirstChild("NPCs")
+        if npcs then
+            for _, m in ipairs(npcs:GetChildren()) do
+                local nome = string.lower(m.Name)
+                if string.find(nome, "bones", 1, true) or string.find(nome, "bonne", 1, true) or string.find(nome, "oss", 1, true) then
+                    local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+                    if r then
+                        local d = (r.Position - root.Position).Magnitude
+                        if d < melhorDist then melhorDist = d; melhor = m end
+                    end
+                end
+            end
+        end
+        return melhor
+    end
+
     local function girarOssoUmaVez()
         local sucesso = pcall(function()
-            -- Death King no Castelo Assombrado troca ossos por Surpresa Aleatória
+            -- Verifica se há NPC de ossos por perto antes de enviar o remote
+            local npc = acharNpcGirarOsso()
+            if not npc then
+                -- Mesmo sem NPC visível, tenta enviar o remote (pode funcionar à distância)
+                pass
+            end
             local rem = ReplicatedStorage:FindFirstChild("Remotes")
             if rem then
                 local commE = rem:FindFirstChild("CommE")
@@ -9968,6 +10002,22 @@ do
                 local char = player.Character
                 local ferr = char and char:FindFirstChildOfClass("Tool")
                 if ferr then ferr.Enabled = true end
+                -- Ativa tiro automático da Dragon Storm (ataca bichos de longe, igual ao Aura)
+                task.spawn(function()
+                    while shared.CelestialAllowDragonstorm == true do
+                        local char2 = player.Character
+                        local root = char2 and char2:FindFirstChild("HumanoidRootPart")
+                        local ferr2 = char2 and char2:FindFirstChildOfClass("Tool")
+                        if ferr2 and ferr2.Name == "Dragonstorm" and root and shared.CelestialDragonstorm then
+                            task.spawn(function()
+                                pcall(function()
+                                    shared.CelestialDragonstorm(char2, ferr2, nil, nil)
+                                end)
+                            end)
+                        end
+                        task.wait(0.5)
+                    end
+                end)
             end
         end)
         criarAllow("Allow Soul Guitar Attack", "Atira com a Soul Guitar; precisa ter a guitarra e o Buso Haki.", function(ligado)
@@ -14351,8 +14401,8 @@ do
                 pcall(atualizarMarcas)
               end
               comprando = false
-              -- Mostra o resultado por 3 segundos e depois fecha a telinha
-              task.delay(3, function()
+              -- Mostra o resultado por 1 segundo e depois fecha a telinha
+              task.delay(1, function()
                 if popup and popup.Parent then popup.Visible = false end
               end)
             end)
@@ -44643,7 +44693,28 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     return ok
                 end)
 
-            criarToggleAcaoUnica(settingsTab, "AcaoConsole", "Abrir console", "console")
+            -- Abrir console: abre o console do Roblox e desativa o toggle imediatamente
+            local consoleCard, consoleDefinirEstado
+            local yConsole = 36
+            for _, child in ipairs(settingsTab:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible then
+                    yConsole = math.max(yConsole, child.Position.Y.Offset + child.Size.Y.Offset + 10)
+                end
+            end
+            consoleCard, consoleDefinirEstado = criarToggleVisual(settingsTab, "AcaoConsole", "Abrir console", yConsole, function(ativo, resetar)
+                if not ativo then return end
+                -- Abre o console do Roblox
+                local ok = pcall(function()
+                    StarterGui:SetCore("DevConsoleVisible", true)
+                end)
+                if not ok then
+                    notify("Celestial Hub", "Não foi possível abrir o console.")
+                end
+                -- Desativa o toggle imediatamente após abrir
+                task.delay(0.2, function()
+                    if consoleCard and consoleCard.Parent then resetar() end
+                end)
+            end, 64)
             criarToggleComando(settingsTab, "ToggleAntiIdle", "Anti-Idle", proximoY(settingsTab), "antiafk", "unantiafk")
             settingsTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(settingsTab) + 5)
         end
