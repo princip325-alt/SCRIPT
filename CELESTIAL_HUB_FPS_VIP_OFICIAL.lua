@@ -4547,6 +4547,22 @@ do
         return false, "sem resposta do servidor"
     end
 
+    -- Depois de cada giro, consulta o NPC: a resposta do Rei da Morte volta junto com o
+    -- pedido de giro. Quando o limite (10 giros a cada 2 horas) é atingido, o NPC responde
+    -- algo como "You currently have 0 purchases left. Come back in ..." (ou a versão em
+    -- português). Esta função detecta essa indicação e devolve true.
+    local function npcIndicaLimite(res)
+        if res == nil or res == false then return false end
+        local t = string.lower(tostring(res))
+        if string.find(t, "come back", 1, true) then return true end
+        if string.find(t, "volte", 1, true) then return true end
+        if string.find(t, "0 purchase", 1, true) then return true end
+        if string.find(t, "0 compra", 1, true) then return true end
+        if string.find(t, "nenhuma compra", 1, true) then return true end
+        if string.find(t, "limite", 1, true) then return true end
+        return false
+    end
+
     girarOssoBtn.MouseButton1Click:Connect(function()
         vibrar()
         girarOssoAtivo = not girarOssoAtivo
@@ -4556,7 +4572,8 @@ do
             girarOssoStatus.Text = "Girando osso..."
             girarOssoStatus.TextColor3 = COR_BOLINHA_VERDE
             task.spawn(function()
-                while girarOssoAtivo do
+                local limiteAtingido = false
+                while girarOssoAtivo and not limiteAtingido do
                     local ok, info = girarOssoUmaVez()
 
                     -- Se falhou, chega perto do Rei da Morte e tenta de novo
@@ -4573,15 +4590,29 @@ do
                         end
                     end
 
-                    if ok then
+                    -- Consulta o NPC depois do giro: se a resposta indicar que não dá mais
+                    -- giros, para o loop e desliga o toggle automaticamente.
+                    if npcIndicaLimite(info) then
+                        limiteAtingido = true
+                    end
+
+                    if ok and not limiteAtingido then
                         girosFeitos = girosFeitos + 1
                         girarOssoStatus.Text = "Osso girado! (" .. girosFeitos .. " giros)"
                         girarOssoStatus.TextColor3 = Color3.fromRGB(0, 220, 0)
-                    else
+                    elseif not limiteAtingido then
                         girarOssoStatus.Text = "Não girou: " .. tostring(info)
                         girarOssoStatus.TextColor3 = COR_ALERTA
                     end
                     task.wait(2)
+                end
+                if limiteAtingido and girarOssoAtivo then
+                    -- Desliga o toggle automaticamente: o NPC não permite mais giros
+                    girarOssoAtivo = false
+                    TweenService:Create(girarOssoBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(60, 60, 70)}):Play()
+                    if girarOssoCircle then TweenService:Create(girarOssoCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 3, 0.5, -10)}):Play() end
+                    girarOssoStatus.Text = "Giros concluídos (" .. girosFeitos .. " giros). O NPC não permite mais giros agora."
+                    girarOssoStatus.TextColor3 = COR_BOLINHA_VERDE
                 end
             end)
         else
@@ -7438,28 +7469,16 @@ do
             do
                 local VIM = game:GetService("VirtualInputManager")
                 local DIST_BARCO = 70 -- distância (studs) em que o barco fica do coração (mude com shared.CelestialCoracaoDistancia)
-                local molduraCor = criarMoldura(containerMar, 0, 162, "Auto Pegar Coração do Leviatã")
-
-                local corDesc = Instance.new("TextLabel", molduraCor)
-                corDesc.Size = UDim2.new(1, -80, 0, 30)
-                corDesc.Position = UDim2.new(0, 10, 0, 28)
-                corDesc.BackgroundTransparency = 1
-                corDesc.Text = "Quando o coração aparecer: vai pro barco, ajeita e joga o arpão"
-                corDesc.TextColor3 = COR_TEXTO_SUB
-                corDesc.Font = FONTE_TEXTO
-                corDesc.TextSize = 11
-                corDesc.TextWrapped = true
-                corDesc.TextXAlignment = Enum.TextXAlignment.Left
-                corDesc.TextYAlignment = Enum.TextYAlignment.Top
+                local molduraCor = criarMoldura(containerMar, 0, 96, "Auto Pegar Coração do Leviatã")
 
                 local corBox, corBtn = criarToggle(molduraCor)
                 local corCircle = corBox:FindFirstChild("Circle")
-                corBox.Position = UDim2.new(1, -15, 0, 42)
-                corBtn.Position = UDim2.new(1, -15, 0, 42)
+                corBox.Position = UDim2.new(1, -15, 0, 59)
+                corBtn.Position = UDim2.new(1, -15, 0, 59)
 
                 local corMsg = Instance.new("TextLabel", molduraCor)
-                corMsg.Size = UDim2.new(1, -20, 0, 30)
-                corMsg.Position = UDim2.new(0, 10, 0, 74)
+                corMsg.Size = UDim2.new(1, -84, 0, 54)
+                corMsg.Position = UDim2.new(0, 10, 0, 32)
                 corMsg.BackgroundTransparency = 1
                 corMsg.Text = "Ative e deixe esperando o coração"
                 corMsg.TextColor3 = COR_TEXTO_SUB
@@ -7468,18 +7487,6 @@ do
                 corMsg.TextXAlignment = Enum.TextXAlignment.Center
                 corMsg.TextYAlignment = Enum.TextYAlignment.Top
                 corMsg.TextWrapped = true
-
-                local mapBtn = Instance.new("TextButton", molduraCor)
-                mapBtn.Size = UDim2.new(1, -20, 0, 30)
-                mapBtn.Position = UDim2.new(0, 10, 0, 120)
-                mapBtn.BackgroundColor3 = COR_BOTAO_ATIVO
-                mapBtn.Text = "Mapear barco e coração (diagnóstico)"
-                mapBtn.TextColor3 = COR_TEXTO
-                mapBtn.Font = FONTE_TEXTO
-                mapBtn.TextSize = 13
-                mapBtn.ZIndex = 3
-                Instance.new("UICorner", mapBtn).CornerRadius = UDim.new(0, 6)
-                addWhiteStroke(mapBtn)
 
                 local function setCorMsg(txt, cor)
                     corMsg.Text = txt
@@ -7530,10 +7537,6 @@ do
                         coracoes[inst] = nil
                     end
                     return nil
-                end
-
-                local function fmtPos(v)
-                    return string.format("%.0f, %.0f, %.0f", v.X, v.Y, v.Z)
                 end
 
                 -- Escolhe o assento do arpão: nome com harpoon/arpão/âncora/hook; senão, qualquer outro assento do barco
@@ -7640,7 +7643,7 @@ do
                             task.wait(0.15)
                         end
                     else
-                        warn("[Celestial] Coração: assento do arpão não encontrado; lançando do piloto. Use o botão 'Mapear barco e coração'.")
+                        warn("[Celestial] Coração: assento do arpão não encontrado; lançando do piloto.")
                     end
                     if not vivo() then return end
 
@@ -7699,62 +7702,6 @@ do
                             end
                             task.wait(0.2)
                         end
-                    end)
-                end)
-
-                -- Diagnóstico: lista no console o barco (assentos, prompts, arpão...) e tudo que parece coração
-                mapBtn.MouseButton1Click:Connect(function()
-                    vibrar()
-                    setCorMsg("Mapa impresso no console. Use 'Copiar só [Celestial]' na aba Admin.", COR_VERDE)
-                    task.spawn(function()
-                        print("[Celestial] MAPA: ===== barco e coração =====")
-                        local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
-                        if boat then
-                            local okB, cfB = pcall(function() return boat:GetPivot() end)
-                            print("[Celestial] MAPA: barco = " .. boat:GetFullName() .. (okB and (" pivô " .. fmtPos(cfB.Position)) or ""))
-                            local total = 0
-                            for _, d in ipairs(boat:GetDescendants()) do
-                                local n = nomeNormEv(d.Name)
-                                local interessa = d:IsA("Seat") or d:IsA("VehicleSeat") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector")
-                                    or d:IsA("Tool") or d:IsA("RemoteEvent") or d:IsA("RopeConstraint") or d:IsA("RodConstraint")
-                                    or string.find(n, "harpoon", 1, true) or string.find(n, "arpao", 1, true) or string.find(n, "anchor", 1, true)
-                                    or string.find(n, "ancora", 1, true) or string.find(n, "hook", 1, true) or string.find(n, "rope", 1, true)
-                                    or string.find(n, "chain", 1, true)
-                                if interessa then
-                                    total = total + 1
-                                    if total <= 80 then
-                                        local posTxt = ""
-                                        if d:IsA("BasePart") then posTxt = " pos " .. fmtPos(d.Position) end
-                                        print("[Celestial] MAPA: " .. d.ClassName .. " '" .. d.Name .. "' em " .. d:GetFullName() .. posTxt)
-                                    end
-                                end
-                            end
-                            print("[Celestial] MAPA: itens do barco listados: " .. math.min(total, 80) .. " de " .. total)
-                        else
-                            print("[Celestial] MAPA: você não tem barco")
-                        end
-                        local c = player.Character
-                        if c then
-                            local nomes = {}
-                            for _, t in ipairs(c:GetChildren()) do if t:IsA("Tool") then nomes[#nomes + 1] = t.Name end end
-                            print("[Celestial] MAPA: ferramenta equipada: " .. (#nomes > 0 and table.concat(nomes, ", ") or "nenhuma"))
-                        end
-                        local achados = 0
-                        local okW, todos = pcall(function() return workspace:GetDescendants() end)
-                        if okW then
-                            for i, d in ipairs(todos) do
-                                if (d:IsA("Model") or d:IsA("BasePart")) and string.find(nomeNormEv(d.Name), "heart", 1, true) and (not player.Character or not d:IsDescendantOf(player.Character)) then
-                                    achados = achados + 1
-                                    if achados <= 30 then
-                                        local pp = posDe(d)
-                                        print("[Celestial] MAPA: coração? " .. d.ClassName .. " '" .. d.Name .. "' em " .. d:GetFullName() .. (pp and (" pos " .. fmtPos(pp)) or ""))
-                                    end
-                                end
-                                if i % 3000 == 0 then task.wait() end
-                            end
-                        end
-                        print("[Celestial] MAPA: objetos com 'heart' no nome: " .. achados)
-                        print("[Celestial] MAPA: ===== fim =====")
                     end)
                 end)
             end
@@ -8486,26 +8433,167 @@ do
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
     do -- Autopesca: caixinha logo acima de Remover Rochas.
+        -- Lógica baseada na pesca do próprio jogo (FishingClient.luau / CatchingMinigame.luau):
+        --   1) Vara de pesca = Tool com "FishingRodData"; isca selecionada fica no atributo
+        --      "SelectedBait" da FishingData do jogador (player.Data.FishingData).
+        --   2) Lançar: segura o botão do mouse no centro da tela (o jogo vira o personagem
+        --      para a água; o corpo não pode se mexer durante o lançamento).
+        --   3) Mordida: o servidor avisa pelo evento Net "RE/FishingRemote" com
+        --      "SpawnFishOnBob" (aparece o "!" vermelho na boia).
+        --   4) Fisgar: clique rápido (a reação que o jogo espera) e o minigame abre em
+        --      PlayerGui.Fishing_Reeling.Minigame: segure o botão enquanto o peixe está à
+        --      direita da zona ReelZone (segurar move a zona para a direita); solte quando
+        --      estiver à esquerda.
+        --   5) "ReeledIn" no mesmo evento = peixe recolhido.
         local molduraPesca = criarMoldura(containerMar, 485, 85, "Autopesca")
         local pescaBox, pescaBtn = criarToggleDireita(molduraPesca, 22)
         local pescaCircle = pescaBox:FindFirstChild("Circle")
         local pescaAtivo = false
         local pescaLoop = nil
 
-        -- Acha a vara de pesca equipada na mão do personagem.
-        local function varaDePescaEquipada()
-            local char = player.Character
-            if not char then return nil end
-            for _, t in ipairs(char:GetChildren()) do
-                if t:IsA("Tool") then
-                    local n = string.lower(t.Name)
-                    if string.find(n, "rod", 1, true) or string.find(n, "vara", 1, true)
-                        or string.find(n, "pesca", 1, true) or string.find(n, "fish", 1, true) then
-                        return t
+        local pescaStatus = Instance.new("TextLabel", molduraPesca)
+        pescaStatus.Size = UDim2.new(1, -80, 0, 48)
+        pescaStatus.Position = UDim2.new(0, 10, 0, 32)
+        pescaStatus.BackgroundTransparency = 1
+        pescaStatus.Text = "Desativado"
+        pescaStatus.TextColor3 = COR_TEXTO_SUB
+        pescaStatus.Font = FONTE_TEXTO
+        pescaStatus.TextSize = 10
+        pescaStatus.TextWrapped = true
+        pescaStatus.TextXAlignment = Enum.TextXAlignment.Left
+        pescaStatus.TextYAlignment = Enum.TextYAlignment.Top
+
+        local VIM = game:GetService("VirtualInputManager")
+        -- Pressiona/solta o botão do mouse no centro da tela (o botão que o jogo usa na pesca)
+        local function press(pressionado)
+            local cam = workspace.CurrentCamera
+            local t = cam and cam.ViewportSize or Vector2.new(800, 600)
+            pcall(function() VIM:SendMouseButtonEvent(t.X / 2, t.Y / 2, 0, pressionado, game, 0) end)
+        end
+
+        -- A vara: Tool com "FishingRodData" (na mão ou na mochila)
+        local function varaDePesca()
+            for _, origem in ipairs({player.Character, player:FindFirstChild("Backpack")}) do
+                for _, t in ipairs(origem and origem:GetChildren() or {}) do
+                    if t:IsA("Tool") and t:FindFirstChild("FishingRodData") then return t end
+                end
+            end
+            -- Fallback: vara pelo nome (caso a versão não use "FishingRodData")
+            for _, origem in ipairs({player.Character, player:FindFirstChild("Backpack")}) do
+                for _, t in ipairs(origem and origem:GetChildren() or {}) do
+                    if t:IsA("Tool") then
+                        local n = string.lower(t.Name)
+                        if string.find(n, "rod", 1, true) or string.find(n, "vara", 1, true) or string.find(n, "pesca", 1, true) then
+                            return t
+                        end
                     end
                 end
             end
             return nil
+        end
+
+        -- Isca: atributo "SelectedBait" da FishingData do jogador
+        local function iscaSelecionada()
+            local d = player:FindFirstChild("Data")
+            local fishing = d and d:FindFirstChild("FishingData")
+            local isca = fishing and fishing:GetAttribute("SelectedBait")
+            return isca ~= nil and isca ~= "None"
+        end
+
+        -- Ouve os eventos de pesca do servidor: "SpawnFishOnBob" (mordida) e "ReeledIn" (recolhido)
+        local mordidaEm, encoadoEm = 0, 0
+        local pescaConn = nil
+        local function garantirEscuta()
+            if pescaConn then return true end
+            local modules = ReplicatedStorage:FindFirstChild("Modules")
+            local net = modules and modules:FindFirstChild("Net")
+            local remote = net and net:FindFirstChild("RE/FishingRemote")
+            if not remote then return false end
+            pescaConn = remote.OnClientEvent:Connect(function(pl, evento)
+                if pl ~= player then return end
+                if evento == "SpawnFishOnBob" then mordidaEm = os.clock() end
+                if evento == "ReeledIn" then encoadoEm = os.clock() end
+            end)
+            return true
+        end
+
+        -- Frames do minigame: PlayerGui.Fishing_Reeling.Minigame.Container.Fish / ReelZone
+        local function acharMinigame()
+            local gui = player:FindFirstChild("PlayerGui")
+            local reel = gui and gui:FindFirstChild("Fishing_Reeling")
+            local frame = reel and reel:FindFirstChild("Minigame")
+            local box = frame and frame:FindFirstChild("Container")
+            local peixe, zona = box and box:FindFirstChild("Fish"), box and box:FindFirstChild("ReelZone")
+            if peixe and zona and peixe.Visible then return peixe, zona end
+            return nil
+        end
+
+        -- Segure enquanto o peixe está à direita da zona (segurar move a zona para a direita);
+        -- solte quando ele estiver à esquerda.
+        local function jogarMinigame()
+            local apareceEm = os.clock() + 4
+            while not acharMinigame() and os.clock() < apareceEm do
+                if not pescaAtivo then return end
+                task.wait(0.05)
+            end
+            local ate = os.clock() + 60
+            local segurando = false
+            while os.clock() < ate do
+                if not pescaAtivo then press(false); return end
+                local peixe, zona = acharMinigame()
+                if not peixe then break end
+                local wantsSegurar = peixe.Position.X.Scale > zona.Position.X.Scale
+                if wantsSegurar ~= segurando then press(wantsSegurar) segurando = wantsSegurar end
+                task.wait()
+            end
+            press(false)
+        end
+
+        -- Um ciclo completo de pesca. Devolve: "pescado", "nada", "parado", "semvara",
+        -- "sembait" ou "semremote".
+        local function pescarUmaVez()
+            local vara = varaDePesca()
+            if not vara then return "semvara" end
+            if not iscaSelecionada() then return "sembait" end
+            if not garantirEscuta() then return "semremote" end
+            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then return "parado" end
+            if vara.Parent ~= player.Character then
+                -- O próprio handler Equipped do jogo envia "RodEquipped" ao equipar
+                pcall(function() hum:EquipTool(vara) end)
+                task.wait(1)
+            end
+            mordidaEm = 0
+            local lancadoEm = os.clock()
+            -- Segura o botão para lançar (o jogo vira o personagem para a água)
+            press(true)
+            task.wait(1.2)
+            press(false)
+            pescaStatus.Text = "Pescando... aguardando mordida"
+            pescaStatus.TextColor3 = COR_TEXTO_SUB
+            local mordidaAte = os.clock() + 60
+            while mordidaEm < lancadoEm and os.clock() < mordidaAte do
+                if not pescaAtivo then press(false); return "parado" end
+                task.wait(0.05)
+            end
+            if mordidaEm < lancadoEm then
+                -- Clicar sem mordida recolhe a linha
+                press(true) task.wait(0.05) press(false)
+                task.wait(1.5)
+                return "nada"
+            end
+            -- Mordida! Clique rápido para fisgar (a reação que o jogo espera)
+            press(true) task.wait(0.05) press(false)
+            encoadoEm = 0
+            pescaStatus.Text = "Peixe fisgado! Fazendo o minigame..."
+            pescaStatus.TextColor3 = COR_BOLINHA_VERDE
+            jogarMinigame()
+            local encoadoAte = os.clock() + 4
+            while encoadoEm < lancadoEm and os.clock() < encoadoAte do
+                if not pescaAtivo then break end
+                task.wait(0.1)
+            end
+            return "pescado"
         end
 
         pescaBtn.MouseButton1Click:Connect(function()
@@ -8513,19 +8601,67 @@ do
             TweenService:Create(pescaBox, TweenInfo.new(0.15), {BackgroundColor3 = pescaAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
             if pescaCircle then TweenService:Create(pescaCircle, TweenInfo.new(0.15), {Position = pescaAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
             vibrar()
-            if pescaAtivo then
-                pescaLoop = task.spawn(function()
-                    while pescaAtivo do
-                        local vara = varaDePescaEquipada()
-                        if vara then
-                            pcall(function() vara:Activate() end)
-                        end
-                        task.wait(1.5)
-                    end
-                end)
-            else
-                if pescaLoop then task.cancel(pescaLoop); pescaLoop = nil end
+            if pescaLoop then task.cancel(pescaLoop); pescaLoop = nil end
+            if not pescaAtivo then
+                pescaStatus.Text = "Desativado"
+                pescaStatus.TextColor3 = COR_TEXTO_SUB
+                return
             end
+            pescaLoop = task.spawn(function()
+                local pescados = 0
+                local semMordida = 0
+                local descansandoAte = 0
+                local function desligarPorErro(txt)
+                    pescaStatus.Text = txt
+                    pescaStatus.TextColor3 = COR_ALERTA
+                    pescaAtivo = false
+                    TweenService:Create(pescaBox, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(60, 60, 70)}):Play()
+                    if pescaCircle then TweenService:Create(pescaCircle, TweenInfo.new(0.15), {Position = UDim2.new(0, 3, 0.5, -10)}):Play() end
+                end
+                while pescaAtivo do
+                    local resultado = pescarUmaVez()
+                    if not pescaAtivo then break end
+                    if resultado == "semvara" then
+                        desligarPorErro("Erro: equipe a vara de pesca (fale com o Fisherman).")
+                        break
+                    elseif resultado == "sembait" then
+                        desligarPorErro("Erro: sem isca selecionada. Fale com o Fisherman.")
+                        break
+                    elseif resultado == "semremote" then
+                        pescaStatus.Text = "Aguardando o remote de pesca do jogo..."
+                        pescaStatus.TextColor3 = COR_TEXTO_SUB
+                        task.wait(3)
+                    elseif resultado == "parado" then
+                        pescaStatus.Text = "Parado. Aguardando o personagem..."
+                        pescaStatus.TextColor3 = COR_TEXTO_SUB
+                        task.wait(2)
+                    elseif resultado == "nada" then
+                        semMordida = semMordida + 1
+                        if semMordida >= 5 then
+                            pescaStatus.Text = "5 lançamentos sem mordida. Encare a água; a pesca descansa 2 min."
+                            pescaStatus.TextColor3 = COR_ALERTA
+                            descansandoAte = os.clock() + 120
+                            semMordida = 0
+                        else
+                            pescaStatus.Text = "Sem mordida. Lançando de novo... (" .. semMordida .. "/5)"
+                            pescaStatus.TextColor3 = COR_TEXTO_SUB
+                        end
+                    elseif resultado == "pescado" then
+                        semMordida = 0
+                        pescados = pescados + 1
+                        pescaStatus.Text = "Peixe pescado! (" .. pescados .. " peixe" .. (pescados == 1 and "" or "s") .. ")"
+                        pescaStatus.TextColor3 = COR_BOLINHA_VERDE
+                    end
+                    -- Descanso após 5 lançamentos sem mordida (o jogo descansa a pesca)
+                    while pescaAtivo and os.clock() < descansandoAte do
+                        pescaStatus.Text = "Descansando da pesca... (" .. math.ceil(descansandoAte - os.clock()) .. "s)"
+                        pescaStatus.TextColor3 = COR_TEXTO_SUB
+                        task.wait(1)
+                    end
+                    if not pescaAtivo then break end
+                    task.wait(resultado == "pescado" and 1.2 or 0.5)
+                end
+            end)
         end)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 
@@ -13138,41 +13274,50 @@ do
         local avisouCandidatos = false
         local avisouNpcPeixe = false
 
-        -- Procura no jogo o remote que vende peixe (nome com "sell"/"sale" e "fish").
+        -- Procura o remote de venda de peixe do jogo. Nos três mares (Sea 1, Sea 2 e Sea 3)
+        -- a venda de peixe passa pelo remote "Jobs" do jogo: ReplicatedStorage.Modules.Net
+        -- "RF/JobsRemoteFunction", chamado com ("FishingNPC", "SellFish") (o código do jogo,
+        -- JobsReplicated.luau, usa exatamente esse remote; o ReplicatedStorage do lugar do
+        -- First Sea carrega o mesmo código compartilhado dos três mares). O personagem pode
+        -- estar em qualquer mar/mapa: a busca funciona em qualquer um deles. Só devolve nil
+        -- (e mostra o erro) se nenhum desses remotes for encontrado em lugar nenhum.
         local function procurarRemotoVenda()
             if remotoVenda and remotoVenda.Parent then return remotoVenda end
             remotoVenda = nil
-            local raizes = {}
             local modules = ReplicatedStorage:FindFirstChild("Modules")
             local net = modules and modules:FindFirstChild("Net")
-            if net then table.insert(raizes, net) end
-            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-            if remotes then table.insert(raizes, remotes) end
             local candidatos = {}
-            local melhor, melhorNota = nil, 0
-            for _, raiz in ipairs(raizes) do
-                for _, o in ipairs(raiz:GetDescendants()) do
-                    if o:IsA("RemoteFunction") or o:IsA("RemoteEvent") then
-                        local n = string.lower(o.Name)
-                        local temFish = string.find(n, "fish", 1, true) or string.find(n, "peixe", 1, true)
-                        local temVenda = string.find(n, "sell", 1, true) or string.find(n, "sale", 1, true)
-                        if temFish or temVenda then table.insert(candidatos, o:GetFullName()) end
-                        if temFish and temVenda then
-                            local nota = string.find(n, "sellfish", 1, true) and 3 or 2
-                            if o:IsA("RemoteFunction") then nota = nota + 0.5 end
-                            if nota > melhorNota then melhor, melhorNota = o, nota end
+            -- 1) O remote real do jogo (presente nos três mares)
+            if net then
+                table.insert(candidatos, net:FindFirstChild("RF/JobsRemoteFunction"))
+                table.insert(candidatos, net:FindFirstChild("RE/JobsRemoteFunction"))
+            end
+            -- 2) Varredura por nome: qualquer remote de "job" na Net e qualquer
+            --    "sell"/"sale" junto com "fish"/"peixe" (plano B para outras versões)
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            for _, raiz in ipairs({net, remotes}) do
+                if raiz then
+                    for _, o in ipairs(raiz:GetDescendants()) do
+                        if o:IsA("RemoteFunction") or o:IsA("RemoteEvent") then
+                            local n = string.lower(o.Name)
+                            if string.find(n, "job", 1, true)
+                                or ((string.find(n, "sell", 1, true) or string.find(n, "sale", 1, true))
+                                    and (string.find(n, "fish", 1, true) or string.find(n, "peixe", 1, true))) then
+                                table.insert(candidatos, o)
+                            end
                         end
                     end
                 end
             end
-            if melhor then
-                remotoVenda = melhor
-                return melhor
+            for _, c in ipairs(candidatos) do
+                if c then
+                    remotoVenda = c
+                    return c
+                end
             end
             if not avisouCandidatos then
                 avisouCandidatos = true
-                warn("[Celestial Hub VENDER FISH] Remote de venda de peixe não encontrado. Remotes parecidos: "
-                    .. (#candidatos > 0 and table.concat(candidatos, " | ") or "nenhum"))
+                warn("[Celestial Hub VENDER FISH] Remote de venda de peixe não encontrado em nenhum dos três mares (RF/JobsRemoteFunction e varredura por nome).")
             end
             return nil
         end
@@ -13209,57 +13354,88 @@ do
         local function venderPeixes()
             local r = procurarRemotoVenda()
             if not r then
+                -- Só mostra este erro se o remote não for encontrado em nenhum dos três mares
                 return false, "Remote de venda de peixe não encontrado neste servidor."
             end
 
+            -- Chama o remote do jogo com os argumentos certos: ("FishingNPC", "SellFish").
+            -- O servidor responde (confirmou?, texto do vendedor).
             local function tentar()
-                local ok, res = pcall(function()
+                local ok, confirmado, texto = pcall(function()
                     if r:IsA("RemoteFunction") then
-                        return r:InvokeServer()
+                        return r:InvokeServer("FishingNPC", "SellFish")
                     else
-                        r:FireServer()
-                        return "enviado"
+                        r:FireServer("FishingNPC", "SellFish")
+                        return true, "enviado"
                     end
                 end)
-                print("[Celestial] Vender Fish -> ok:", ok, "retorno:", res)
-                return ok, res
+                print("[Celestial] Vender Fish -> ok:", ok, "confirmado:", confirmado, "retorno:", texto)
+                return ok, confirmado, texto
             end
 
-            -- 1) Tenta de onde você está
-            local ok, res = tentar()
-            local txtRes = (type(res) == "string") and string.lower(res) or ""
-            local falhou = (not ok) or res == nil or res == false
-                or string.find(txtRes, "far", 1, true) or string.find(txtRes, "near", 1, true)
-                or string.find(txtRes, "close", 1, true)
+            -- O texto do vendedor indicando que não há peixe para vender (não é erro)
+            local function semPeixe(txt)
+                if txt == nil then return false end
+                local s = string.lower(tostring(txt))
+                return string.find(s, "doesn't look like", 1, true) ~= nil
+                    or string.find(s, "nothing", 1, true) ~= nil
+                    or string.find(s, "nenhum", 1, true) ~= nil
+                    or string.find(s, "não tem", 1, true) ~= nil
+            end
 
-            -- 2) Se não deu, vai até o vendedor, vende e volta
-            if falhou then
-                local char = player.Character
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                local npc = root and acharNpcPeixe(root)
-                if npc then
-                    local volta = root.CFrame
-                    pcall(function()
-                        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-                        root.CFrame = CFrame.new(npc.pos + Vector3.new(0, 3, 4))
-                    end)
-                    task.wait(0.6)
-                    ok, res = tentar()
-                    pcall(function()
-                        if root.Parent then
-                            root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-                            root.CFrame = volta
-                        end
-                    end)
+            local function mensagemDeSucesso(confirmado, texto)
+                if confirmado == true then
+                    if semPeixe(texto) then
+                        return true, "Nenhum peixe para vender agora."
+                    end
+                    return true, "Peixes vendidos." .. (texto ~= nil and (" (" .. tostring(texto) .. ")") or "")
                 end
+                return false, "Resposta do vendedor: " .. tostring(texto or "sem detalhes") .. "."
             end
 
+            -- 1) Vende de onde você está (sem depender de mar específico nem de ficar
+            --    perto do NPC): ao ligar o toggle, a primeira venda já acontece aqui.
+            local ok, confirmado, texto = tentar()
             if not ok then
-                return false, "Erro ao vender: " .. tostring(res)
+                return false, "Erro ao vender: " .. tostring(texto)
             end
-            local txt = (type(res) == "string" or type(res) == "number" or type(res) == "boolean") and tostring(res) or "ok"
-            if #txt > 40 then txt = string.sub(txt, 1, 40) .. "..." end
-            return true, "Venda enviada (" .. txt .. ")."
+            if confirmado == true then
+                return mensagemDeSucesso(true, texto)
+            end
+            if semPeixe(texto) then
+                return true, "Nenhum peixe para vender agora."
+            end
+
+            -- 2) O servidor não confirmou e não é caso de "sem peixe": pode ser que peça
+            --    o vendedor por perto. Nesse caso (e só nesse), vai até o Fisherman se
+            --    ele existir neste mar, vende e volta para onde estava.
+            local char = player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local npc = root and root.Parent and acharNpcPeixe(root)
+            if npc then
+                local volta = root.CFrame
+                pcall(function()
+                    root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                    root.CFrame = CFrame.new(npc.pos + Vector3.new(0, 3, 4))
+                end)
+                task.wait(0.6)
+                local ok2, confirmado2, texto2 = tentar()
+                pcall(function()
+                    if root.Parent then
+                        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                        root.CFrame = volta
+                    end
+                end)
+                if not ok2 then
+                    return false, "Erro ao vender: " .. tostring(texto2)
+                end
+                if confirmado2 == true then
+                    return mensagemDeSucesso(true, texto2)
+                end
+                return mensagemDeSucesso(false, texto2)
+            end
+
+            return mensagemDeSucesso(false, texto)
         end
 
         local function atualizarVisualVender()
@@ -14438,6 +14614,9 @@ do
 
         local botoes = {}
         local pendente, comprando = nil, false
+        -- Quando true: a janela da lista fica aberta esperando o resultado da compra;
+        -- ao chegar o resultado (comprado ou erro), falaStatus exibe a mensagem e fecha.
+        local fecharAoDarResultado = false
         local estiloAlvo = nil
         local comprar -- declarada antes para a caixinha Sim / Não poder chamar
 
@@ -14488,14 +14667,26 @@ do
         confirmaEstiloSim.MouseButton1Click:Connect(function()
             vibrar()
             confirmaEstilo.Visible = false
-            popup.Visible = false -- fecha a lista na hora
             local alvo = estiloAlvo
             estiloAlvo = nil
-            if alvo then comprar(alvo) end
+            if not alvo then return end
+            if comprando then
+                status.TextColor3 = COR_ALERTA
+                status.Text = "Aguarde: outra compra em andamento."
+                return
+            end
+            -- A janela NÃO fecha na hora: fica esperando o resultado (comprado ou a
+            -- mensagem de erro). O resultado aparece na mensagem e a janela fecha em
+            -- seguida, sem atraso nem sobreposição.
+            status.TextColor3 = COR_TEXTO_SUB
+            status.Text = "Comprando " .. alvo.nome .. "..."
+            fecharAoDarResultado = true
+            comprar(alvo)
         end)
         confirmaEstiloNao.MouseButton1Click:Connect(function()
             vibrar()
             confirmaEstilo.Visible = false
+            fecharAoDarResultado = false
             estiloAlvo = nil
         end)
 
@@ -14508,7 +14699,7 @@ do
             end
         end
 
-        -- Aviso rápido na tela (a lista fecha na hora; o resultado aparece aqui)
+        -- Aviso rápido na tela (o resultado aparece aqui; a lista fecha no mesmo instante)
         local toast = Instance.new("TextLabel", gui)
         toast.Name = "EstiloToast"
         toast.Size = UDim2.new(0, 270, 0, 36)
@@ -14537,6 +14728,12 @@ do
             status.TextColor3 = cor or COR_TEXTO_SUB
             status.Text = txt
             mostrarToast(txt, cor)
+            -- Resultado da compra: exibe a mensagem e então fecha a janela (no mesmo
+            -- instante, sem atraso nem sobreposição).
+            if fecharAoDarResultado then
+                fecharAoDarResultado = false
+                popup.Visible = false
+            end
         end
 
         local function motivoFalha(e)
@@ -14769,12 +14966,13 @@ do
                 local miragemAberta = gui:FindFirstChild("MiragemPopup")
                 if miragemAberta then miragemAberta.Visible = false end
                 pendente = nil
+                fecharAoDarResultado = false
                 atualizarMarcas()
                 falaStatus(TXT_INICIAL, COR_TEXTO_SUB)
                 popup.Visible = true
             end
         end)
-        voltarBtn.MouseButton1Click:Connect(function() vibrar(); popup.Visible = false end)
+        voltarBtn.MouseButton1Click:Connect(function() vibrar(); fecharAoDarResultado = false; popup.Visible = false end)
         atualizarBtn.MouseButton1Click:Connect(function()
             vibrar()
             pendente = nil
@@ -45019,16 +45217,16 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     return ok
                 end)
 
-            -- Abrir console: abre o console do Roblox e desativa o toggle imediatamente
-            local consoleCard, consoleDefinirEstado
+            -- Abrir console: título no topo do card e um botão logo abaixo (sem toggle).
+            -- Ao clicar, abre o console do Roblox (equivalente ao F9), usando a abordagem
+            -- padrão do hub (a mesma do comando "console" da lista de comandos).
             local yConsole = 36
             for _, child in ipairs(settingsTab:GetChildren()) do
                 if child:IsA("GuiObject") and child.Visible then
                     yConsole = math.max(yConsole, child.Position.Y.Offset + child.Size.Y.Offset + 10)
                 end
             end
-            consoleCard, consoleDefinirEstado = criarToggleVisual(settingsTab, "AcaoConsole", "Abrir console", yConsole, function(ativo, resetar)
-                if not ativo then return end
+            local consoleCard, consoleBtn = criarAcaoUI(settingsTab, "AcaoConsole", "Abrir console", yConsole, function()
                 -- Abre o console do Roblox
                 local ok = pcall(function()
                     StarterGui:SetCore("DevConsoleVisible", true)
@@ -45036,11 +45234,8 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 if not ok then
                     notify("Celestial Hub", "Não foi possível abrir o console.")
                 end
-                -- Desativa o toggle imediatamente após abrir
-                task.delay(0.2, function()
-                    if consoleCard and consoleCard.Parent then resetar() end
-                end)
-            end, 64)
+            end, 82)
+            consoleBtn.Text = "Abrir console"
             criarToggleComando(settingsTab, "ToggleAntiIdle", "Anti-Idle", proximoY(settingsTab), "antiafk", "unantiafk")
             settingsTab.CanvasSize = UDim2.new(0, 0, 0, proximoY(settingsTab) + 5)
         end
