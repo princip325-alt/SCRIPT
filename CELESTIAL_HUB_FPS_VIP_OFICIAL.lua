@@ -4506,7 +4506,7 @@ do
         if npcs then
             for _, m in ipairs(npcs:GetChildren()) do
                 local nome = string.lower(m.Name)
-                if string.find(nome, "bones", 1, true) or string.find(nome, "bonne", 1, true) or string.find(nome, "oss", 1, true) then
+                if string.find(nome, "death king", 1, true) or string.find(nome, "deathking", 1, true) or string.find(nome, "rei da morte", 1, true) then
                     local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
                     if r then
                         local d = (r.Position - root.Position).Magnitude
@@ -4518,26 +4518,33 @@ do
         return melhor
     end
 
+    local girosFeitos = 0
+
+    -- Quantidade de ossos do jogador (se o jogo guardar em Data.Bones)
+    local function ossosAtuais()
+        local d = player:FindFirstChild("Data")
+        local b = d and d:FindFirstChild("Bones")
+        return b and tonumber(b.Value) or nil
+    end
+
+    -- Devolve (deu certo?, informação)
     local function girarOssoUmaVez()
-        local sucesso = pcall(function()
-            -- Verifica se há NPC de ossos por perto antes de enviar o remote
-            local npc = acharNpcGirarOsso()
-            if not npc then
-                -- Mesmo sem NPC visível, tenta enviar o remote (pode funcionar à distância)
-                -- (nada a fazer aqui; segue para o envio do remote)
-            end
-            local rem = ReplicatedStorage:FindFirstChild("Remotes")
-            if rem then
-                local commE = rem:FindFirstChild("CommE")
-                local commF = rem:FindFirstChild("CommF_")
-                if commE then
-                    commE:FireServer("Bones", "Buy")
-                elseif commF then
-                    commF:InvokeServer("Bones", "Buy")
-                end
-            end
-        end)
-        return sucesso
+        local rem = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = rem and rem:FindFirstChild("CommF_")
+        if not commF then return false, "CommF_ não encontrado" end
+        local antes = ossosAtuais()
+        local ok, res = pcall(function() return commF:InvokeServer("Bones", "Buy", 1, 1) end)
+        print("[Celestial] Girar Osso -> ok:", ok, "retorno:", res)
+        if not ok then return false, tostring(res) end
+        task.wait(0.4)
+        local depois = ossosAtuais()
+        if antes and depois then
+            if depois < antes then return true, res end
+            return false, "ossos não diminuíram (" .. tostring(depois) .. ")"
+        end
+        -- Sem contador de ossos: considera sucesso se o servidor devolveu algo
+        if res ~= nil and res ~= false then return true, res end
+        return false, "sem resposta do servidor"
     end
 
     girarOssoBtn.MouseButton1Click:Connect(function()
@@ -4550,12 +4557,31 @@ do
             girarOssoStatus.TextColor3 = COR_BOLINHA_VERDE
             task.spawn(function()
                 while girarOssoAtivo do
-                    pcall(function() girarOssoUmaVez() end)
-                    girarOssoStatus.Text = "Osso girado!"
-                    girarOssoStatus.TextColor3 = Color3.fromRGB(0, 220, 0)
+                    local ok, info = girarOssoUmaVez()
+
+                    -- Se falhou, chega perto do Rei da Morte e tenta de novo
+                    if not ok then
+                        local npc = acharNpcGirarOsso()
+                        local char = player.Character
+                        local r = char and char:FindFirstChild("HumanoidRootPart")
+                        local npcRoot = npc and (npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart)
+                        if r and npcRoot and (r.Position - npcRoot.Position).Magnitude > 20 then
+                            girarOssoStatus.Text = "Indo até o Rei da Morte..."
+                            r.CFrame = npcRoot.CFrame * CFrame.new(0, 0, 5)
+                            task.wait(0.5)
+                            ok, info = girarOssoUmaVez()
+                        end
+                    end
+
+                    if ok then
+                        girosFeitos = girosFeitos + 1
+                        girarOssoStatus.Text = "Osso girado! (" .. girosFeitos .. " giros)"
+                        girarOssoStatus.TextColor3 = Color3.fromRGB(0, 220, 0)
+                    else
+                        girarOssoStatus.Text = "Não girou: " .. tostring(info)
+                        girarOssoStatus.TextColor3 = COR_ALERTA
+                    end
                     task.wait(2)
-                    girarOssoStatus.Text = "Girando osso..."
-                    girarOssoStatus.TextColor3 = COR_BOLINHA_VERDE
                 end
             end)
         else
@@ -13110,6 +13136,7 @@ do
         local venderId = 0
         local remotoVenda = nil
         local avisouCandidatos = false
+        local avisouNpcPeixe = false
 
         -- Procura no jogo o remote que vende peixe (nome com "sell"/"sale" e "fish").
         local function procurarRemotoVenda()
@@ -13150,19 +13177,83 @@ do
             return nil
         end
 
+        -- Procura o vendedor de peixe em workspace.NPCs (nomes prováveis)
+        local function acharNpcPeixe(root)
+            local pasta = workspace:FindFirstChild("NPCs")
+            local melhor, md = nil, math.huge
+            local palavras = {"fisherman", "angler", "fish", "pescador"}
+            if pasta then
+                for _, m in ipairs(pasta:GetChildren()) do
+                    local n = string.lower(m.Name)
+                    for _, kw in ipairs(palavras) do
+                        if string.find(n, kw, 1, true) then
+                            local ok, pos = pcall(function() return m:GetPivot().Position end)
+                            if ok then
+                                local d = (pos - root.Position).Magnitude
+                                if d < md then melhor, md = {modelo = m, pos = pos}, d end
+                            end
+                            break
+                        end
+                    end
+                end
+            end
+            if not melhor and not avisouNpcPeixe then
+                avisouNpcPeixe = true
+                local lista = {}
+                if pasta then for _, m in ipairs(pasta:GetChildren()) do table.insert(lista, m.Name) end end
+                warn("[Celestial Hub VENDER FISH] Vendedor de peixe não achado. NPCs (" .. #lista .. "): " .. table.concat(lista, " | "))
+            end
+            return melhor
+        end
+
         local function venderPeixes()
             local r = procurarRemotoVenda()
             if not r then
                 return false, "Remote de venda de peixe não encontrado neste servidor."
             end
-            local ok, res = pcall(function()
-                if r:IsA("RemoteFunction") then
-                    return r:InvokeServer()
-                else
-                    r:FireServer()
-                    return "enviado"
+
+            local function tentar()
+                local ok, res = pcall(function()
+                    if r:IsA("RemoteFunction") then
+                        return r:InvokeServer()
+                    else
+                        r:FireServer()
+                        return "enviado"
+                    end
+                end)
+                print("[Celestial] Vender Fish -> ok:", ok, "retorno:", res)
+                return ok, res
+            end
+
+            -- 1) Tenta de onde você está
+            local ok, res = tentar()
+            local txtRes = (type(res) == "string") and string.lower(res) or ""
+            local falhou = (not ok) or res == nil or res == false
+                or string.find(txtRes, "far", 1, true) or string.find(txtRes, "near", 1, true)
+                or string.find(txtRes, "close", 1, true)
+
+            -- 2) Se não deu, vai até o vendedor, vende e volta
+            if falhou then
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local npc = root and acharNpcPeixe(root)
+                if npc then
+                    local volta = root.CFrame
+                    pcall(function()
+                        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                        root.CFrame = CFrame.new(npc.pos + Vector3.new(0, 3, 4))
+                    end)
+                    task.wait(0.6)
+                    ok, res = tentar()
+                    pcall(function()
+                        if root.Parent then
+                            root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                            root.CFrame = volta
+                        end
+                    end)
                 end
-            end)
+            end
+
             if not ok then
                 return false, "Erro ao vender: " .. tostring(res)
             end
@@ -14397,6 +14488,7 @@ do
         confirmaEstiloSim.MouseButton1Click:Connect(function()
             vibrar()
             confirmaEstilo.Visible = false
+            popup.Visible = false -- fecha a lista na hora
             local alvo = estiloAlvo
             estiloAlvo = nil
             if alvo then comprar(alvo) end
@@ -14416,9 +14508,35 @@ do
             end
         end
 
+        -- Aviso rápido na tela (a lista fecha na hora; o resultado aparece aqui)
+        local toast = Instance.new("TextLabel", gui)
+        toast.Name = "EstiloToast"
+        toast.Size = UDim2.new(0, 270, 0, 36)
+        toast.Position = UDim2.new(0.5, -135, 0, 70)
+        toast.BackgroundColor3 = COR_PAINEL
+        toast.TextColor3 = COR_TEXTO
+        toast.Font = FONTE_TEXTO
+        toast.TextSize = 13
+        toast.TextWrapped = true
+        toast.Visible = false
+        toast.ZIndex = 10020
+        Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 8)
+        local toastId = 0
+        local function mostrarToast(txt, cor)
+            toastId = toastId + 1
+            local meu = toastId
+            toast.Text = txt
+            toast.TextColor3 = cor or COR_TEXTO
+            toast.Visible = true
+            task.delay(2.5, function()
+                if toastId == meu then toast.Visible = false end
+            end)
+        end
+
         local function falaStatus(txt, cor)
             status.TextColor3 = cor or COR_TEXTO_SUB
             status.Text = txt
+            mostrarToast(txt, cor)
         end
 
         local function motivoFalha(e)
@@ -14444,9 +14562,15 @@ do
             return partes
         end
 
+        local cacheNpc = {} -- lembra o NPC já achado de cada estilo
         -- Procura o NPC do estilo (workspace.NPCs primeiro; depois qualquer modelo com esse nome) e devolve o mais perto.
         local function acharNpc(e, root)
             local melhor, melhorDist = nil, math.huge
+            local c = cacheNpc[e.nome]
+            if c and c.modelo and c.modelo.Parent then
+                local okC, posC = pcall(function() return c.modelo:GetPivot().Position end)
+                if okC then return {modelo = c.modelo, pos = posC} end
+            end
             local kws = {}
             for _, kw in ipairs(e.npc) do
                 local k = norm(kw)
@@ -14475,12 +14599,10 @@ do
                 for _, m in ipairs(pasta:GetChildren()) do testar(m, true) end
             end
             if not melhor then
+                -- Busca leve: só os modelos que ficam direto no workspace (sem varrer o mapa inteiro)
                 local Jogadores = game:GetService("Players")
-                local i = 0
-                for _, m in ipairs(workspace:GetDescendants()) do
-                    i = i + 1
-                    if i % 3000 == 0 then task.wait() end
-                    if m.Parent and m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then testar(m, false) end
+                for _, m in ipairs(workspace:GetChildren()) do
+                    if m:IsA("Model") and not Jogadores:GetPlayerFromCharacter(m) then testar(m, false) end
                 end
             end
             if not melhor then
@@ -14491,6 +14613,7 @@ do
                 end
                 warn("[Celestial] NPC nao achado para " .. e.nome .. " (PlaceId " .. tostring(game.PlaceId) .. ", Streaming " .. tostring(workspace.StreamingEnabled) .. "). NPCs na pasta (" .. #lista .. "): " .. table.concat(lista, " | "))
             end
+            if melhor then cacheNpc[e.nome] = melhor end
             return melhor
         end
 
@@ -14518,8 +14641,8 @@ do
                 return
             end
             comprando = true
-            -- Seguranca: se algo travar, libera os botoes depois de 30s.
-            task.delay(30, function() comprando = false end)
+            -- Seguranca: se algo travar, libera os botoes depois de 15s.
+            task.delay(15, function() comprando = false end)
             task.spawn(function()
               local okTudo, errTudo = pcall(function()
                 -- Dispara a compra no servidor de onde você estiver (não precisa estar perto do NPC)
@@ -14532,7 +14655,7 @@ do
                     return false
                 end
 
-                local function tentarCompra()
+                local function tentarCompra(espResp, espSaldo)
                     local feito, res = false, nil
                     local th = task.spawn(function()
                         local ok, r = pcall(function() return commF:InvokeServer(table.unpack(e.args)) end)
@@ -14540,18 +14663,18 @@ do
                         feito = true
                     end)
                     local t0 = os.clock()
-                    while not feito and os.clock() - t0 < 8 do task.wait(0.05) end
+                    while not feito and os.clock() - t0 < espResp do task.wait(0.05) end
                     if not feito then pcall(task.cancel, th) end
                     -- Espera a ferramenta/saldo atualizar antes de decidir se comprou
                     local t1 = os.clock()
-                    while not comprou() and os.clock() - t1 < 4 do task.wait(0.2) end
+                    while not comprou() and os.clock() - t1 < espSaldo do task.wait(0.1) end
                     return feito, res
                 end
 
                 local voltarPara = root.CFrame
                 local foi = false
                 local npc = nil
-                local feito, res = tentarCompra()
+                local feito, res = tentarCompra(2, 0.8)
 
                 -- Só se a compra direta não funcionou: vai até o NPC e tenta de novo
                 if not comprou() then
@@ -14563,7 +14686,7 @@ do
                         end)
                         foi = true
                         task.wait(0.8)
-                        feito, res = tentarCompra()
+                        feito, res = tentarCompra(3, 2)
                     end
                 end
 
@@ -14608,10 +14731,6 @@ do
                 pcall(atualizarMarcas)
               end
               comprando = false
-              -- Mostra o resultado por 1 segundo e depois fecha a telinha
-              task.delay(1, function()
-                if popup and popup.Parent then popup.Visible = false end
-              end)
             end)
         end
 
