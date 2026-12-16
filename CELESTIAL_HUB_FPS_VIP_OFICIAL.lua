@@ -45964,3 +45964,217 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
     end
 end
 
+
+-- ===== VARIÁVEIS AUTO FARM TURURU =====
+-- Controles do auto farm baseados no script TURURU
+-- Estas variáveis permitem controlar diferentes tipos de farm
+
+_G.AutoFarmTururu = {
+    -- Farm de mobs próximos
+    AutoFarmNear = false,
+    -- Farm de chests
+    AutoFarmChest = false,
+    -- Farm de ilhas
+    AutoFarmIsland = false,
+    -- Farm de boss
+    AutoFarmBoss = false,
+    -- Farm de nível (progressão)
+    AutoFarmLevel = false,
+    -- Farm de elite
+    AutoFarmElite = false,
+    -- Farm de dungeon
+    AutoFarmDungeon = false,
+    -- Farm de todas as boss
+    AutoFarmAllBoss = false,
+    -- Farm de raça
+    AutoFarmRace = false,
+    -- Farm de frutas
+    AutoFarmFruit = false,
+    -- Farm de materiais
+    AutoFarmMaterial = false,
+    -- Farm de dinheiro
+    AutoFarmMoney = false,
+    -- Farm de experiência
+    AutoFarmXp = false,
+    -- Modo God Mode no farm
+    GodModeFarm = false,
+    -- Velocidade do tween
+    FarmTweenSpeed = 225,
+    -- Atraso entre ataques
+    FarmAttackDelay = 0.1,
+}
+
+-- Mescla configurações TURURU com defaults
+local function applyTururuConfig(newConfig)
+    if not newConfig then return end
+    for k, v in pairs(_G.AutoFarmTururu) do
+        if newConfig[k] ~= nil then _G.AutoFarmTururu[k] = newConfig[k] end
+    end
+    -- Sincroniza velocidade e delay com o config principal
+    if newConfig.FarmTweenSpeed then _G.AutoFarmConfig.TweenSpeed = newConfig.FarmTweenSpeed end
+    if newConfig.FarmAttackDelay then _G.AutoFarmConfig.AttackDelay = newConfig.FarmAttackDelay end
+end
+
+-- Funções de Auto Farm TURURU
+
+-- Inicia farm de mobs próximos
+function State.StartFarmNear()
+    _G.AutoFarmTururu.AutoFarmNear = true
+    _G.AutoFarmConfig.AutoFarmNear = true
+    status("Auto Farm Near iniciado", COR_BOLINHA_VERDE)
+end
+
+-- Para farm de mobs próximos
+function State.StopFarmNear()
+    _G.AutoFarmTururu.AutoFarmNear = false
+    _G.AutoFarmConfig.AutoFarmNear = false
+    status("Auto Farm Near parado", COR_TEXTO_SUB)
+end
+
+-- Inicia farm de chests
+function State.StartFarmChest()
+    _G.AutoFarmTururu.AutoFarmChest = true
+    _G.AutoFarmConfig.AutoFarmChest = true
+    status("Auto Farm Chest iniciado", COR_BOLINHA_VERDE)
+end
+
+-- Para farm de chests
+function State.StopFarmChest()
+    _G.AutoFarmTururu.AutoFarmChest = false
+    _G.AutoFarmConfig.AutoFarmChest = false
+    status("Auto Farm Chest parado", COR_TEXTO_SUB)
+end
+
+-- Inicia farm de ilhas
+function State.StartFarmIsland()
+    _G.AutoFarmTururu.AutoFarmIsland = true
+    _G.AutoFarmConfig.AutoFarmIsland = true
+    status("Auto Farm Island iniciado", COR_BOLINHA_VERDE)
+end
+
+-- Para farm de ilhas
+function State.StopFarmIsland()
+    _G.AutoFarmTururu.AutoFarmIsland = false
+    _G.AutoFarmConfig.AutoFarmIsland = false
+    status("Auto Farm Island parado", COR_TEXTO_SUB)
+end
+
+-- Inicia farm de boss
+function State.StartFarmBoss()
+    _G.AutoFarmTururu.AutoFarmBoss = true
+    _G.AutoFarmConfig.AutoFarmBoss = true
+    status("Auto Farm Boss iniciado", COR_BOLINHA_VERDE)
+end
+
+-- Para farm de boss
+function State.StopFarmBoss()
+    _G.AutoFarmTururu.AutoFarmBoss = false
+    _G.AutoFarmConfig.AutoFarmBoss = false
+    status("Auto Farm Boss parado", COR_TEXTO_SUB)
+end
+
+-- Loop principal de auto farm TURURU (0.1s tick)
+function loopFarmTururu()
+    local erros = 0
+    while _G.AutoFarmTururu.AutoFarmLevel do
+        task.wait(0.1)
+        
+        if not _G.AutoFarmTururu.AutoFarmLevel then break end
+        
+        local r, hum = raiz()
+        if not r or not hum or hum.Health <= 0 then
+            erros = erros + 1
+            if erros > 100 then
+                _G.AutoFarmTururu.AutoFarmLevel = false
+                break
+            end
+            continue
+        end
+        
+        -- Lógica simplificada de farm
+        if _G.AutoFarmTururu.AutoFarmNear then
+            -- Farm mobs próximos
+            for _, enemy in pairs(workspace.Enemies:GetChildren()) do
+                if enemy:FindFirstChild("Humanoid") and enemy.Humanoid.Health > 0 then
+                    local dist = (enemy.HumanoidRootPart.Position - r.Position).Magnitude
+                    if dist < _G.AutoFarmConfig.Range then
+                        -- Atacar o mob
+                        if enemy:FindFirstChild("HumanoidRootPart") then
+                            -- Lógica de ataque simplificada
+                            r.CFrame = enemy.HumanoidRootPart.CFrame
+                        end
+                    end
+                end
+            end
+        end
+        
+        if _G.AutoFarmTururu.AutoFarmChest then
+            -- Lógica de farm de chests
+            -- (implementação simplificada)
+        end
+        
+        erros = 0 -- Reset erros quando tem atividade
+    end
+end
+
+-- API pública para Auto Farm TURURU
+function State.SetTururuConfig(newConfig)
+    applyTururuConfig(newConfig)
+end
+
+-- API: Iniciar/Parar tipos específicos de farm
+function State.StartFarm(tipo)
+    if tipo == "near" then
+        State.StartFarmNear()
+    elseif tipo == "chest" then
+        State.StartFarmChest()
+    elseif tipo == "island" then
+        State.StartFarmIsland()
+    elseif tipo == "boss" then
+        State.StartFarmBoss()
+    end
+end
+
+function State.StopFarm(tipo)
+    if tipo == "near" then
+        State.StopFarmNear()
+    elseif tipo == "chest" then
+        State.StopFarmChest()
+    elseif tipo == "island" then
+        State.StopFarmIsland()
+    elseif tipo == "boss" then
+        State.StopFarmBoss()
+    end
+end
+
+-- API: Verificar status do farm
+function State.IsFarming(tipo)
+    if tipo == "near" then return _G.AutoFarmTururu.AutoFarmNear end
+    if tipo == "chest" then return _G.AutoFarmTururu.AutoFarmChest end
+    if tipo == "island" then return _G.AutoFarmTururu.AutoFarmIsland end
+    if tipo == "boss" then return _G.AutoFarmTururu.AutoFarmBoss end
+    return false
+end
+
+-- API: Verificar status geral do auto farm
+function State.GetAutoFarmStatus()
+    local ativos = 0
+    if _G.AutoFarmTururu.AutoFarmNear then ativos = ativos + 1 end
+    if _G.AutoFarmTururu.AutoFarmChest then ativos = ativos + 1 end
+    if _G.AutoFarmTururu.AutoFarmIsland then ativos = ativos + 1 end
+    if _G.AutoFarmTururu.AutoFarmBoss then ativos = ativos + 1 end
+    if _G.AutoFarmTururu.AutoFarmLevel then ativos = ativos + 1 end
+    return ativos
+end
+
+-- API: Listar todos os farms ativos
+function State.ListarFarmsAtivos()
+    local lista = {}
+    if _G.AutoFarmTururu.AutoFarmNear then table.insert(lista, "AutoFarmNear") end
+    if _G.AutoFarmTururu.AutoFarmChest then table.insert(lista, "AutoFarmChest") end
+    if _G.AutoFarmTururu.AutoFarmIsland then table.insert(lista, "AutoFarmIsland") end
+    if _G.AutoFarmTururu.AutoFarmBoss then table.insert(lista, "AutoFarmBoss") end
+    if _G.AutoFarmTururu.AutoFarmLevel then table.insert(lista, "AutoFarmLevel") end
+    return lista
+end
+
