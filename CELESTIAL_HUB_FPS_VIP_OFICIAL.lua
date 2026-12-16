@@ -11582,8 +11582,9 @@ local ILHAS_CHEST = {
 local ilhaChestIndex = 1
 
 -- ===================== AUTO FARM LEVEL =====================
--- Pega a quest do seu nível sozinho (lê a tabela de quests do próprio jogo), voa 100 studs acima dos bichos,
--- puxa 3 de cada vez com o Bring Mob e mata com a arma escolhida em MULTI FARM. Quando a quest acaba, pega outra.
+-- Detecta a ilha atual (C1/C2/C3), pega a quest do NPC correto da ilha,
+-- mata todos os bichos da missão e quando termina volta pegar outra quest.
+-- Não fica em loop só indo nos NPC sem matar os bichos.
 do
     local molduraFarm = criarMoldura(contMain, 40, 110, "Auto Farm Level")
     local farmBox, farmBtn = criarToggle(molduraFarm)
@@ -11613,6 +11614,80 @@ do
     local questIniciada = nil
     local giverCache = {}
     local listaQuestsCache = nil
+    local ilhaAtualCache = nil
+    local ultimoTempoTrocaQuest = 0
+
+    -- ===== detecção de ilha / mar (C1, C2, C3) =====
+    -- Posições aproximadas das ilhas de cada mar para detectar onde o jogador está
+    local ILHAS_C1 = {
+        {nome = "Starter Island", pos = Vector3.new(1000, 16, 1500)},
+        {nome = "Marine Fortress", pos = Vector3.new(-2600, 20, 2800)},
+        {nome = "Middle Town", pos = Vector3.new(-600, 20, 1400)},
+        {nome = "Jungle", pos = Vector3.new(-1200, 30, -600)},
+        {nome = "Pirate Village", pos = Vector3.new(-1100, 20, 3900)},
+        {nome = "Desert", pos = Vector3.new(900, 30, 4300)},
+        {nome = "Frozen Village", pos = Vector3.new(1200, 50, -1500)},
+        {nome = "Marine Ford", pos = Vector3.new(-4500, 20, 4200)},
+    }
+    local ILHAS_C2 = {
+        {nome = "Sky Island", pos = Vector3.new(-4800, 400, -2700)},
+        {nome = "Prison", pos = Vector3.new(5200, 30, 700)},
+        {nome = "Colosseum", pos = Vector3.new(-1700, 30, 1800)},
+        {nome = "Magma Village", pos = Vector3.new(-5200, 30, -5200)},
+        {nome = "Underwater City", pos = Vector3.new(6000, -100, -5000)},
+        {nome = "Fountain City", pos = Vector3.new(5300, 30, -1000)},
+        {nome = "Upper Town", pos = Vector3.new(-1200, 30, -14000)},
+        {nome = "Cafe", pos = Vector3.new(-4000, 30, 4200)},
+        {nome = "Mini Sky Island", pos = Vector3.new(-300, 400, -5200)},
+    }
+    local ILHAS_C3 = {
+        {nome = "Kingdom of Rose", pos = Vector3.new(-1400, 30, -6000)},
+        {nome = "Green Zone", pos = Vector3.new(-2600, 30, -7300)},
+        {nome = "Graveyard", pos = Vector3.new(-5300, 30, -5300)},
+        {nome = "Snow Mountain", pos = Vector3.new(5000, 30, -6000)},
+        {nome = "Hot and Cold", pos = Vector3.new(-6000, 30, 1000)},
+        {nome = "Cursed Ship", pos = Vector3.new(9000, 100, 9000)},
+        {nome = "Ice Castle", pos = Vector3.new(6000, 300, -10000)},
+        {nome = "Forgotten Island", pos = Vector3.new(-6000, 300, 4000)},
+        {nome = "Port Town", pos = Vector3.new(0, 30, -13000)},
+        {nome = "Hydra Island", pos = Vector3.new(5000, 100, 3000)},
+        {nome = "Great Tree", pos = Vector3.new(-12000, 300, -5000)},
+        {nome = "Floating Turtle", pos = Vector3.new(-13000, 300, -500)},
+        {nome = "Castle on the Sea", pos = Vector3.new(-5000, 400, -6000)},
+        {nome = "Haunted Castle", pos = Vector3.new(-10000, 300, 3000)},
+        {nome = "Sea of Treats", pos = Vector3.new(-5000, 30, -12000)},
+        {nome = "Tiki Outpost", pos = Vector3.new(-14000, 300, -3000)},
+        {nome = "Kitsune Island", pos = Vector3.new(-16000, 300, -5000)},
+    }
+
+    local function detectarMar(ilhaNome)
+        for _, il in ipairs(ILHAS_C1) do if il.nome == ilhaNome then return "C1" end end
+        for _, il in ipairs(ILHAS_C2) do if il.nome == ilhaNome then return "C2" end end
+        for _, il in ipairs(ILHAS_C3) do if il.nome == ilhaNome then return "C3" end end
+        return nil
+    end
+
+    local function detectarIlhaAtual()
+        if ilhaAtualCache then return ilhaAtualCache end
+        local r = raiz()
+        if not r then return nil end
+        local pos = r.Position
+        local melhorIlha, melhorDist = nil, math.huge
+        local todasIlhas = {}
+        for _, il in ipairs(ILHAS_C1) do table.insert(todasIlhas, il) end
+        for _, il in ipairs(ILHAS_C2) do table.insert(todasIlhas, il) end
+        for _, il in ipairs(ILHAS_C3) do table.insert(todasIlhas, il) end
+        for _, il in ipairs(todasIlhas) do
+            local d = (pos - il.pos).Magnitude
+            if d < melhorDist then melhorDist = d; melhorIlha = il.nome end
+        end
+        ilhaAtualCache = melhorIlha
+        return melhorIlha
+    end
+
+    local function limparCacheIlha()
+        ilhaAtualCache = nil
+    end
 
     local function status(txt, cor)
         farmStatus.Text = txt
@@ -11751,18 +11826,37 @@ do
         return parecidos
     end
 
-    -- Maior quest com nível <= o seu cujo bicho existe NESTE mar.
+    -- Escolhe a quest de maior nível <= o seu cujo bicho existe NESTE mar/ilha atual.
     local function escolherQuest(nivel)
+        local ilha = detectarIlhaAtual()
+        if not ilha then return nil, "Não consegui detectar sua ilha atual" end
+        local mar = detectarMar(ilha)
+        if not mar then return nil, "Ilha '" .. ilha .. "' não mapeada (C1/C2/C3)" end
         local lista = carregarQuests()
         if not lista then return nil, "Tabela de quests do jogo não encontrada" end
         for i = #lista, 1, -1 do
             local q = lista[i]
             if q.nivel <= nivel then
                 local pts = acharPontos(q.mob)
-                if #pts > 0 then return q, pts end
+                if #pts > 0 then
+                    -- Verifica se os bichos estão na ilha atual (dentro de 2000 studs da ilha)
+                    local centroIlha = nil
+                    for _, il in ipairs(ILHAS_C1) do if il.nome == ilha then centroIlha = il.pos end end
+                    if not centroIlha then for _, il in ipairs(ILHAS_C2) do if il.nome == ilha then centroIlha = il.pos end end end
+                    if not centroIlha then for _, il in ipairs(ILHAS_C3) do if il.nome == ilha then centroIlha = il.pos end end end
+                    if centroIlha then
+                        local ptsNaIlha = {}
+                        for _, p in ipairs(pts) do
+                            if (p - centroIlha).Magnitude < 2000 then table.insert(ptsNaIlha, p) end
+                        end
+                        if #ptsNaIlha > 0 then return q, ptsNaIlha end
+                    else
+                        if #pts > 0 then return q, pts end
+                    end
+                end
             end
         end
-        return nil, "Nenhuma quest para o seu nível neste mar"
+        return nil, "Nenhuma quest para o seu nível na ilha " .. ilha .. " (" .. mar .. ")"
     end
 
     local function maisPerto(pts, ref)
@@ -11789,7 +11883,7 @@ do
         local rem = getCommF()
         if not rem then return false end
         pcall(function() rem:InvokeServer("StartQuest", q.nome, q.idx) end)
-        for _ = 1, 8 do
+        for _ = 1, 10 do
             if questAtiva() then return true end
             task.wait(0.1)
         end
@@ -11809,8 +11903,28 @@ do
         return res
     end
 
-    -- O jogo não diz qual NPC dá cada quest, então: tenta cache -> tenta de onde está -> testa os NPCs mais
-    -- perto dos bichos até a quest abrir. Guarda o NPC que funcionou.
+    -- Filtra apenas NPCs que estão na ilha atual (dentro de 2000 studs da ilha)
+    local function listaNPCsDaIlha()
+        local ilha = detectarIlhaAtual()
+        if not ilha then return {} end
+        local centroIlha = nil
+        for _, il in ipairs(ILHAS_C1) do if il.nome == ilha then centroIlha = il.pos end end
+        if not centroIlha then for _, il in ipairs(ILHAS_C2) do if il.nome == ilha then centroIlha = il.pos end end end
+        if not centroIlha then for _, il in ipairs(ILHAS_C3) do if il.nome == ilha then centroIlha = il.pos end end end
+        if not centroIlha then return {} end
+        local todos = listaNPCs()
+        local naIlha = {}
+        for _, npc in ipairs(todos) do
+            if (npc.pos - centroIlha).Magnitude < 2000 then
+                table.insert(naIlha, npc)
+            end
+        end
+        return naIlha
+    end
+
+    -- Pega a quest do NPC correto da ilha atual.
+    -- Fluxo: tenta cache -> tenta de onde está -> testa NPCs da ilha até a quest abrir.
+    -- Quando a quest é pega com sucesso, marca o NPC que funcionou.
     local function pegarQuest(q, centro, meuId)
         local key = q.nome .. "#" .. q.idx
         status("Pegando quest: " .. q.mob, COR_AMA)
@@ -11821,18 +11935,20 @@ do
             if pedirQuest(q) then return true end
             giverCache[key] = nil
         end
+        -- Tenta de onde o jogador está primeiro
         if pedirQuest(q) then return true end
-        local cands = listaNPCs()
+        -- Testa apenas NPCs da ilha atual (não vai em NPC de outra ilha)
+        local cands = listaNPCsDaIlha()
         table.sort(cands, function(a, b) return (a.pos - centro).Magnitude < (b.pos - centro).Magnitude end)
-        for i = 1, math.min(#cands, 10) do
+        for i = 1, math.min(#cands, 15) do
             if not (ativo and idFarm == meuId) then return false end
             local alvoPos = cands[i].pos + Vector3.new(0, 4, 0)
-            status("Procurando quest (" .. i .. "): " .. cands[i].nome, COR_AMA)
+            status("Procurando quest (" .. i .. "/" .. math.min(#cands, 15) .. "): " .. cands[i].nome, COR_AMA)
             irPara(alvoPos, meuId)
             if not (ativo and idFarm == meuId) then return false end
             if pedirQuest(q) then
                 giverCache[key] = alvoPos
-                print("[Celestial] Auto Farm Level: quest " .. key .. " pega com o NPC '" .. cands[i].nome .. "'")
+                print("[Celestial] Auto Farm Level: quest " .. key .. " pega com o NPC '" .. cands[i].nome .. "' na ilha " .. detectarIlhaAtual())
                 return true
             end
         end
@@ -11876,8 +11992,9 @@ do
             shared.CelestialBringMobLigar(true)
         end
         local nivelInicio = nivelAtual()
+        local bichosMortos = 0
         while ativo and Hub.vivo and idFarm == meuId do
-            if not questAtiva() then break end
+            if not questAtiva() then break end -- quest completada (todos bichos mortos)
             if nivelAtual() ~= nivelInicio then break end -- subiu de nível: recalcula a quest
             local r, hum = raiz()
             if not r or not hum or hum.Health <= 0 then break end
@@ -11890,6 +12007,8 @@ do
             task.wait(0.1)
         end
         posVoo = nil
+        -- Quando sai do loop, a quest foi completada (não mais ativa) ou o jogador mudou de nível
+        -- Volta para o loop principal pegar outra quest
     end
 
     local function loopPrincipal(meuId)
@@ -11901,6 +12020,8 @@ do
                     task.wait(1)
                     return
                 end
+                -- Re-detecta ilha a cada ciclo (jogador pode ter mudado de ilha)
+                limparCacheIlha()
                 local q, pts = escolherQuest(nivelAtual())
                 if not q then
                     status(tostring(pts), COR_ALERTA)
@@ -11925,6 +12046,8 @@ do
                 end
                 if not (ativo and idFarm == meuId) then return end
                 farmar(q, centro, meuId)
+                -- Após farmar, a quest deve estar completada (não ativa).
+                -- O loop volta ao início e pega outra quest automaticamente.
             end)
             if not ok then
                 warn("[Celestial] Auto Farm Level:", err)
@@ -11971,6 +12094,7 @@ do
             local meuId = idFarm
             questIniciada = nil
             bringAntes = nil
+            ilhaAtualCache = nil
             ligarNoclip()
             ligarVoo()
             status("Iniciando...", COR_BOLINHA_VERDE)
