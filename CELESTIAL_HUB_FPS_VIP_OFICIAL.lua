@@ -11826,37 +11826,59 @@ do
         return parecidos
     end
 
-    -- Escolhe a quest de maior nível <= o seu cujo bicho existe NESTE mar/ilha atual.
+    -- Escolhe a quest de maior nível <= o seu cujo bicho existe.
+    -- Tenta primeiro na ilha atual (dentro de 2000 studs do centro da ilha).
+    -- Se não encontrar nada na ilha, tenta em qualquer lugar (fallback) para não travar.
     local function escolherQuest(nivel)
         local ilha = detectarIlhaAtual()
-        if not ilha then return nil, "Não consegui detectar sua ilha atual" end
-        local mar = detectarMar(ilha)
-        if not mar then return nil, "Ilha '" .. ilha .. "' não mapeada (C1/C2/C3)" end
+        local mar = ilha and detectarMar(ilha) or nil
         local lista = carregarQuests()
         if not lista then return nil, "Tabela de quests do jogo não encontrada" end
+
+        -- Centro da ilha detectada (para filtro de proximidade)
+        local centroIlha = nil
+        if ilha then
+            for _, il in ipairs(ILHAS_C1) do if il.nome == ilha then centroIlha = il.pos end end
+            if not centroIlha then for _, il in ipairs(ILHAS_C2) do if il.nome == ilha then centroIlha = il.pos end end end
+            if not centroIlha then for _, il in ipairs(ILHAS_C3) do if il.nome == ilha then centroIlha = il.pos end end end
+        end
+
+        local resultadoFallback = nil
+        local msgFallback = nil
+
         for i = #lista, 1, -1 do
             local q = lista[i]
             if q.nivel <= nivel then
                 local pts = acharPontos(q.mob)
                 if #pts > 0 then
-                    -- Verifica se os bichos estão na ilha atual (dentro de 2000 studs da ilha)
-                    local centroIlha = nil
-                    for _, il in ipairs(ILHAS_C1) do if il.nome == ilha then centroIlha = il.pos end end
-                    if not centroIlha then for _, il in ipairs(ILHAS_C2) do if il.nome == ilha then centroIlha = il.pos end end end
-                    if not centroIlha then for _, il in ipairs(ILHAS_C3) do if il.nome == ilha then centroIlha = il.pos end end end
+                    -- Se temos ilha detectada, tenta filtrar bichos dentro de 2000 studs dela
                     if centroIlha then
                         local ptsNaIlha = {}
                         for _, p in ipairs(pts) do
                             if (p - centroIlha).Magnitude < 2000 then table.insert(ptsNaIlha, p) end
                         end
-                        if #ptsNaIlha > 0 then return q, ptsNaIlha end
+                        if #ptsNaIlha > 0 then
+                            return q, ptsNaIlha
+                        end
+                        -- Guarda como fallback (bicho existe mas não nesta ilha)
+                        if not resultadoFallback then
+                            resultadoFallback = q
+                            msgFallback = "Bicho '" .. q.mob .. "' encontrado, mas fora da ilha detectada (" .. (ilha or "?") .. ")"
+                        end
                     else
-                        if #pts > 0 then return q, pts end
+                        -- Sem ilha detectada: aceita qualquer bicho existente
+                        return q, pts
                     end
                 end
             end
         end
-        return nil, "Nenhuma quest para o seu nível na ilha " .. ilha .. " (" .. mar .. ")"
+
+        -- Fallback: retorna a melhor quest encontrada mesmo que não esteja na ilha atual
+        if resultadoFallback then
+            return resultadoFallback, msgFallback
+        end
+
+        return nil, "Nenhuma quest para o seu nível (nível " .. tostring(nivel) .. ", ilha: " .. (ilha or "não detectada") .. ")"
     end
 
     local function maisPerto(pts, ref)
@@ -11928,30 +11950,46 @@ do
     local function pegarQuest(q, centro, meuId)
         local key = q.nome .. "#" .. q.idx
         status("Pegando quest: " .. q.mob, COR_AMA)
+
+        -- Monta lista de candidatos: NPCs da ilha atual, ordenados pelo mais perto do jogador
+        local cands = listaNPCsDaIlha()
+        table.sort(cands, function(a, b) return (a.pos - centro).Magnitude < (b.pos - centro).Magnitude end)
+
+        -- Tenta o NPC cacheado primeiro (se funcionar, economiza tempo)
         local gp = giverCache[key]
         if gp then
             irPara(gp, meuId)
             if not (ativo and idFarm == meuId) then return false end
             if pedirQuest(q) then return true end
+            -- Cache falhou, remove e tenta outros NPCs
             giverCache[key] = nil
         end
-        -- Tenta de onde o jogador está primeiro
-        if pedirQuest(q) then return true end
-        -- Testa apenas NPCs da ilha atual (não vai em NPC de outra ilha)
-        local cands = listaNPCsDaIlha()
-        table.sort(cands, function(a, b) return (a.pos - centro).Magnitude < (b.pos - centro).Magnitude end)
-        for i = 1, math.min(#cands, 15) do
+
+        -- Percorre NPCs da ilha atual até conseguir pegar a quest
+        -- Em Blox Fruits você precisa estar PERTO do NPC para a quest funcionar
+        local maxTent = math.min(#cands, 20)
+        for i = 1, maxTent do
             if not (ativo and idFarm == meuId) then return false end
             local alvoPos = cands[i].pos + Vector3.new(0, 4, 0)
-            status("Procurando quest (" .. i .. "/" .. math.min(#cands, 15) .. "): " .. cands[i].nome, COR_AMA)
+            status("Indo ao NPC (" .. i .. "/" .. maxTent .. "): " .. cands[i].nome, COR_AMA)
             irPara(alvoPos, meuId)
             if not (ativo and idFarm == meuId) then return false end
+            -- Aguarda chegar perto do NPC antes de pedir quest
+            task.wait(0.3)
             if pedirQuest(q) then
                 giverCache[key] = alvoPos
-                print("[Celestial] Auto Farm Level: quest " .. key .. " pega com o NPC '" .. cands[i].nome .. "' na ilha " .. detectarIlhaAtual())
+                print("[Celestial] Auto Farm Level: quest " .. key .. " pega com o NPC '" .. cands[i].nome .. "' na ilha " .. (detectarIlhaAtual() or "?"))
                 return true
             end
         end
+
+        -- Se nenhum NPC da ilha funcionou, tenta de onde o jogador está (fallback)
+        status("Tentando quest de onde estou...", COR_AMA)
+        if pedirQuest(q) then
+            giverCache[key] = raiz() and raiz().Position or centro
+            return true
+        end
+
         return false
     end
 
@@ -12024,9 +12062,10 @@ do
                 limparCacheIlha()
                 local q, pts = escolherQuest(nivelAtual())
                 if not q then
-                    status(tostring(pts), COR_ALERTA)
+                    status("Nenhuma quest encontrada na ilha. Retentando...", COR_ALERTA)
                     task.wait(2)
-                    return
+                    -- Não sai do loop: tenta novamente no próximo ciclo
+                    continue
                 end
                 local centro = maisPerto(pts, r.Position)
                 local key = q.nome .. "#" .. q.idx
@@ -12037,10 +12076,10 @@ do
                 if not questAtiva() then
                     if not pegarQuest(q, centro, meuId) then
                         if ativo and idFarm == meuId then
-                            status("Não consegui pegar a quest. Tentando de novo...", COR_ALERTA)
+                            status("Não consegui pegar a quest. Retentando...", COR_ALERTA)
                             task.wait(1.5)
                         end
-                        return
+                        continue -- tenta novamente no próximo ciclo, não para o farm
                     end
                     questIniciada = key
                 end
