@@ -11703,7 +11703,9 @@ end
 function State.StartLevel()
     if State.running then return end
     State.running = true
-    State.currentLevel = nivelAtual()
+    -- Usa acesso direto ao invés de chamar função local (evita erro de ordem de definição)
+    local PlayerData = player:FindFirstChild("Data")
+    State.currentLevel = PlayerData and PlayerData:FindFirstChild("Level") and tonumber(PlayerData.Level.Value) or 1
     State.errors = 0
     State.lastQuest = nil
     -- Inicia loop principal em thread separada
@@ -11715,9 +11717,9 @@ end
 -- Stop: para o Auto Farm
 function State.Stop()
     State.running = false
-    -- Reconcilia com variáveis antigas para compatibilidade
+    -- Reconcilia com variáveis antigas para compatibilidade (com nil safety)
     ativo = false
-    idFarm = idFarm + 1
+    if idFarm then idFarm = idFarm + 1 end
     -- Chama a função parar existente (mantém limpeza antiga)
     if typeof(parar) == "function" then
        pcall(function() parar() end)
