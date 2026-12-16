@@ -11663,6 +11663,13 @@ do
     connected = false,
 }
 
+    -- ===== Variáveis do Auto Farm Level (PASSO 1 do roteiro de correção) =====
+    local ativo, idFarm = false, 0
+    local posVoo, tweenAtual, vooConn = nil, nil, nil
+    local noclipConn, noclipOrig = nil, {}
+    local listaQuestsCache, giverCache = nil, {}
+    local questIniciada, bringAntes, ilhaAtualCache = nil, nil, nil
+
 -- Tabela de configuração exposta via _G (regras do roteiro)
 -- Tudo aqui é opcional; o farm usa variáveis locais State, mas permite external config
 _G.AutoFarmConfig = {
@@ -11699,160 +11706,6 @@ function State.SetConfig(newConfig)
     applyConfig(newConfig)
 end
 
--- StartLevel: inicia o Auto Farm Level
-function State.StartLevel()
-    if State.running then return end
-    State.running = true
-    -- Usa acesso direto ao invés de chamar função local (evita erro de ordem de definição)
-    local PlayerData = player:FindFirstChild("Data")
-    State.currentLevel = PlayerData and PlayerData:FindFirstChild("Level") and tonumber(PlayerData.Level.Value) or 1
-    State.errors = 0
-    State.lastQuest = nil
-    -- Inicia loop principal em thread separada
-    task.spawn(function()
-        loopPrincipalRoteiro(State.currentLevel)
-    end)
-end
-
--- Stop: para o Auto Farm
-function State.Stop()
-    State.running = false
-    -- Reconcilia com variáveis antigas para compatibilidade (com nil safety)
-    ativo = false
-    if idFarm then idFarm = idFarm + 1 end
-    -- Chama a função parar existente (mantém limpeza antiga)
-    if typeof(parar) == "function" then
-       pcall(function() parar() end)
-    end
-    -- Limpeza do novo sistema
-    posVoo = nil
-    if tweenAtual then pcall(function() tweenAtual:Cancel() end); tweenAtual = nil end
-    if vooConn then vooConn:Disconnect(); vooConn = nil end
-    shared.CelestialBringAncora = nil
-    shared.CelestialBringFiltro = nil
-    if bringAntes ~= nil and not bringAntes and shared.CelestialBringMobLigar then
-        shared.CelestialBringMobLigar(false)
-    end
-    bringAntes = nil
-end
-
--- IsRunning: verifica se farm está ativo
-function State.IsRunning()
-    return State.running
-end
-
--- OnStatus: registra callback de status
-local statusCallbacks = {}
-function State.OnStatus(cb)
-    if cb and type(cb) == "function" then
-        table.insert(statusCallbacks, cb)
-    end
-end
--- Dispara callbacks de status
-local function fireStatusCallbacks(txt, cor)
-    for _, cb in ipairs(statusCallbacks) do
-        pcall(cb, txt, cor)
-    end
-end
-
--- StartMob: inicia farm de mobs específicos (chamado pelo API)
-function State.StartMob(mobName)
-    -- Tenta encontrar quest do mob e iniciar
-    if not State.running then return false end
-    -- Lógica simplificada: define alvo e chama farmar
-    State.currentTargetMob = mobName
-    return true
-end
-
--- StartBoss: inicia farm de boss (chamado pelo API)
-function State.StartBoss(bossName)
-    -- Similar a StartMob mas para bosses
-    if not State.running then return false end
-    State.currentTargetBoss = bossName
-    return true
-end
-
--- Loop principal do roteiro (0.1s tick centralizado)
-function loopPrincipalRoteiro(nivelInicio)
-    local errosSemProgresso = 0
-    while State.running do
-        task.wait(0.1) -- Tick central de 0.1s do roteiro
-        
-        if not State.running then break end
-        
-        local r, hum = raiz()
-        if not r or not hum or hum.Health <= 0 then
-            State.running = false
-            fireStatusCallbacks("Aguardando renascer...", COR_ALERTA)
-            task.wait(1)
-            return
-        end
-        
-        -- Detecta ilha a cada ciclo
-        limparCacheIlha()
-        local ilha = detectarIlhaAtual()
-        if not ilha then
-            State.errors = State.errors + 1
-            if State.errors >= _G.AutoFarmConfig.MaxErrors then
-                State.running = false
-                fireStatusCallbacks("Máximo de erros atingido", COR_ALERTA)
-                return
-            end
-            task.wait(2)
-            continue
-        end
-        State.errors = 0 -- Resetou erros quando consegue detectar ilha
-        
-        -- Escolhe quest
-        local q, err = escolherQuest(nivelInicio or State.currentLevel)
-        if not q then
-            task.wait(1)
-            continue
-        end
-        
-        -- Se já tiver quest iniciada e for a mesma, só farmar
-        if questIniciada and questIniciada ~= (q.nome .. "#" .. q.idx) then
-            abandonarQuest()
-            task.wait(0.4)
-        end
-        
-        if not questAtiva() then
-            if not pegarQuest(q, maisPerto(acharPontos(q.mob), r.Position), 0) then
-                State.errors = State.errors + 1
-                if State.errors >= _G.AutoFarmConfig.MaxErrors then
-                    State.running = false
-                    fireStatusCallbacks("Não consegui pegar a quest. Retentando...", COR_ALERTA)
-                    task.wait(1.5)
-                    return
-                end
-                task.wait(1.5)
-                continue
-            end
-            questIniciada = q.nome .. "#" .. q.idx
-        end
-        
-        -- Farm com controle de erros
-        errosSemProgresso = errosSemProgresso + 1
-        farmar(q, maisPerto(acharPontos(q.mob), r.Position), 0)
-        
-        -- Se farm completar ou jogador subir level, sai e tenta nova quest
-        if nivelAtual() ~= nivelInicio then
-            State.running = false
-            fireStatusCallbacks("Subiu de nível! Nova quest automática.", COR_BOLINHA_VERDE)
-        end
-        
-        -- Limite de erros consecutivos
-        if errosSemProgresso > 300 then -- 300 * 0.1s = 30s sem progresso
-            State.errors = State.errors + 1
-            errosSemProgresso = 0
-            if State.errors >= _G.AutoFarmConfig.MaxErrors then
-                State.running = false
-                fireStatusCallbacks("Sem progresso por 30s. Parando.", COR_ALERTA)
-                return
-            end
-        end
-    end
-end
 
     -- ===== detecção de ilha / mar (C1, C2, C3) =====
     -- Posições aproximadas das ilhas de cada mar para detectar onde o jogador está
@@ -12367,6 +12220,153 @@ end
         desligarNoclip()
         status("Desativado", COR_TEXTO_SUB)
     end
+local loopPrincipalRoteiro
+
+-- StartLevel: inicia o Auto Farm Level
+function State.StartLevel()
+    if State.running then return end
+    State.running = true
+    ativo = true
+    idFarm = idFarm + 1
+    local meuId = idFarm
+    ligarNoclip()
+    ligarVoo()
+    -- Usa acesso direto ao invés de chamar função local (evita erro de ordem de definição)
+    local PlayerData = player:FindFirstChild("Data")
+    State.currentLevel = PlayerData and PlayerData:FindFirstChild("Level") and tonumber(PlayerData.Level.Value) or 1
+    State.errors = 0
+    State.lastQuest = nil
+    -- Inicia loop principal em thread separada
+    task.spawn(function()
+        loopPrincipalRoteiro(State.currentLevel, meuId)
+    end)
+end
+
+-- Stop: para o Auto Farm
+function State.Stop()
+    State.running = false
+    ativo = false
+    -- Chama a função parar (limpa voo, tween, noclip, bring e desce ao chão)
+    pcall(parar)
+end
+
+-- IsRunning: verifica se farm está ativo
+function State.IsRunning()
+    return State.running
+end
+
+-- OnStatus: registra callback de status
+local statusCallbacks = {}
+function State.OnStatus(cb)
+    if cb and type(cb) == "function" then
+        table.insert(statusCallbacks, cb)
+    end
+end
+-- Dispara callbacks de status
+local function fireStatusCallbacks(txt, cor)
+    for _, cb in ipairs(statusCallbacks) do
+        pcall(cb, txt, cor)
+    end
+end
+
+-- StartMob: inicia farm de mobs específicos (chamado pelo API)
+function State.StartMob(mobName)
+    -- Tenta encontrar quest do mob e iniciar
+    if not State.running then return false end
+    -- Lógica simplificada: define alvo e chama farmar
+    State.currentTargetMob = mobName
+    return true
+end
+
+-- StartBoss: inicia farm de boss (chamado pelo API)
+function State.StartBoss(bossName)
+    -- Similar a StartMob mas para bosses
+    if not State.running then return false end
+    State.currentTargetBoss = bossName
+    return true
+end
+
+-- Loop principal do roteiro (0.1s tick centralizado)
+function loopPrincipalRoteiro(nivelInicio, meuId)
+    local errosSemProgresso = 0
+    while State.running and idFarm == meuId do
+        task.wait(0.1) -- Tick central de 0.1s do roteiro
+
+        if not State.running or idFarm ~= meuId then break end
+
+        local r, hum = raiz()
+        if not r or not hum or hum.Health <= 0 then
+            status("Aguardando renascer...", COR_ALERTA)
+            task.wait(1)
+            continue
+        end
+
+        -- Detecta ilha a cada ciclo
+        limparCacheIlha()
+        local ilha = detectarIlhaAtual()
+        if not ilha then
+            State.errors = State.errors + 1
+            if State.errors >= _G.AutoFarmConfig.MaxErrors then
+                status("Máximo de erros atingido", COR_ALERTA)
+                State.running = false
+                return
+            end
+            task.wait(2)
+            continue
+        end
+        State.errors = 0 -- Resetou erros quando consegue detectar ilha
+
+        -- Escolhe quest
+        local q, err = escolherQuest(nivelInicio or State.currentLevel)
+        if not q then
+            task.wait(1)
+            continue
+        end
+
+        -- Se já tiver quest iniciada e for a mesma, só farmar
+        if questIniciada and questIniciada ~= (q.nome .. "#" .. q.idx) then
+            abandonarQuest()
+            task.wait(0.4)
+        end
+
+        if not questAtiva() then
+            if not pegarQuest(q, maisPerto(acharPontos(q.mob), r.Position), meuId) then
+                State.errors = State.errors + 1
+                if State.errors >= _G.AutoFarmConfig.MaxErrors then
+                    status("Não consegui pegar a quest. Parando.", COR_ALERTA)
+                    State.running = false
+                    return
+                end
+                task.wait(1.5)
+                continue
+            end
+            questIniciada = q.nome .. "#" .. q.idx
+        end
+
+        -- Farm com controle de erros
+        errosSemProgresso = errosSemProgresso + 1
+        farmar(q, maisPerto(acharPontos(q.mob), r.Position), meuId)
+
+        -- Se subir de nível, continua e pega nova quest automaticamente
+        local nv = nivelAtual()
+        if nv ~= nivelInicio then
+            nivelInicio = nv
+            status("Subiu de nível! Nova quest automática.", COR_BOLINHA_VERDE)
+        end
+
+        -- Limite de erros consecutivos
+        if errosSemProgresso > 300 then -- 300 * 0.1s = 30s sem progresso
+            State.errors = State.errors + 1
+            errosSemProgresso = 0
+            if State.errors >= _G.AutoFarmConfig.MaxErrors then
+                status("Sem progresso por 30s. Parando.", COR_ALERTA)
+                State.running = false
+                return
+            end
+        end
+    end
+end
+
 
     farmBtn.MouseButton1Click:Connect(function()
         vibrar()
@@ -45964,217 +45964,4 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
     end
 end
 
-
--- ===== VARIÁVEIS AUTO FARM TURURU =====
--- Controles do auto farm baseados no script TURURU
--- Estas variáveis permitem controlar diferentes tipos de farm
-
-_G.AutoFarmTururu = {
-    -- Farm de mobs próximos
-    AutoFarmNear = false,
-    -- Farm de chests
-    AutoFarmChest = false,
-    -- Farm de ilhas
-    AutoFarmIsland = false,
-    -- Farm de boss
-    AutoFarmBoss = false,
-    -- Farm de nível (progressão)
-    AutoFarmLevel = false,
-    -- Farm de elite
-    AutoFarmElite = false,
-    -- Farm de dungeon
-    AutoFarmDungeon = false,
-    -- Farm de todas as boss
-    AutoFarmAllBoss = false,
-    -- Farm de raça
-    AutoFarmRace = false,
-    -- Farm de frutas
-    AutoFarmFruit = false,
-    -- Farm de materiais
-    AutoFarmMaterial = false,
-    -- Farm de dinheiro
-    AutoFarmMoney = false,
-    -- Farm de experiência
-    AutoFarmXp = false,
-    -- Modo God Mode no farm
-    GodModeFarm = false,
-    -- Velocidade do tween
-    FarmTweenSpeed = 225,
-    -- Atraso entre ataques
-    FarmAttackDelay = 0.1,
-}
-
--- Mescla configurações TURURU com defaults
-local function applyTururuConfig(newConfig)
-    if not newConfig then return end
-    for k, v in pairs(_G.AutoFarmTururu) do
-        if newConfig[k] ~= nil then _G.AutoFarmTururu[k] = newConfig[k] end
-    end
-    -- Sincroniza velocidade e delay com o config principal
-    if newConfig.FarmTweenSpeed then _G.AutoFarmConfig.TweenSpeed = newConfig.FarmTweenSpeed end
-    if newConfig.FarmAttackDelay then _G.AutoFarmConfig.AttackDelay = newConfig.FarmAttackDelay end
-end
-
--- Funções de Auto Farm TURURU
-
--- Inicia farm de mobs próximos
-function State.StartFarmNear()
-    _G.AutoFarmTururu.AutoFarmNear = true
-    _G.AutoFarmConfig.AutoFarmNear = true
-    status("Auto Farm Near iniciado", COR_BOLINHA_VERDE)
-end
-
--- Para farm de mobs próximos
-function State.StopFarmNear()
-    _G.AutoFarmTururu.AutoFarmNear = false
-    _G.AutoFarmConfig.AutoFarmNear = false
-    status("Auto Farm Near parado", COR_TEXTO_SUB)
-end
-
--- Inicia farm de chests
-function State.StartFarmChest()
-    _G.AutoFarmTururu.AutoFarmChest = true
-    _G.AutoFarmConfig.AutoFarmChest = true
-    status("Auto Farm Chest iniciado", COR_BOLINHA_VERDE)
-end
-
--- Para farm de chests
-function State.StopFarmChest()
-    _G.AutoFarmTururu.AutoFarmChest = false
-    _G.AutoFarmConfig.AutoFarmChest = false
-    status("Auto Farm Chest parado", COR_TEXTO_SUB)
-end
-
--- Inicia farm de ilhas
-function State.StartFarmIsland()
-    _G.AutoFarmTururu.AutoFarmIsland = true
-    _G.AutoFarmConfig.AutoFarmIsland = true
-    status("Auto Farm Island iniciado", COR_BOLINHA_VERDE)
-end
-
--- Para farm de ilhas
-function State.StopFarmIsland()
-    _G.AutoFarmTururu.AutoFarmIsland = false
-    _G.AutoFarmConfig.AutoFarmIsland = false
-    status("Auto Farm Island parado", COR_TEXTO_SUB)
-end
-
--- Inicia farm de boss
-function State.StartFarmBoss()
-    _G.AutoFarmTururu.AutoFarmBoss = true
-    _G.AutoFarmConfig.AutoFarmBoss = true
-    status("Auto Farm Boss iniciado", COR_BOLINHA_VERDE)
-end
-
--- Para farm de boss
-function State.StopFarmBoss()
-    _G.AutoFarmTururu.AutoFarmBoss = false
-    _G.AutoFarmConfig.AutoFarmBoss = false
-    status("Auto Farm Boss parado", COR_TEXTO_SUB)
-end
-
--- Loop principal de auto farm TURURU (0.1s tick)
-function loopFarmTururu()
-    local erros = 0
-    while _G.AutoFarmTururu.AutoFarmLevel do
-        task.wait(0.1)
-        
-        if not _G.AutoFarmTururu.AutoFarmLevel then break end
-        
-        local r, hum = raiz()
-        if not r or not hum or hum.Health <= 0 then
-            erros = erros + 1
-            if erros > 100 then
-                _G.AutoFarmTururu.AutoFarmLevel = false
-                break
-            end
-            continue
-        end
-        
-        -- Lógica simplificada de farm
-        if _G.AutoFarmTururu.AutoFarmNear then
-            -- Farm mobs próximos
-            for _, enemy in pairs(workspace.Enemies:GetChildren()) do
-                if enemy:FindFirstChild("Humanoid") and enemy.Humanoid.Health > 0 then
-                    local dist = (enemy.HumanoidRootPart.Position - r.Position).Magnitude
-                    if dist < _G.AutoFarmConfig.Range then
-                        -- Atacar o mob
-                        if enemy:FindFirstChild("HumanoidRootPart") then
-                            -- Lógica de ataque simplificada
-                            r.CFrame = enemy.HumanoidRootPart.CFrame
-                        end
-                    end
-                end
-            end
-        end
-        
-        if _G.AutoFarmTururu.AutoFarmChest then
-            -- Lógica de farm de chests
-            -- (implementação simplificada)
-        end
-        
-        erros = 0 -- Reset erros quando tem atividade
-    end
-end
-
--- API pública para Auto Farm TURURU
-function State.SetTururuConfig(newConfig)
-    applyTururuConfig(newConfig)
-end
-
--- API: Iniciar/Parar tipos específicos de farm
-function State.StartFarm(tipo)
-    if tipo == "near" then
-        State.StartFarmNear()
-    elseif tipo == "chest" then
-        State.StartFarmChest()
-    elseif tipo == "island" then
-        State.StartFarmIsland()
-    elseif tipo == "boss" then
-        State.StartFarmBoss()
-    end
-end
-
-function State.StopFarm(tipo)
-    if tipo == "near" then
-        State.StopFarmNear()
-    elseif tipo == "chest" then
-        State.StopFarmChest()
-    elseif tipo == "island" then
-        State.StopFarmIsland()
-    elseif tipo == "boss" then
-        State.StopFarmBoss()
-    end
-end
-
--- API: Verificar status do farm
-function State.IsFarming(tipo)
-    if tipo == "near" then return _G.AutoFarmTururu.AutoFarmNear end
-    if tipo == "chest" then return _G.AutoFarmTururu.AutoFarmChest end
-    if tipo == "island" then return _G.AutoFarmTururu.AutoFarmIsland end
-    if tipo == "boss" then return _G.AutoFarmTururu.AutoFarmBoss end
-    return false
-end
-
--- API: Verificar status geral do auto farm
-function State.GetAutoFarmStatus()
-    local ativos = 0
-    if _G.AutoFarmTururu.AutoFarmNear then ativos = ativos + 1 end
-    if _G.AutoFarmTururu.AutoFarmChest then ativos = ativos + 1 end
-    if _G.AutoFarmTururu.AutoFarmIsland then ativos = ativos + 1 end
-    if _G.AutoFarmTururu.AutoFarmBoss then ativos = ativos + 1 end
-    if _G.AutoFarmTururu.AutoFarmLevel then ativos = ativos + 1 end
-    return ativos
-end
-
--- API: Listar todos os farms ativos
-function State.ListarFarmsAtivos()
-    local lista = {}
-    if _G.AutoFarmTururu.AutoFarmNear then table.insert(lista, "AutoFarmNear") end
-    if _G.AutoFarmTururu.AutoFarmChest then table.insert(lista, "AutoFarmChest") end
-    if _G.AutoFarmTururu.AutoFarmIsland then table.insert(lista, "AutoFarmIsland") end
-    if _G.AutoFarmTururu.AutoFarmBoss then table.insert(lista, "AutoFarmBoss") end
-    if _G.AutoFarmTururu.AutoFarmLevel then table.insert(lista, "AutoFarmLevel") end
-    return lista
-end
 
