@@ -3863,7 +3863,7 @@ do
         local function criarTag(p)
             if p == player then return end
             local char = p.Character
-            local head = char and (char:FindFirstChild("Head") or char:WaitForChild("Head", 5))
+            local head = char and (char:FindFirstChild("Head") or char:WaitForChild("Head", 10))
             if not head or not spawnAtivo then return end
             removerTag(p)
             local bb = Instance.new("BillboardGui")
@@ -3946,6 +3946,61 @@ do
         ativarSpawn()
         spawnBox.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
         if spawnCircle then spawnCircle.Position = UDim2.new(0, 25, 0.5, -10) end
+
+        do -- [ESP PLAYER REFRESH] botão Refresh + auto-reparo das etiquetas (escopo próprio)
+            -- Refresh: reconstrói todas as etiquetas do zero (equivale a desligar e ligar o ESP).
+            local function refazerEspPlayer()
+                if not spawnAtivo then return end
+                desativarSpawn()
+                ativarSpawn()
+            end
+
+            -- Auto-reparo (roda a cada 1s com o ESP ligado): recria a etiqueta de quem entrou no servidor e ficou sem nome,
+            -- ou cuja etiqueta ficou presa num Head antigo (personagem recarregado / fora do alcance de streaming).
+            local function repararEspPlayer()
+                if not spawnAtivo then return end
+                for p in pairs(spawnTags) do
+                    if p.Parent ~= PlayersService then removerTag(p) end
+                end
+                for _, p in ipairs(PlayersService:GetPlayers()) do
+                    if p ~= player then
+                        if not spawnConns[p] then
+                            observarPlayer(p)
+                        else
+                            local char = p.Character
+                            local head = char and char:FindFirstChild("Head")
+                            local tag = spawnTags[p]
+                            if head and (not tag or tag.head ~= head or not head.Parent or not tag.bb.Parent) then
+                                task.spawn(criarTag, p)
+                            end
+                        end
+                    end
+                end
+            end
+
+            task.spawn(function()
+                while gui.Parent do
+                    task.wait(1)
+                    pcall(repararEspPlayer)
+                end
+            end)
+
+            local refreshEspBtn = Instance.new("TextButton", molduraSpawn)
+            refreshEspBtn.Size = UDim2.new(0, 120, 0, 28)
+            refreshEspBtn.Position = UDim2.new(0, 10, 0, 46)
+            refreshEspBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+            refreshEspBtn.Text = "🔄 Refresh"
+            refreshEspBtn.TextColor3 = COR_TEXTO
+            refreshEspBtn.Font = FONTE_TITULO
+            refreshEspBtn.TextSize = 13
+            refreshEspBtn.ZIndex = 3
+            Instance.new("UICorner", refreshEspBtn).CornerRadius = UDim.new(0, 8)
+            addWhiteStroke(refreshEspBtn)
+            refreshEspBtn.MouseButton1Click:Connect(function()
+                vibrar()
+                refazerEspPlayer()
+            end)
+        end -- [ESP PLAYER REFRESH] fim
 
         -- ESP Player New: identificação avançada no estilo da referência.
         -- Mostra foto, nome, nível, distância, PV/EN, ilha, equipe, PvP e Ken de cada jogador.
@@ -4417,6 +4472,64 @@ do
         end
     end)
 
+    -- ===================== AUTO GIRAR OSSO =====================
+    local molduraGirarOsso = criarMoldura(containerFruit, 140, 110, "Auto Girar Osso")
+    local girarOssoBox, girarOssoBtn = criarToggle(molduraGirarOsso)
+    local girarOssoCircle = girarOssoBox:FindFirstChild("Circle")
+
+    local girarOssoAtivo = false
+    local girarOssoStatus = Instance.new("TextLabel", molduraGirarOsso)
+    girarOssoStatus.Size = UDim2.new(1, -20, 0, 40)
+    girarOssoStatus.Position = UDim2.new(0, 10, 0, 58)
+    girarOssoStatus.BackgroundTransparency = 1
+    girarOssoStatus.Text = "Desativado"
+    girarOssoStatus.TextColor3 = COR_TEXTO_SUB
+    girarOssoStatus.Font = FONTE_TEXTO
+    girarOssoStatus.TextSize = 11
+    girarOssoStatus.TextWrapped = true
+    girarOssoStatus.TextXAlignment = Enum.TextXAlignment.Center
+
+    local function girarOssoUmaVez()
+        local sucesso = pcall(function()
+            -- Death King no Castelo Assombrado troca ossos por Surpresa Aleatória
+            local rem = ReplicatedStorage:FindFirstChild("Remotes")
+            if rem then
+                local commE = rem:FindFirstChild("CommE")
+                local commF = rem:FindFirstChild("CommF_")
+                if commE then
+                    commE:FireServer("Bones", "Buy")
+                elseif commF then
+                    commF:InvokeServer("Bones", "Buy")
+                end
+            end
+        end)
+        return sucesso
+    end
+
+    girarOssoBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        girarOssoAtivo = not girarOssoAtivo
+        TweenService:Create(girarOssoBox, TweenInfo.new(0.15), {BackgroundColor3 = girarOssoAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+        if girarOssoCircle then TweenService:Create(girarOssoCircle, TweenInfo.new(0.15), {Position = girarOssoAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        if girarOssoAtivo then
+            girarOssoStatus.Text = "Girando osso..."
+            girarOssoStatus.TextColor3 = COR_BOLINHA_VERDE
+            task.spawn(function()
+                while girarOssoAtivo do
+                    pcall(function() girarOssoUmaVez() end)
+                    girarOssoStatus.Text = "Osso girado!"
+                    girarOssoStatus.TextColor3 = Color3.fromRGB(0, 220, 0)
+                    task.wait(2)
+                    girarOssoStatus.Text = "Girando osso..."
+                    girarOssoStatus.TextColor3 = COR_BOLINHA_VERDE
+                end
+            end)
+        else
+            girarOssoStatus.Text = "Desativado"
+            girarOssoStatus.TextColor3 = COR_TEXTO_SUB
+        end
+    end)
+
  local molduraColeta = criarMoldura(containerFruit, 140, 85, "Coletar Frutas")
     local coletaBox, coletaBtn = criarToggle(molduraColeta)
     local coletaCircle = coletaBox:FindFirstChild("Circle")
@@ -4745,7 +4858,7 @@ do
         toggleFrutas()
     end)
     
-    containerFruit.CanvasSize = UDim2.new(0, 0, 0, 480)
+    containerFruit.CanvasSize = UDim2.new(0, 0, 0, 600)
 
     task.spawn(function()
         task.wait(0.5)
@@ -5507,10 +5620,20 @@ do
     end
 
     do -- Auto Open Gate: caixinha logo abaixo de Leviatã Info.
-        local molduraGate = criarMoldura(containerMar, 0, 70, "Auto Open Gate")
+        local molduraGate = criarMoldura(containerMar, 0, 112, "Auto Open Gate")
+        local gateDesc = Instance.new("TextLabel", molduraGate)
+        gateDesc.Size = UDim2.new(1, -20, 0, 16)
+        gateDesc.Position = UDim2.new(0, 10, 0, 26)
+        gateDesc.BackgroundTransparency = 1
+        gateDesc.Text = "Abre o portão para invocar o Leviatã."
+        gateDesc.TextColor3 = COR_TEXTO_SUB
+        gateDesc.Font = FONTE_TEXTO
+        gateDesc.TextSize = 11
+        gateDesc.TextXAlignment = Enum.TextXAlignment.Left
+
         local gateBtn = Instance.new("TextButton", molduraGate)
         gateBtn.Size = UDim2.new(1, -20, 0, 28)
-        gateBtn.Position = UDim2.new(0, 10, 0, 36)
+        gateBtn.Position = UDim2.new(0, 10, 0, 48)
         gateBtn.BackgroundColor3 = COR_BOTAO_ATIVO
         gateBtn.Text = "Auto Open Gate"
         gateBtn.TextColor3 = COR_TEXTO
@@ -5520,45 +5643,102 @@ do
         Instance.new("UICorner", gateBtn).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(gateBtn)
 
-        local gate = { ativo = false, id = 0 }
+        local gateStatus = Instance.new("TextLabel", molduraGate)
+        gateStatus.Size = UDim2.new(1, -20, 0, 26)
+        gateStatus.Position = UDim2.new(0, 10, 0, 82)
+        gateStatus.BackgroundTransparency = 1
+        gateStatus.Text = "Desligado"
+        gateStatus.TextColor3 = COR_TEXTO_SUB
+        gateStatus.Font = FONTE_TEXTO
+        gateStatus.TextSize = 11
+        gateStatus.TextWrapped = true
+        gateStatus.TextXAlignment = Enum.TextXAlignment.Left
 
-        -- Acha o Vigia Congelado (NPC do portão do Leviatã).
-        local function acharVigia()
-            local npcs = workspace:FindFirstChild("NPCs")
-            local vigia = npcs and npcs:FindFirstChild("Vigia Congelado")
-            if not vigia then vigia = workspace:FindFirstChild("Vigia Congelado", true) end
-            return vigia
+        local gate = { ativo = false, id = 0 }
+        local vigiaCache, proxBuscaVigia = nil, 0
+        local DIST_INTERAGIR = 250   -- a partir daqui o Vigia responde
+        local DIST_VOAR_MAX = 4000   -- mais longe que isso não sai voando (provavelmente outro mar)
+        local VEL_VOAR = 300
+
+        local function setGateStatus(txt) gateStatus.Text = txt end
+
+        local function nomeNormGate(n)
+            return (string.lower(tostring(n or "")):gsub("[%s_%-]", ""))
         end
 
-        -- Se estiver perto, interage com o Vigia para abrir o diálogo do portão.
-        local function interagirVigia(vigia)
+        -- O nome do NPC pode vir em português ou em inglês, então aceita os dois.
+        local function ehVigia(m)
+            local n = nomeNormGate(m.Name)
+            return string.find(n, "vigiacongelado", 1, true) ~= nil
+                or string.find(n, "frozenwatcher", 1, true) ~= nil
+                or string.find(n, "frozenwatchman", 1, true) ~= nil
+        end
+
+        -- Acha o Vigia Congelado (NPC do portão do Leviatã). Guarda o resultado e só varre o mapa de tempos em tempos.
+        local function acharVigia()
+            if vigiaCache and vigiaCache.Parent then return vigiaCache end
+            vigiaCache = nil
+            if os.clock() < proxBuscaVigia then return nil end
+            proxBuscaVigia = os.clock() + 4
+            local npcs = workspace:FindFirstChild("NPCs")
+            if npcs then
+                for _, m in ipairs(npcs:GetChildren()) do
+                    if ehVigia(m) then vigiaCache = m; return m end
+                end
+            end
+            for _, m in ipairs(workspace:GetDescendants()) do
+                if m:IsA("Model") and ehVigia(m) then vigiaCache = m; return m end
+            end
+            return nil
+        end
+
+        local function distanciaAte(vigia)
             local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if not root then return end
+            if not root then return nil end
             local okPos, pos = pcall(function() return vigia:GetPivot().Position end)
-            if not okPos or (pos - root.Position).Magnitude > 250 then return end
+            if not okPos then return nil end
+            return (pos - root.Position).Magnitude, pos, root
+        end
+
+        -- Perto: interage com o Vigia (ClickDetector / ProximityPrompt) para abrir o diálogo do portão.
+        local function interagirVigia(vigia)
             local cd = vigia:FindFirstChildWhichIsA("ClickDetector", true)
             if cd then pcall(function() fireclickdetector(cd) end) end
             local pp = vigia:FindFirstChildWhichIsA("ProximityPrompt", true)
-            if pp then pcall(function() fireproximityprompt(pp) end) end
-        end
-
-        -- Clica na opção "Muito bem" do diálogo do portão, se ela estiver visível.
-        local function clicarOpcaoPortao()
-            local playerGui = player:FindFirstChild("PlayerGui")
-            if not playerGui then return end
-            for _, obj in ipairs(playerGui:GetDescendants()) do
-                if obj:IsA("TextButton") and obj.Visible and obj.Text == "Muito bem" then
-                    pcall(function() firesignal(obj.MouseButton1Click) end)
-                    return
-                end
+            if pp then
+                pcall(function()
+                    pp.HoldDuration = 0
+                    pp.RequiresLineOfSight = false
+                    if pp.MaxActivationDistance < DIST_INTERAGIR then pp.MaxActivationDistance = DIST_INTERAGIR end
+                    fireproximityprompt(pp)
+                end)
             end
         end
 
-        local function pararGate()
+        -- Clica na opção do diálogo do portão ("Muito bem" / "Well done" / "Very well"), se ela estiver visível.
+        local function clicarOpcaoPortao()
+            local playerGui = player:FindFirstChild("PlayerGui")
+            if not playerGui then return false end
+            for _, obj in ipairs(playerGui:GetDescendants()) do
+                if obj:IsA("TextButton") and obj.Visible then
+                    local t = string.lower((string.gsub(tostring(obj.Text), "<[^>]->", "")))
+                    t = string.gsub(t, "^%s+", ""); t = string.gsub(t, "%s+$", "")
+                    if t == "muito bem" or t == "well done" or t == "very well" then
+                        pcall(function() firesignal(obj.MouseButton1Click) end)
+                        pcall(function() firesignal(obj.Activated) end)
+                        return true
+                    end
+                end
+            end
+            return false
+        end
+
+        local function pararGate(msg)
             gate.ativo = false
             gate.id = gate.id + 1
             gateBtn.Text = "Auto Open Gate"
             gateBtn.BackgroundColor3 = COR_BOTAO_ATIVO
+            setGateStatus(msg or "Desligado")
         end
 
         gateBtn.MouseButton1Click:Connect(function()
@@ -5571,12 +5751,49 @@ do
             local meuId = gate.id
             gateBtn.Text = "Auto Open Gate: ON"
             gateBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 70)
+            setGateStatus("Procurando o Vigia Congelado...")
             task.spawn(function()
+                local voando = false
                 while gate.ativo and gate.id == meuId do
-                    local vigia = acharVigia()
-                    if vigia then interagirVigia(vigia) end
-                    clicarOpcaoPortao()
-                    task.wait(1.5)
+                    voando = false
+                    pcall(function()
+                        local vigia = acharVigia()
+                        if not vigia then
+                            setGateStatus("Vigia Congelado não encontrado (vá até o portão do Leviatã).")
+                            return
+                        end
+                        local dist, pos, root = distanciaAte(vigia)
+                        if not dist then return end
+                        if dist > DIST_INTERAGIR then
+                            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                            if shared.CelestialGateFindAtivo then
+                                setGateStatus("Longe do Vigia (" .. math.floor(dist) .. "): o Auto Find Leviathan Gate leva você até lá.")
+                            elseif hum and hum.SeatPart then
+                                setGateStatus("Longe do Vigia (" .. math.floor(dist) .. "): leve o barco até o portão.")
+                            elseif dist > DIST_VOAR_MAX then
+                                setGateStatus("Vigia muito longe (" .. math.floor(dist) .. "): vá até o portão do Leviatã.")
+                            else
+                                -- A pé: voa suavemente até perto do Vigia (sem teleporte instantâneo).
+                                setGateStatus("Indo até o Vigia (" .. math.floor(dist) .. ")...")
+                                voando = true
+                                local alvoPos = pos + Vector3.new(0, 4, 0)
+                                local falta = alvoPos - root.Position
+                                local passo = math.min(falta.Magnitude - (DIST_INTERAGIR * 0.4), VEL_VOAR * 0.1)
+                                if passo > 0 then
+                                    local cfR = root.CFrame
+                                    root.CFrame = CFrame.new(root.Position + falta.Unit * passo) * (cfR - cfR.Position)
+                                    root.AssemblyLinearVelocity = Vector3.zero
+                                end
+                            end
+                            return
+                        end
+                        setGateStatus("Falando com o Vigia (" .. math.floor(dist) .. ")...")
+                        interagirVigia(vigia)
+                        if clicarOpcaoPortao() then
+                            setGateStatus("Diálogo do portão confirmado.")
+                        end
+                    end)
+                    task.wait(voando and 0.1 or 1)
                 end
             end)
         end)
@@ -6891,7 +7108,7 @@ do
                             local hum = char and char:FindFirstChildOfClass("Humanoid")
                             if not char or not hum then return end
                             local ferr = char:FindFirstChildOfClass("Tool")
-                            if _G.TipoArma and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
+                            if _G.TipoArma and not (shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()) and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
                                 for _, tool in ipairs(player.Backpack:GetChildren()) do
                                     if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
                                         hum:EquipTool(tool)
@@ -6900,11 +7117,11 @@ do
                                 end
                             end
                             ferr = char:FindFirstChildOfClass("Tool")
-                            if not ferr then
+                            if not ferr and not (shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()) then
                                 setEvMsg("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", Color3.fromRGB(255, 120, 120))
                                 return
                             end
-                            ferr.Enabled = (shared.CelestialDragonStormClick == true)
+                            if ferr then ferr.Enabled = (shared.CelestialDragonStormClick == true) end
                             atacar(nil, alvo)
                         end)
                         task.wait(0.1)
@@ -7133,7 +7350,7 @@ do
                                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                                 if not char or not hum then return end
                                 local ferr = char:FindFirstChildOfClass("Tool")
-                                if _G.TipoArma and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
+                                if _G.TipoArma and not (shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()) and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
                                     for _, tool in ipairs(player.Backpack:GetChildren()) do
                                         if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
                                             hum:EquipTool(tool)
@@ -7142,11 +7359,11 @@ do
                                     end
                                 end
                                 ferr = char:FindFirstChildOfClass("Tool")
-                                if not ferr then
+                                if not ferr and not (shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()) then
                                     setLevMsg("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", Color3.fromRGB(255, 120, 120))
                                     return
                                 end
-                                ferr.Enabled = (shared.CelestialDragonStormClick == true)
+                                if ferr then ferr.Enabled = (shared.CelestialDragonStormClick == true) end
                                 atacar(nil, alvo)
                             end)
                             task.wait(0.1)
@@ -8843,7 +9060,7 @@ do
     -- AUTO EQUIPAR ARMA (SELETOR COM O MESMO PADRÃO VISUAL DE IDIOMAS)
     local molduraArma = criarMoldura(contMulti, 0, 117, "Auto Equipar Arma")
     local armasList = {"Melee", "Sword", "Blox Fruit", "Gun"}
-    _G.TipoArma = "Melee"
+    _G.TipoArma = "Gun"
 
     local armaBtn = Instance.new("TextButton", molduraArma)
     armaBtn.Size = UDim2.new(1, -20, 0, 32)
@@ -8947,7 +9164,8 @@ do
                 local item = Instance.new("TextButton", listaFrame)
                 item.Size = UDim2.new(1, -4, 0, 30)
                 item.BackgroundColor3 = COR_PAINEL
-                item.Text = nome
+                item.RichText = true
+                item.Text = (_G.TipoArma == nome) and ("<s>" .. nome .. "</s>") or nome -- riscado = selecionado (igual aos temas)
                 item.TextColor3 = COR_TEXTO
                 item.Font = FONTE_TEXTO
                 item.TextSize = 12
@@ -9379,6 +9597,73 @@ do
         end
     end)() -- [DRAGONSTORM DIRETO] fim
 
+    ;(function() -- [ARMAS ESPECIAIS] Dragonstorm / Soul Guitar / M1 da Blox Fruit (função própria: não consome o limite de 200 variáveis locais)
+        local NOMES_GUITARRA = {"Soul Guitar", "Skull Guitar"}
+        local function achar(Character, nome)
+            local t = Character:FindFirstChild(nome)
+            if t and t:IsA("Tool") then return t end
+            t = player.Backpack:FindFirstChild(nome)
+            if t and t:IsA("Tool") then return t end
+            return nil
+        end
+        local function ehFruta(t)
+            return t:IsA("Tool") and (t.ToolTip == "Blox Fruit" or t:GetAttribute("WeaponType") == "Blox Fruit")
+        end
+        local function acharFruta(Character)
+            for _, pai in ipairs({Character, player.Backpack}) do
+                for _, t in ipairs(pai:GetChildren()) do
+                    if ehFruta(t) then return t end
+                end
+            end
+            return nil
+        end
+        -- Devolve (ferramenta, tipo) da primeira arma especial LIGADA que o jogador possui.
+        -- Prioridade: Dragonstorm > Soul Guitar > M1 da fruta.
+        local function escolher(Character)
+            if shared.CelestialAllowDragonstorm == true then
+                local t = achar(Character, "Dragonstorm")
+                if t then return t, "dragonstorm" end
+            end
+            if shared.CelestialAllowSoulGuitar == true then
+                for _, n in ipairs(NOMES_GUITARRA) do
+                    local t = achar(Character, n)
+                    if t then return t, "guitarra" end
+                end
+            end
+            if shared.CelestialAllowM1Fruit == true then
+                local t = acharFruta(Character)
+                if t then return t, "fruta" end
+            end
+            return nil
+        end
+        -- Só consulta (não equipa): usado pelos loops que equipam a arma do Auto Equipar Arma.
+        shared.CelestialArmaEspecialDisponivel = function()
+            local char = player.Character
+            if not char then return nil end
+            return (escolher(char))
+        end
+        -- Equipa a arma especial (se preciso) e devolve (ferramenta, tipo).
+        shared.CelestialUsarArmaEspecial = function(Character, Hum)
+            local t, tipo = escolher(Character)
+            if not t then return nil end
+            if t.Parent ~= Character then
+                pcall(function() Hum:EquipTool(t) end)
+                local ate = os.clock() + 0.5
+                while t.Parent ~= Character and os.clock() < ate do task.wait() end
+                if t.Parent ~= Character then return nil end
+            end
+            -- A guitarra só atira com o Buso Haki ligado.
+            if tipo == "guitarra" and not Character:FindFirstChild("HasBuso") then
+                pcall(function()
+                    local rem = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+                    local cf = rem and rem:FindFirstChild("CommF_")
+                    if cf then cf:InvokeServer("Buso") end
+                end)
+            end
+            return t, tipo
+        end
+    end)()
+
     -- FUNÇÃO DE ATAQUE
     -- Vida/raiz de qualquer alvo: bichos têm Humanoid; barcos de evento e Sea Beast podem ter só um valor "Health".
     local function vidaModeloAtk(m)
@@ -9409,13 +9694,16 @@ do
     local AttackNoCoolDown = function(filtroAlvo, alvoDireto)
         local Character = player.Character
         if not Character then return end
-        local Tool = Character:FindFirstChildOfClass("Tool")
-        if not Tool then return end
         local Hum = Character:FindFirstChildOfClass("Humanoid")
         if not Hum then return end
+        -- Allow Dragonstorm / Soul Guitar / M1 Fruits: se ligado e o jogador tiver a arma, ela vira a ferramenta do ataque.
+        local Tool = (shared.CelestialUsarArmaEspecial and shared.CelestialUsarArmaEspecial(Character, Hum)) or Character:FindFirstChildOfClass("Tool")
+        if not Tool then return end
         if Hum.WalkSpeed == 0 then Hum.WalkSpeed = 16 end
         -- Alcance do ataque corpo a corpo (soco/espada/fruta/arma): 100. Dá para mudar com shared.CelestialAlcanceMelee = <número>
         local ALCANCE_MELEE = tonumber(shared.CelestialAlcanceMelee) or 100
+        -- Alvo escolhido de fora (eventos do mar): o bicho é enorme e se mexe, então o alcance é maior. shared.CelestialAlcanceEvento muda.
+        local ALCANCE_DIRETO = math.max(ALCANCE_MELEE, tonumber(shared.CelestialAlcanceEvento) or 250)
         -- Dragonstorm: ataque direto (sem clique), usa o módulo próprio de tiro com overheat
         if Tool.Name == "Dragonstorm" and shared.CelestialDragonstorm then
             task.spawn(shared.CelestialDragonstorm, Character, Tool, filtroAlvo, alvoDireto)
@@ -9430,7 +9718,7 @@ do
             local cDireto = Character:FindFirstChild("HumanoidRootPart")
             if vidaDireto and rDireto and cDireto and vidaDireto > 0 then
                 local dDireto = (rDireto.Position - cDireto.Position).Magnitude
-                if dDireto > ALCANCE_MELEE then
+                if dDireto > ALCANCE_DIRETO then
                     -- Barcos e bichos grandes: a raiz pode ficar longe do corpo. Mede pela parte mais perto.
                     local nP = 0
                     for _, pt in ipairs(alvoDireto:GetDescendants()) do
@@ -9442,7 +9730,7 @@ do
                         end
                     end
                 end
-                if dDireto <= ALCANCE_MELEE then target = alvoDireto end
+                if dDireto <= ALCANCE_DIRETO then target = alvoDireto end
             end
         else
             local enemies = workspace:FindFirstChild("Enemies")
@@ -9462,6 +9750,29 @@ do
         if not target then return end
         local targetPart = target:FindFirstChild("Head") or raizModeloAtk(target)
         local targetRoot = raizModeloAtk(target)
+        -- Sea Beast / barco de evento (sem Humanoid): a raiz pode ficar longe do corpo e o servidor ignora golpe em parte distante.
+        -- Por isso mira a parte mais perto de quem ataca (antes ele acertava uma vez e, ao bicho se mexer, os golpes eram descartados).
+        local partesProximas = nil
+        if alvoDireto and not target:FindFirstChildOfClass("Humanoid") then
+            local crP = Character:FindFirstChild("HumanoidRootPart")
+            if crP then
+                local lista, n = {}, 0
+                for _, pt in ipairs(target:GetDescendants()) do
+                    if pt:IsA("BasePart") then
+                        n = n + 1
+                        lista[#lista + 1] = {pt, (pt.Position - crP.Position).Magnitude}
+                        if n >= 600 then break end
+                    end
+                end
+                table.sort(lista, function(a, b) return a[2] < b[2] end)
+                if #lista > 0 then
+                    targetPart = lista[1][1]
+                    targetRoot = lista[1][1]
+                    partesProximas = {}
+                    for i = 1, math.min(6, #lista) do partesProximas[i] = lista[i][1] end
+                end
+            end
+        end
         -- MULTI-HIT: além do alvo principal, acerta todos os bichos vivos ao alcance (até 12).
         local extrasHit = {}
         if shared.CelestialMultiHit == true then
@@ -9519,6 +9830,8 @@ do
                 -- partes do corpo e os extras iam no fim da lista, onde o servidor podia descartá-los.
                 t59[1] = {target, targetRoot or targetPart}
                 for _, ex in ipairs(extrasHit) do t59[#t59 + 1] = {ex[1], ex[2]} end
+            elseif partesProximas then
+                for _, pt in ipairs(partesProximas) do table.insert(t59, {target, pt}) end
             else
                 for _, v2 in ipairs(target:GetChildren()) do if v2:IsA("BasePart") then table.insert(t59, {target, v2}) end end
                 if #t59 == 0 then
@@ -9543,7 +9856,7 @@ do
                     registrarHits(targetPart, t59f)
                 end
             end
-        elseif Tool.ToolTip == "Gun" or Tool:GetAttribute("WeaponType") == "Gun" then
+        elseif Tool.ToolTip == "Gun" or Tool:GetAttribute("WeaponType") == "Gun" or Tool.Name == "Soul Guitar" or Tool.Name == "Skull Guitar" then
             local REShootGunEvent = net and net:FindFirstChild("RE/ShootGunEvent")
             if REShootGunEvent and targetRoot then
                 local listaTiro = {targetRoot}
@@ -9588,14 +9901,17 @@ do
             auraLoop = task.spawn(function()
                 while auraAtivo do
                     pcall(function()
-                        if not _G.TipoArma then return end
+                        local especial = shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()
+                        if not _G.TipoArma and not especial then return end
                         local char = player.Character
                         local hum = char and char:FindFirstChildOfClass("Humanoid")
                         if not char or not hum then return end
 
                         -- Não força equipar: sem a ferramenta marcada na hotbar, o Kill Aura só espera.
+                        -- (A arma especial ligada também conta como "marcada".)
                         local currentTool = char:FindFirstChildOfClass("Tool")
-                        if not currentTool or currentTool.ToolTip ~= _G.TipoArma then return end
+                        if not currentTool then return end
+                        if currentTool.ToolTip ~= _G.TipoArma and currentTool ~= especial then return end
                         currentTool.Enabled = (shared.CelestialDragonStormClick == true)
                         AttackNoCoolDown()
                     end)
@@ -9614,25 +9930,53 @@ do
         end
     end)
 
-    do -- [DRAGON STORM CLICK] escopo próprio (evita estourar o limite de variáveis locais)
-        local molduraDragon = criarMoldura(contMulti, 0, 60, "Ativar Dragon Storm Click")
-        local dragonBox, dragonBtn = criarToggle(molduraDragon)
-        local dragonCircle = dragonBox:FindFirstChild("Circle")
+    do -- [ALLOW ATTACKS] Dragonstorm / Soul Guitar / M1 Fruits (escopo próprio: evita estourar o limite de variáveis locais)
         shared.CelestialDragonStormClick = false
-        dragonBtn.MouseButton1Click:Connect(function()
-            vibrar()
-            local ligado = not (shared.CelestialDragonStormClick == true)
+        shared.CelestialAllowDragonstorm = false
+        shared.CelestialAllowSoulGuitar = false
+        shared.CelestialAllowM1Fruit = false
+        local function criarAllow(titulo, descricao, aoMudar)
+            local m = criarMoldura(contMulti, 0, 78, titulo)
+            local desc = Instance.new("TextLabel", m)
+            desc.Size = UDim2.new(1, -80, 0, 40)
+            desc.Position = UDim2.new(0, 10, 0, 28)
+            desc.BackgroundTransparency = 1
+            desc.Text = descricao
+            desc.TextColor3 = COR_TEXTO_SUB
+            desc.Font = FONTE_TEXTO
+            desc.TextSize = 11
+            desc.TextWrapped = true
+            desc.TextXAlignment = Enum.TextXAlignment.Left
+            desc.TextYAlignment = Enum.TextYAlignment.Top
+            local box, btn = criarToggle(m)
+            local circle = box:FindFirstChild("Circle")
+            local ligado = false
+            btn.MouseButton1Click:Connect(function()
+                vibrar()
+                ligado = not ligado
+                TweenService:Create(box, TweenInfo.new(0.15), {BackgroundColor3 = ligado and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+                if circle then TweenService:Create(circle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+                aoMudar(ligado)
+            end)
+        end
+
+        criarAllow("Allow Dragonstorm Attack", "Usa a arma Dragonstorm para atacar; precisa ter ela.", function(ligado)
+            shared.CelestialAllowDragonstorm = ligado
+            -- Mantém o clique manual da Dragonstorm liberado enquanto a opção estiver ligada.
             shared.CelestialDragonStormClick = ligado
-            TweenService:Create(dragonBox, TweenInfo.new(0.15), {BackgroundColor3 = ligado and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
-            if dragonCircle then TweenService:Create(dragonCircle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
-            -- Ligou: deixa a ferramenta equipada liberada para o clique da Dragon Storm funcionar.
             if ligado then
                 local char = player.Character
                 local ferr = char and char:FindFirstChildOfClass("Tool")
                 if ferr then ferr.Enabled = true end
             end
         end)
-    end -- [DRAGON STORM CLICK] fim do escopo
+        criarAllow("Allow Soul Guitar Attack", "Atira com a Soul Guitar; precisa ter a guitarra e o Buso Haki.", function(ligado)
+            shared.CelestialAllowSoulGuitar = ligado
+        end)
+        criarAllow("Allow Attack M1 Fruits", "Usa o M1 (clique esquerdo) da sua Blox Fruit para atacar; precisa ter uma fruta.", function(ligado)
+            shared.CelestialAllowM1Fruit = ligado
+        end)
+    end -- [ALLOW ATTACKS] fim do escopo
 
     do -- [BRING MOB] escopo próprio (evita estourar o limite de variáveis locais)
         local molduraBring = criarMoldura(contMulti, 0, 60, "Bring Mob")
@@ -11501,7 +11845,7 @@ do
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not char or not hum then return false end
         local ferr = char:FindFirstChildOfClass("Tool")
-        if _G.TipoArma and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
+        if _G.TipoArma and not (shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()) and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
             for _, tool in ipairs(player.Backpack:GetChildren()) do
                 if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
                     hum:EquipTool(tool)
@@ -11510,8 +11854,8 @@ do
             end
         end
         ferr = char:FindFirstChildOfClass("Tool")
-        if not ferr then return false end
-        ferr.Enabled = (shared.CelestialDragonStormClick == true)
+        if not ferr and not (shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()) then return false end
+        if ferr then ferr.Enabled = (shared.CelestialDragonStormClick == true) end
         local atacar = shared.CelestialAtacarAlvo
         if atacar then atacar(filtro) end
         return true
@@ -11637,6 +11981,190 @@ do
     end)
 end
 -- ===================== FIM AUTO FARM LEVEL =====================
+
+-- ===================== AUTO FARM OSSO (BONI) =====================
+do
+    local molduraOsso = criarMoldura(contMain, 250, 145, "Auto Farm Osso")
+    local ossoBox, ossoBtn = criarToggle(molduraOsso)
+    local ossoCircle = ossoBox:FindFirstChild("Circle")
+
+    local ossoStatus = Instance.new("TextLabel", molduraOsso)
+    ossoStatus.Size = UDim2.new(1, -20, 0, 40)
+    ossoStatus.Position = UDim2.new(0, 10, 0, 58)
+    ossoStatus.BackgroundTransparency = 1
+    ossoStatus.Text = "Desativado"
+    ossoStatus.TextColor3 = COR_TEXTO_SUB
+    ossoStatus.Font = FONTE_TEXTO
+    ossoStatus.TextSize = 11
+    ossoStatus.TextWrapped = true
+    ossoStatus.TextXAlignment = Enum.TextXAlignment.Center
+
+    local ativoOsso, idOsso = false, 0
+    local noclipOsso = nil
+    local noclipOrigOsso = {}
+    local tweenOsso = nil
+
+    local function ligarNoclipOsso()
+        if noclipOsso then return end
+        noclipOsso = RunService.Stepped:Connect(function()
+            local char = player.Character
+            if not char then return end
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    if noclipOrigOsso[p] == nil then noclipOrigOsso[p] = p.CanCollide end
+                    p.CanCollide = false
+                end
+            end
+            local root = char:FindFirstChild("HumanoidRootPart")
+            if root then root.AssemblyLinearVelocity = Vector3.zero end
+        end)
+    end
+
+    local function desligarNoclipOsso()
+        if noclipOsso then noclipOsso:Disconnect(); noclipOsso = nil end
+        for p, v in pairs(noclipOrigOsso) do if p and p.Parent then p.CanCollide = v end end
+        noclipOrigOsso = {}
+    end
+
+    local function raizOsso()
+        local c = player.Character
+        return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
+    end
+
+    local function acharBoni()
+        local alvos = {}
+        local en = workspace:FindFirstChild("Enemies")
+        if en then
+            for _, mob in ipairs(en:GetChildren()) do
+                if mob:IsA("Model") and mob.Name == "Posessed Mummy" then
+                    local hum = mob:FindFirstChildOfClass("Humanoid")
+                    local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+                    if hum and hum.Health > 0 and r then
+                        table.insert(alvos, mob)
+                    end
+                end
+            end
+        end
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        local es = wo and wo:FindFirstChild("EnemySpawns")
+        if es then
+            for _, o in ipairs(es:GetChildren()) do
+                if o:IsA("Model") and o.Name == "Posessed Mummy" then
+                    local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart", true)
+                    if r then table.insert(alvos, o) end
+                end
+            end
+        end
+        return alvos
+    end
+
+    local function maisPertoOsso(alvos, refPos)
+        local melhor, md = nil, math.huge
+        for _, mob in ipairs(alvos) do
+            local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart or mob:FindFirstChildWhichIsA("BasePart", true)
+            if r then
+                local d = (r.Position - refPos).Magnitude
+                if d < md then md = d; melhor = mob end
+            end
+        end
+        return melhor
+    end
+
+    local function atacarOsso(filtro)
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not hum then return false end
+        local ferr = char:FindFirstChildOfClass("Tool")
+        if _G.TipoArma and (not ferr or (ferr and ferr.ToolTip ~= _G.TipoArma)) then
+            for _, tool in ipairs(player.Backpack:GetChildren()) do
+                if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
+                    hum:EquipTool(tool)
+                    break
+                end
+            end
+        end
+        ferr = char:FindFirstChildOfClass("Tool")
+        if not ferr then return false end
+        if ferr then ferr.Enabled = true end
+        local atacar = shared.CelestialAtacarAlvo
+        if atacar then atacar(filtro) end
+        return true
+    end
+
+    local function loopFarmOsso(meuId)
+        while ativoOsso and idOsso == meuId and Hub.vivo do
+            pcall(function()
+                local r, hum = raizOsso()
+                if not r or not hum or hum.Health <= 0 then
+                    ossoStatus.Text = "Aguardando renascer..."
+                    ossoStatus.TextColor3 = COR_TEXTO_SUB
+                    task.wait(1)
+                    return
+                end
+
+                local alvos = acharBoni()
+                local alvo = maisPertoOsso(alvos, r.Position)
+
+                if not alvo then
+                    ossoStatus.Text = "Posessed Mummy não encontrado..."
+                    ossoStatus.TextColor3 = COR_ALERTA
+                    task.wait(1)
+                    return
+                end
+
+                local ar = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart or alvo:FindFirstChildWhichIsA("BasePart", true)
+                if not ar then return end
+
+                local dist = (ar.Position - r.Position).Magnitude
+                if dist > 20 then
+                    ossoStatus.Text = "Indo até o Posessed Mummy..."
+                    ossoStatus.TextColor3 = COR_BOLINHA_VERDE
+                    ligarNoclipOsso()
+                    local tempo = math.max(dist / (_G.FarmSpeed or 225), 0.1)
+                    local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = ar.CFrame * CFrame.new(0, 0, 5)})
+                    tweenOsso = tw
+                    tw:Play()
+                    local ini = tick()
+                    while ativoOsso and idOsso == meuId and tw.PlaybackState == Enum.PlaybackState.Playing and tick() - ini < tempo + 1 do
+                        task.wait(0.05)
+                    end
+                    tw:Cancel()
+                    if tweenOsso == tw then tweenOsso = nil end
+                    desligarNoclipOsso()
+                else
+                    ossoStatus.Text = "Farmando Posessed Mummy..."
+                    ossoStatus.TextColor3 = COR_BOLINHA_VERDE
+                    local filtro = function(m) return m.Name == "Posessed Mummy" end
+                    atacarOsso(filtro)
+                end
+            end)
+            task.wait(0.1)
+        end
+        desligarNoclipOsso()
+        if tweenOsso then pcall(function() tweenOsso:Cancel() end); tweenOsso = nil end
+        ossoStatus.Text = "Desativado"
+        ossoStatus.TextColor3 = COR_TEXTO_SUB
+    end
+
+    ossoBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        local ligar = not ativoOsso
+        TweenService:Create(ossoBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+        if ossoCircle then TweenService:Create(ossoCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        if ligar then
+            ativoOsso = true
+            idOsso = idOsso + 1
+            local meuId = idOsso
+            ossoStatus.Text = "Iniciando..."
+            ossoStatus.TextColor3 = COR_BOLINHA_VERDE
+            task.spawn(loopFarmOsso, meuId)
+        else
+            ativoOsso = false
+            idOsso = idOsso + 1
+        end
+    end)
+end
+-- ===================== FIM AUTO FARM OSSO =====================
 
 local molduraChest = criarMoldura(contMain, 40, 110, "Auto Chest (Farm Rápido)")
 local chestBox, chestBtn = criarToggle(molduraChest)
@@ -44027,14 +44555,16 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     if ch:IsA("Frame") and ch.Name ~= "CustomTrack" then table.insert(cartoes, ch) end
                 end
                 table.sort(cartoes, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
-                local arma, haki, fly, noclip, aura, autoclick, dragon, bringmob, multihit
+                local arma, haki, fly, noclip, aura, autoclick, dragon, bringmob, multihit, soulg, m1f
                 for _, c in ipairs(cartoes) do
                     local t = tituloDoCartao(c)
                     if c.Name == "ToggleNoclipPersonagem" then noclip = c
                     elseif t == "Auto Equipar Arma" then arma = c
                     elseif t == "KILL AURA" then aura = c
                     elseif t == "AUTO CLICK" then autoclick = c
-                    elseif t == "Ativar Dragon Storm Click" then dragon = c
+                    elseif t == "Allow Dragonstorm Attack" then dragon = c
+                    elseif t == "Allow Soul Guitar Attack" then soulg = c
+                    elseif t == "Allow Attack M1 Fruits" then m1f = c
                     elseif t == "Bring Mob" then bringmob = c
                     elseif t == "Multi-Hit" then multihit = c
                     elseif t == "Auto Haki (Buso)" then haki = c
@@ -44065,9 +44595,20 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     tirar(dragon)
                     table.insert(cartoes, (indiceDe(aura) or #cartoes) + 1, dragon)
                 end
+                -- Soul Guitar e M1 Fruits ficam logo abaixo da Dragonstorm.
+                do
+                    local refAllow = dragon or aura
+                    for _, extra in ipairs({soulg, m1f}) do
+                        if extra and refAllow then
+                            tirar(extra)
+                            table.insert(cartoes, (indiceDe(refAllow) or #cartoes) + 1, extra)
+                            refAllow = extra
+                        end
+                    end
+                end
                 -- AUTO CLICK fica logo abaixo do DRAGON STORM CLICK (ou do KILL AURA).
                 -- BRING MOB e MULTI-HIT ficam logo abaixo do DRAGON STORM CLICK.
-                local ultimoCartao = dragon or aura
+                local ultimoCartao = m1f or soulg or dragon or aura
                 for _, extra in ipairs({bringmob, multihit}) do
                     if extra and ultimoCartao then
                         tirar(extra)
