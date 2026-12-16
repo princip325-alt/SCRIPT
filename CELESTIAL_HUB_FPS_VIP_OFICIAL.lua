@@ -4000,8 +4000,8 @@ do
             refreshEspBtn.MouseButton1Click:Connect(function()
                 vibrar()
                 refazerEspPlayer()
-                -- Feedback visual com texto cortado (estrikethrough), sem mudar o nome
-                refreshEspBtn.Text = "<strike>🔄 Refresh</strike>"
+                -- Feedback visual: nome riscado (igual aos temas) por um instante
+                refreshEspBtn.Text = "🔄 <s>Refresh</s>"
                 task.delay(1.5, function()
                     if refreshEspBtn and refreshEspBtn.Parent then
                         refreshEspBtn.Text = "🔄 Refresh"
@@ -9944,6 +9944,10 @@ do
                         -- Não força equipar: sem a ferramenta marcada na hotbar, o Kill Aura só espera.
                         -- (A arma especial ligada também conta como "marcada".)
                         local currentTool = char:FindFirstChildOfClass("Tool")
+                        if not currentTool and especial and shared.CelestialUsarArmaEspecial then
+                            shared.CelestialUsarArmaEspecial(char, hum)
+                            currentTool = char:FindFirstChildOfClass("Tool")
+                        end
                         if not currentTool then return end
                         if currentTool.ToolTip ~= _G.TipoArma and currentTool ~= especial then return end
                         currentTool.Enabled = (shared.CelestialDragonStormClick == true)
@@ -9969,6 +9973,16 @@ do
         shared.CelestialAllowDragonstorm = false
         shared.CelestialAllowSoulGuitar = false
         shared.CelestialAllowM1Fruit = false
+        -- O clique fica ligado se QUALQUER uma das três opções estiver ligada
+        local function atualizarClique()
+            shared.CelestialDragonStormClick =
+                (shared.CelestialAllowDragonstorm == true)
+                or (shared.CelestialAllowSoulGuitar == true)
+                or (shared.CelestialAllowM1Fruit == true)
+            local char = player.Character
+            local ferr = char and char:FindFirstChildOfClass("Tool")
+            if ferr then ferr.Enabled = (shared.CelestialDragonStormClick == true) end
+        end
         local function criarAllow(titulo, descricao, aoMudar)
             local m = criarMoldura(contMulti, 0, 78, titulo)
             local desc = Instance.new("TextLabel", m)
@@ -9997,7 +10011,7 @@ do
         criarAllow("Allow Dragonstorm Attack", "Usa a arma Dragonstorm para atacar; precisa ter ela.", function(ligado)
             shared.CelestialAllowDragonstorm = ligado
             -- Mantém o clique manual da Dragonstorm liberado enquanto a opção estiver ligada.
-            shared.CelestialDragonStormClick = ligado
+            atualizarClique()
             if ligado then
                 local char = player.Character
                 local ferr = char and char:FindFirstChildOfClass("Tool")
@@ -10022,9 +10036,11 @@ do
         end)
         criarAllow("Allow Soul Guitar Attack", "Atira com a Soul Guitar; precisa ter a guitarra e o Buso Haki.", function(ligado)
             shared.CelestialAllowSoulGuitar = ligado
+            atualizarClique()
         end)
         criarAllow("Allow Attack M1 Fruits", "Usa o M1 (clique esquerdo) da sua Blox Fruit para atacar; precisa ter uma fruta.", function(ligado)
             shared.CelestialAllowM1Fruit = ligado
+            atualizarClique()
         end)
     end -- [ALLOW ATTACKS] fim do escopo
 
@@ -11757,6 +11773,11 @@ end
         return nil
     end
 
+    local function raiz()
+        local c = player.Character
+        return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
+    end
+
     local function detectarIlhaAtual()
         if ilhaAtualCache then return ilhaAtualCache end
         local r = raiz()
@@ -11782,11 +11803,6 @@ end
     local function status(txt, cor)
         farmStatus.Text = txt
         farmStatus.TextColor3 = cor or COR_BOLINHA_VERDE
-    end
-
-    local function raiz()
-        local c = player.Character
-        return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
     end
 
     local function nivelAtual()
