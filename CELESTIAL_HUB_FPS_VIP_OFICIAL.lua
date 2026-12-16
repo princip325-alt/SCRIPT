@@ -593,15 +593,18 @@ do -- escopo limitado: não cria variáveis locais extras no topo do script
         bordaOpen.Color = Color3.fromHSV((os.clock() * 0.25) % 1, 0.7, 1)
         local falhou = falhouAntes
         if not openBtn.Visible then
-            -- Botão escondido (antes do login ou no modo texto): não conta tempo de carregamento
-            tempoImg = os.clock()
-        elseif not iconeOpen.IsLoaded and os.clock() - tempoImg > 5 then
-            if indiceImg < #candidatos then
-                indiceImg = indiceImg + 1
-                iconeOpen.Image = candidatos[indiceImg]
-                tempoImg = os.clock()
-            else
-                falhou = true
+            -- Botão escondido (antes do login ou no modo texto): pausa o tempo de carregamento
+            -- O tempo já acumulado não é reiniciado para que o contador de 5 segundos
+            -- continue quando o botão reaparecer após o login.
+        else
+            if not iconeOpen.IsLoaded and os.clock() - tempoImg > 5 then
+                if indiceImg < #candidatos then
+                    indiceImg = indiceImg + 1
+                    iconeOpen.Image = candidatos[indiceImg]
+                    tempoImg = os.clock()
+                else
+                    falhou = true
+                end
             end
         end
         if falhou ~= falhouAntes then
