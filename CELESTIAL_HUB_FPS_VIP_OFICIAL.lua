@@ -14539,16 +14539,16 @@ end)
 
 entrarBtn.MouseButton1Click:Connect(function()
     vibrar()
- if senhaReal == "gggg" or senhaInput.Text == "****" or senhaReal:sub(1, 4) == "gggg" then
+    if senhaReal == "gggg" or senhaInput.Text == "****" or senhaReal:sub(1, 4) == "gggg" then
         loginFrame.Visible = false
         frame.Visible = false
         shared.CelestialBotoesLiberados = true
         shared.CelestialAtualizarBotoes(true)
         iniciarContador()
     else
- erroLabel.Text = "Senha incorreta! Tente novamente."
+         erroLabel.Text = "Senha incorreta! Tente novamente."
         senhaReal = "gggg"
- senhaInput.Text = "****"
+        senhaInput.Text = "****"
  task.spawn(function() task.wait(2.5); erroLabel.Text = "" end)
     end
 end)
