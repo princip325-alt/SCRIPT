@@ -12068,21 +12068,25 @@ end
     end
 
     -- Posições onde o bicho existe neste mar: spawns (_WorldOrigin.EnemySpawns) + bichos vivos em Enemies.
+    -- IMPORTANTE: só aceita MOB VIVO de verdade (Model com Humanoid com vida > 0).
+    -- NPCs parados (pasta workspace.NPCs) e objetos soltos são ignorados, para o farm
+    -- nunca teleportar o jogador para um NPC como se fosse alvo.
     local function acharPontos(mob)
         local alvoN = nomeLimpo(mob)
         local exatos, parecidos = {}, {}
+        local pastaNPCs = workspace:FindFirstChild("NPCs")
         local function ver(o)
+            if pastaNPCs and o:IsDescendantOf(pastaNPCs) then return end
             local n = nomeLimpo(o.Name)
             if n ~= alvoN and not string.find(n, alvoN, 1, true) then return end
-            local pos = nil
-            if o:IsA("BasePart") then
-                pos = o.Position
-            elseif o:IsA("Model") then
-                local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart
-                if r then pos = r.Position else
-                    local ok, cf = pcall(function() return o:GetPivot() end)
-                    if ok and cf then pos = cf.Position end
-                end
+            if not o:IsA("Model") then return end
+            local hum = o:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then return end
+            local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart
+            local pos = r and r.Position
+            if not pos then
+                local ok, cf = pcall(function() return o:GetPivot() end)
+                if ok and cf then pos = cf.Position end
             end
             if not pos then return end
             if n == alvoN then exatos[#exatos + 1] = pos else parecidos[#parecidos + 1] = pos end
@@ -12218,6 +12222,9 @@ end
     -- Fluxo: tenta cache -> tenta de onde está -> testa NPCs da ilha até a quest abrir.
     -- Quando a quest é pega com sucesso, marca o NPC que funcionou.
     local function pegarQuest(q, centro, meuId)
+        -- Se os mobs morreram entre escolherQuest e aqui, centro pode chegar nil:
+        -- usa a posição do jogador como referência para não dar erro na ordenação.
+        centro = centro or (raiz() and raiz().Position) or Vector3.new(0, 0, 0)
         local key = q.nome .. "#" .. q.idx
         status("Pegando quest: " .. q.mob, COR_AMA)
 
@@ -12586,6 +12593,9 @@ do
     local noclipOsso = nil
     local noclipOrigOsso = {}
     local tweenOsso = nil
+    -- Altura fixa e segura para flutuar acima do alvo (o alcance de ataque do hub é
+    -- 100 studs, então dá para atacar de cima sem tomar dano dos mobs)
+    local ALTURA_OSSO = 10
 
     local function ligarNoclipOsso()
         if noclipOsso then return end
@@ -12675,6 +12685,8 @@ do
     end
 
     local function loopFarmOsso(meuId)
+        -- Noclip ligado a sessão toda: o personagem flutua (velocity zerada) e não cai
+        ligarNoclipOsso()
         while ativoOsso and idOsso == meuId and Hub.vivo do
             pcall(function()
                 local r, hum = raizOsso()
@@ -12702,9 +12714,8 @@ do
                 if dist > 20 then
                     ossoStatus.Text = "Indo até o Posessed Mummy..."
                     ossoStatus.TextColor3 = COR_BOLINHA_VERDE
-                    ligarNoclipOsso()
                     local tempo = math.max(dist / (_G.FarmSpeed or 225), 0.1)
-                    local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = ar.CFrame * CFrame.new(0, 0, 5)})
+                    local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)})
                     tweenOsso = tw
                     tw:Play()
                     local ini = tick()
@@ -12713,8 +12724,14 @@ do
                     end
                     tw:Cancel()
                     if tweenOsso == tw then tweenOsso = nil end
-                    desligarNoclipOsso()
                 else
+                    -- Flutua um pouco acima do alvo e ataca de lá (sem cair no chão)
+                    if r.Position.Y < ar.Position.Y + ALTURA_OSSO - 2 then
+                        pcall(function()
+                            r.AssemblyLinearVelocity = Vector3.zero
+                            r.CFrame = CFrame.new(ar.Position + Vector3.new(0, ALTURA_OSSO, 0))
+                        end)
+                    end
                     ossoStatus.Text = "Farmando Posessed Mummy..."
                     ossoStatus.TextColor3 = COR_BOLINHA_VERDE
                     local filtro = function(m) return m.Name == "Posessed Mummy" end
@@ -13358,9 +13375,25 @@ do
                 return false, "Remote de venda de peixe não encontrado neste servidor."
             end
 
+            -- Saldo de Beli em dinheiro vivo: é a ÚNICA prova confiável de que a venda
+            -- aconteceu, pois a resposta do servidor nem sempre vem como "true".
+            local function saldoBeli()
+                local d = player:FindFirstChild("Data")
+                local v = d and d:FindFirstChild("Beli")
+                return v and tonumber(v.Value) or nil
+            end
+            local function fmtBeli(n)
+                local s = tostring(math.floor(tonumber(n) or 0))
+                local t = string.reverse(string.gsub(string.reverse(s), "(%d%d%d)", "%1,"))
+                if string.sub(t, 1, 1) == "," then t = string.sub(t, 2) end
+                return t
+            end
+
             -- Chama o remote do jogo com os argumentos certos: ("FishingNPC", "SellFish").
-            -- O servidor responde (confirmou?, texto do vendedor).
+            -- O servidor responde (confirmou?, texto do vendedor), mas o sucesso real é
+            -- detectado pelo aumento do saldo de Beli (espera até ~1,5s depois do invoke).
             local function tentar()
+                local antes = saldoBeli()
                 local ok, confirmado, texto = pcall(function()
                     if r:IsA("RemoteFunction") then
                         return r:InvokeServer("FishingNPC", "SellFish")
@@ -13369,6 +13402,20 @@ do
                         return true, "enviado"
                     end
                 end)
+                -- Prova definitiva: se o Beli subiu, a venda foi aceita pelo servidor,
+                -- não importa em que formato a resposta veio.
+                if ok and antes then
+                    local t0 = os.clock()
+                    local agora = antes
+                    while agora <= antes and os.clock() - t0 < 1.5 do
+                        task.wait(0.1)
+                        agora = saldoBeli() or antes
+                    end
+                    if agora > antes then
+                        print("[Celestial] Vender Fish -> Beli subiu:", antes, "->", agora)
+                        return true, true, "Ganhos: " .. fmtBeli(agora - antes) .. " Beli"
+                    end
+                end
                 print("[Celestial] Vender Fish -> ok:", ok, "confirmado:", confirmado, "retorno:", texto)
                 return ok, confirmado, texto
             end
@@ -13385,12 +13432,25 @@ do
 
             local function mensagemDeSucesso(confirmado, texto)
                 if confirmado == true then
-                    if semPeixe(texto) then
+                    local s = texto ~= nil and tostring(texto) or ""
+                    if semPeixe(s) then
                         return true, "Nenhum peixe para vender agora."
                     end
-                    return true, "Peixes vendidos." .. (texto ~= nil and (" (" .. tostring(texto) .. ")") or "")
+                    if string.sub(s, 1, 7) == "Ganhos:" then
+                        return true, "Peixes vendidos! " .. s
+                    end
+                    return true, "Peixes vendidos." .. (texto ~= nil and (" (" .. s .. ")") or "")
                 end
-                return false, "Resposta do vendedor: " .. tostring(texto or "sem detalhes") .. "."
+                -- Falha REAL: mostra o que o servidor/vendedor respondeu (nunca mais "sem detalhes").
+                if texto ~= nil then
+                    return false, "Resposta do vendedor: " .. tostring(texto) .. "."
+                end
+                return false, "A venda não foi confirmada pelo servidor. Tente novamente."
+            end
+
+            -- O aviso de "sem peixe" pode vir no texto OU no primeiro valor da resposta
+            local function ehSemPeixe(confirmado, texto)
+                return semPeixe(texto) or semPeixe(confirmado)
             end
 
             -- 1) Vende de onde você está (sem depender de mar específico nem de ficar
@@ -13402,7 +13462,7 @@ do
             if confirmado == true then
                 return mensagemDeSucesso(true, texto)
             end
-            if semPeixe(texto) then
+            if ehSemPeixe(confirmado, texto) then
                 return true, "Nenhum peixe para vender agora."
             end
 
@@ -13432,7 +13492,10 @@ do
                 if confirmado2 == true then
                     return mensagemDeSucesso(true, texto2)
                 end
-                return mensagemDeSucesso(false, texto2)
+                if ehSemPeixe(confirmado2, texto2) then
+                    return true, "Nenhum peixe para vender agora."
+                end
+                return mensagemDeSucesso(confirmado2, texto2)
             end
 
             return mensagemDeSucesso(false, texto)
@@ -14614,9 +14677,6 @@ do
 
         local botoes = {}
         local pendente, comprando = nil, false
-        -- Quando true: a janela da lista fica aberta esperando o resultado da compra;
-        -- ao chegar o resultado (comprado ou erro), falaStatus exibe a mensagem e fecha.
-        local fecharAoDarResultado = false
         local estiloAlvo = nil
         local comprar -- declarada antes para a caixinha Sim / Não poder chamar
 
@@ -14675,18 +14735,15 @@ do
                 status.Text = "Aguarde: outra compra em andamento."
                 return
             end
-            -- A janela NÃO fecha na hora: fica esperando o resultado (comprado ou a
-            -- mensagem de erro). O resultado aparece na mensagem e a janela fecha em
-            -- seguida, sem atraso nem sobreposição.
+            -- A janela permanece aberta: o resultado (comprado ou mensagem de erro)
+            -- aparece na mensagem dentro do mesmo painel, bem aqui na aba Shop.
             status.TextColor3 = COR_TEXTO_SUB
             status.Text = "Comprando " .. alvo.nome .. "..."
-            fecharAoDarResultado = true
             comprar(alvo)
         end)
         confirmaEstiloNao.MouseButton1Click:Connect(function()
             vibrar()
             confirmaEstilo.Visible = false
-            fecharAoDarResultado = false
             estiloAlvo = nil
         end)
 
@@ -14699,41 +14756,11 @@ do
             end
         end
 
-        -- Aviso rápido na tela (o resultado aparece aqui; a lista fecha no mesmo instante)
-        local toast = Instance.new("TextLabel", gui)
-        toast.Name = "EstiloToast"
-        toast.Size = UDim2.new(0, 270, 0, 36)
-        toast.Position = UDim2.new(0.5, -135, 0, 70)
-        toast.BackgroundColor3 = COR_PAINEL
-        toast.TextColor3 = COR_TEXTO
-        toast.Font = FONTE_TEXTO
-        toast.TextSize = 13
-        toast.TextWrapped = true
-        toast.Visible = false
-        toast.ZIndex = 10020
-        Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 8)
-        local toastId = 0
-        local function mostrarToast(txt, cor)
-            toastId = toastId + 1
-            local meu = toastId
-            toast.Text = txt
-            toast.TextColor3 = cor or COR_TEXTO
-            toast.Visible = true
-            task.delay(2.5, function()
-                if toastId == meu then toast.Visible = false end
-            end)
-        end
-
+        -- Resultado da compra: a mensagem aparece dentro do mesmo painel (label status),
+        -- sem toast por fora e sem fechar a janela; o usuário fecha com "‹ Voltar".
         local function falaStatus(txt, cor)
             status.TextColor3 = cor or COR_TEXTO_SUB
             status.Text = txt
-            mostrarToast(txt, cor)
-            -- Resultado da compra: exibe a mensagem e então fecha a janela (no mesmo
-            -- instante, sem atraso nem sobreposição).
-            if fecharAoDarResultado then
-                fecharAoDarResultado = false
-                popup.Visible = false
-            end
         end
 
         local function motivoFalha(e)
@@ -14966,13 +14993,13 @@ do
                 local miragemAberta = gui:FindFirstChild("MiragemPopup")
                 if miragemAberta then miragemAberta.Visible = false end
                 pendente = nil
-                fecharAoDarResultado = false
                 atualizarMarcas()
-                falaStatus(TXT_INICIAL, COR_TEXTO_SUB)
+                status.Text = TXT_INICIAL
+                status.TextColor3 = COR_TEXTO_SUB
                 popup.Visible = true
             end
         end)
-        voltarBtn.MouseButton1Click:Connect(function() vibrar(); fecharAoDarResultado = false; popup.Visible = false end)
+        voltarBtn.MouseButton1Click:Connect(function() vibrar(); popup.Visible = false end)
         atualizarBtn.MouseButton1Click:Connect(function()
             vibrar()
             pendente = nil
@@ -44514,6 +44541,7 @@ do
             card.BorderSizePixel = 0
             card.Parent = parent
             Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
+            addWhiteStroke(card)
             local titulo = Instance.new("TextLabel")
             titulo.BackgroundTransparency = 1
             titulo.Position = UDim2.new(0, 10, 0, 5)
@@ -45217,9 +45245,124 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                     return ok
                 end)
 
-            -- Abrir console: título no topo do card e um botão logo abaixo (sem toggle).
-            -- Ao clicar, abre o console do Roblox (equivalente ao F9), usando a abordagem
-            -- padrão do hub (a mesma do comando "console" da lista de comandos).
+            -- Abrir console: janela PRÓPRIA do hub, ligada ao LogService do jogo.
+            -- Mostra os logs reais (erros, avisos e mensagens) sem depender do F9 /
+            -- DevConsole (que a maioria dos executors de celular não abre) nem de internet.
+            local LogServiceHub = game:GetService("LogService")
+            local consoleHubJanela, consoleHubSaida, consoleHubConn = nil, nil, nil
+            local function consoleHubCor(tipo)
+                if tipo == Enum.MessageType.MessageError then return COR_ALERTA end
+                if tipo == Enum.MessageType.MessageWarning then return Color3.fromRGB(255, 205, 90) end
+                return COR_TEXTO_SUB
+            end
+            local function consoleHubLinha(txt, cor)
+                if not consoleHubSaida or not consoleHubSaida.Parent then return end
+                local l = Instance.new("TextLabel")
+                l.Size = UDim2.new(1, -8, 0, 0)
+                l.AutomaticSize = Enum.AutomaticSize.Y
+                l.BackgroundTransparency = 1
+                l.Text = txt
+                l.TextColor3 = cor
+                l.Font = FONTE_TEXTO
+                l.TextSize = 11
+                l.TextWrapped = true
+                l.TextXAlignment = Enum.TextXAlignment.Left
+                l.TextYAlignment = Enum.TextYAlignment.Top
+                l.Parent = consoleHubSaida
+                -- Rola sozinho até a linha mais nova
+                task.delay(0, function()
+                    if consoleHubSaida and consoleHubSaida.Parent then
+                        consoleHubSaida.CanvasPosition = Vector2.new(0, consoleHubSaida.AbsoluteCanvasSize.Y)
+                    end
+                end)
+            end
+            local function abrirConsoleHub()
+                -- Já existe: só alterna a visibilidade (o botão "Abrir console" serve de liga/desliga)
+                if consoleHubJanela and consoleHubJanela.Parent then
+                    consoleHubJanela.Visible = not consoleHubJanela.Visible
+                    return
+                end
+                consoleHubJanela = Instance.new("ScreenGui")
+                consoleHubJanela.Name = "CelestialConsoleHub"
+                consoleHubJanela.ResetOnSpawn = false
+                consoleHubJanela.DisplayOrder = 999999
+                consoleHubJanela.Parent = gui
+                local janela = Instance.new("Frame")
+                janela.Size = UDim2.new(0, 420, 0, 300)
+                janela.Position = UDim2.new(0.5, -210, 0.5, -150)
+                janela.BackgroundColor3 = COR_FUNDO
+                janela.BorderSizePixel = 0
+                janela.Active = true
+                janela.Parent = consoleHubJanela
+                Instance.new("UICorner", janela).CornerRadius = UDim.new(0, 10)
+                addWhiteStroke(janela)
+                local tituloJ = Instance.new("TextLabel")
+                tituloJ.Size = UDim2.new(1, -128, 0, 24)
+                tituloJ.Position = UDim2.new(0, 10, 0, 6)
+                tituloJ.BackgroundTransparency = 1
+                tituloJ.Text = "Console (logs do jogo)"
+                tituloJ.TextColor3 = COR_TEXTO
+                tituloJ.Font = FONTE_TITULO
+                tituloJ.TextSize = 13
+                tituloJ.TextXAlignment = Enum.TextXAlignment.Left
+                tituloJ.Parent = janela
+                local limparJ = Instance.new("TextButton")
+                limparJ.Size = UDim2.new(0, 70, 0, 24)
+                limparJ.Position = UDim2.new(1, -118, 0, 6)
+                limparJ.BackgroundColor3 = COR_BOTAO_ATIVO
+                limparJ.Text = "Limpar"
+                limparJ.TextColor3 = COR_TEXTO
+                limparJ.Font = FONTE_TEXTO
+                limparJ.TextSize = 12
+                limparJ.Parent = janela
+                Instance.new("UICorner", limparJ).CornerRadius = UDim.new(0, 6)
+                addWhiteStroke(limparJ)
+                local fecharJ = Instance.new("TextButton")
+                fecharJ.Size = UDim2.new(0, 28, 0, 24)
+                fecharJ.Position = UDim2.new(1, -44, 0, 6)
+                fecharJ.BackgroundColor3 = COR_CARD
+                fecharJ.Text = "X"
+                fecharJ.TextColor3 = COR_ALERTA
+                fecharJ.Font = FONTE_TITULO
+                fecharJ.TextSize = 13
+                fecharJ.Parent = janela
+                Instance.new("UICorner", fecharJ).CornerRadius = UDim.new(0, 6)
+                addWhiteStroke(fecharJ)
+                fecharJ.MouseButton1Click:Connect(function()
+                    vibrar()
+                    consoleHubJanela.Visible = false
+                end)
+                local saida = Instance.new("ScrollingFrame")
+                saida.Size = UDim2.new(1, -20, 1, -46)
+                saida.Position = UDim2.new(0, 10,  0, 36)
+                saida.BackgroundTransparency = 1
+                saida.BorderSizePixel = 0
+                saida.ScrollBarThickness = 4
+                saida.CanvasSize = UDim2.new(0, 0, 0, 0)
+                saida.AutomaticCanvasSize = Enum.AutomaticSize.Y
+                saida.Parent = janela
+                Instance.new("UIListLayout", saida).Padding = UDim.new(0, 2)
+                consoleHubSaida = saida
+                limparJ.MouseButton1Click:Connect(function()
+                    vibrar()
+                    for _, c in ipairs(saida:GetChildren()) do
+                        if c:IsA("TextLabel") then c:Destroy() end
+                    end
+                end)
+                -- Histórico de logs já gerados (se o executor oferecer GetLogHistory)
+                pcall(function()
+                    for _, h in ipairs(LogServiceHub:GetLogHistory() or {}) do
+                        local m, t = h.Message, h.MessageType
+                        if m == nil then m, t = h[1], h[2] end
+                        if m ~= nil then consoleHubLinha(tostring(m), consoleHubCor(t)) end
+                    end
+                end)
+                -- Logs novos: só entram na tela enquanto a janela está visível
+                consoleHubConn = LogServiceHub.MessageOut:Connect(function(msg, tipo)
+                    if not consoleHubJanela or not consoleHubJanela.Visible then return end
+                    consoleHubLinha(tostring(msg), consoleHubCor(tipo))
+                end)
+            end
             local yConsole = 36
             for _, child in ipairs(settingsTab:GetChildren()) do
                 if child:IsA("GuiObject") and child.Visible then
@@ -45227,13 +45370,7 @@ local keyboardInputLock -- declarado antes do callback da aba para evitar refer�
                 end
             end
             local consoleCard, consoleBtn = criarAcaoUI(settingsTab, "AcaoConsole", "Abrir console", yConsole, function()
-                -- Abre o console do Roblox
-                local ok = pcall(function()
-                    StarterGui:SetCore("DevConsoleVisible", true)
-                end)
-                if not ok then
-                    notify("Celestial Hub", "Não foi possível abrir o console.")
-                end
+                abrirConsoleHub()
             end, 82)
             consoleBtn.Text = "Abrir console"
             criarToggleComando(settingsTab, "ToggleAntiIdle", "Anti-Idle", proximoY(settingsTab), "antiafk", "unantiafk")
