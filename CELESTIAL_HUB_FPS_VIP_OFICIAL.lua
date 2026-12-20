@@ -879,17 +879,12 @@ local function selecionarAba(aba)
 end
 
 -- ✅ ALTERAÇÃO 1: Aba "main" adicionada ao ABAS_COM_CONTEUDO (para ganhar bolinha verde)
--- Controle de quais abas têm conteúdo disponível
--- true = aba ativa com conteúdo; false = aba removida/ocultada
 local ABAS_COM_CONTEUDO = {
-    config = true,         -- ABA: Configuração
-    fight = true,          -- ABA: Fight/Combate
-    itens = true,          -- ABA: Itens
-    farm = true,           -- ABA: Farm
-    event = true,          -- ABA: Events (SE events)
-    miragem = true,        -- ABA: Miragem Raça V4
-    dojo = true,           -- ABA: Dragon Dojo
-    -- As demais abas foram removidas conforme solicitado
+    temas = true,
+    idiomas = true, info = true, zoom = true, graficos = true, status = true,
+    farmset = true, multifarm = true, seaevent = true, location = true,
+    fruit = true, settings = true, pvp = true, main = true, shop = true,
+    raid = true, hide = true, comandos = true, keyboard = true, admin = true
 }
 local bolinhasVerdes = {}
 local bordasRGBAbas = {}
@@ -931,17 +926,30 @@ do
  pesquisa:GetPropertyChangedSignal("Text"):Connect(function() limparBtn.Visible = pesquisa.Text ~= "" end)
  limparBtn.MouseButton1Click:Connect(function() vibrar(); pesquisa.Text = ""; pesquisa:ReleaseFocus() end)
     
-    -- Abas reorganizadas conforme solicitação do usuário
--- Removidas abas de cima: home, auto-join, macro, auto-play, auto-clicks, card-freaks
--- Mantidas abas laterais: configuração, fight, itens, farm, events, miragem raça V4, Dragon Dojo
-local novas = {
-        {"config","⚙\nCONFIG","⚙ CONFIGURAÇÃO"},        -- ABA: Configuração
-        {"fight","👊\nFIGHT","👊 COMBATE"},            -- ABA: Fight
-        {"itens","📦\nITENS","📦 ITENS"},             -- ABA: Itens
-        {"farm","🌾\nFARM","🌾 FARM"},                -- ABA: Farm
-        {"event","⛵\nEVENT","⛵ EVENTOS"},           -- ABA: Events (SE events)
-        {"miragem","⭐\nMIRAGEM","⭐ MIRAGEM RAÇA V4"},-- ABA: Miragem Raça V4
-        {"dojo","🐉\nDOJO","🐉 DRAGON DOJO"},         -- ABA: Dragon Dojo
+    local novas = {
+        {"idiomas","IDIOMAS","IDIOMAS"},
+        {"temas","🎨\nTEMAS","🎨 TEMAS"},
+        {"info","ℹ️\nINFORMAÇÕES","ℹ️ INFORMAÇÕES"},
+        {"zoom","🔍\nZOOM","🔍 ZOOM"},
+        {"graficos","📈\nGRÁFICOS","📈 GRÁFICOS"},
+        {"status","📊\nSTATUS","📊 STATUS"},
+        {"farmset","🔧\nFARM\nSETTINGS","🔧 FARM SETTINGS"},
+        {"main","🏠\nMAIN","🏠 MAIN"},
+        {"multifarm","🌀\nMULTI\nFARM","🌀 MULTI FARM"},
+        {"quests","📜\nQUESTS","📜 QUESTS"},
+        {"itens","📦\nITENS","📦 ITENS"},
+        {"race","⭐\nRACE","⭐ RACE"},
+        {"seaevent","🌊\nSEA\nEVENT","🌊 SEA EVENT"},
+{"raid","⚔️\nRAID","⚔️ RAID"},
+        {"dungeons","🚪\nDUNGEONS","🚪 DUNGEONS"},
+        {"location","🧭\nLOCATION","🧭 LOCATION"},
+        {"fruit","🍏\nFRUIT","🍏 FRUIT"},
+        {"shop","🛒\nSHOP","🛒 SHOP"},
+        {"pvp","👥\nPVP","👥 PVP"},
+        {"settings","🛠️\nSETTINGS","🛠️ SETTINGS"},
+        {"comandos","⌘\nCOMANDOS","⌘ COMANDOS"},
+        {"keyboard","⌨️\nKEYBOARD","KEYBOARD"},
+        {"admin","🛡️\nADMIN","🛡️ ADMIN"},
     }
     local yBase = 8
     for i, d in ipairs(novas) do
