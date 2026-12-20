@@ -15,7 +15,7 @@ local RunService = game:GetService("RunService")
 -- que o Refresh -- ou uma nova execução -- feche a instância antiga POR
 -- COMPLETO antes de abrir a nova. Assim existe sempre uma única instância.
 -- =====================================================
-local Hub = { vivo = true, conexoes = {}, threads = {}, instancias = {} }
+local Hub = { vivo = true, conexoes = {}, threads = {}, instancias = {}, encerrarHooks = {} }
 local taskReal = task
 local InstanceReal = Instance
 local GENV = (type(getgenv) == "function" and getgenv()) or _G
@@ -85,6 +85,15 @@ do
         return obj
     end
 
+    -- Registra uma limpeza pontual para rodar antes de fechar a instância (teclas, noclip, tweens...).
+    function Hub.aoEncerrar(fn)
+        if Hub.vivo and type(fn) == "function" then
+            local l = Hub.encerrarHooks
+            l[#l + 1] = fn
+        end
+        return fn
+    end
+
     -- Remove qualquer interface do Hub que tenha ficado aberta (inclusive de versões antigas)
     function Hub.limparGuis()
         local pastas = {}
@@ -116,6 +125,9 @@ do
         for _, t in ipairs(Hub.threads) do
             if t ~= atual and coroutine.status(t) ~= "dead" then pcall(taskReal.cancel, t) end
         end
+        -- 2b) executa as limpezas pontuais registradas (noclip, teclas, tweens etc.)
+        for _, fn in ipairs(Hub.encerrarHooks) do pcall(fn) end
+        Hub.encerrarHooks = {}
         -- 3) destrói tudo que o script criou no jogo (interface, ESP, plataformas, fly...)
         for i = #Hub.instancias, 1, -1 do
             local e = Hub.instancias[i]
@@ -130,7 +142,7 @@ do
         _G.AutoStoreFruit = false
         _G.ACHubToggleFly = nil
         if GENV.CelestialHubEncerrar == Hub.Encerrar then GENV.CelestialHubEncerrar = nil end
-        Hub.conexoes, Hub.threads, Hub.instancias = {}, {}, {}
+        Hub.conexoes, Hub.threads, Hub.instancias, Hub.encerrarHooks = {}, {}, {}, {}
     end
 
     -- Se já existir uma instância aberta (execução repetida ou Refresh), fecha antes de continuar
@@ -4973,7 +4985,27 @@ do
         local v4Circle = v4Box:FindFirstChild("Circle")
         local autoV4Ativo = false
         
-        contFarmset.CanvasSize = UDim2.new(0, 0, 0, 230)
+        -- Complemento do Auto Farm Osso (aba MAIN): permite escolher se aceita ou
+        -- não a quest do Castelo Assombrado (StartQuest) quando não há quest
+        -- visível na tela. Estado compartilhado via `shared` com o bloco
+        -- AUTO FARM OSSO, que consulta shared.CelestialOssoAceitarQuest.
+  local molduraMissaoOsso = criarMoldura(contFarmset, 230, 85, "Aceitar Missão Osso")
+        local missaoOssoBox, missaoOssoBtn = criarToggle(molduraMissaoOsso)
+        local missaoOssoCircle = missaoOssoBox:FindFirstChild("Circle")
+        local missaoOssoAtivo = true  -- inicia ativo por padrão (mantém o comportamento do Auto Farm Osso)
+        shared.CelestialOssoAceitarQuest = true
+        -- Visual já ligado, pois inicia ativo por padrão
+        missaoOssoBox.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
+        if missaoOssoCircle then missaoOssoCircle.Position = UDim2.new(0, 25, 0.5, -10) end
+        missaoOssoBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            missaoOssoAtivo = not missaoOssoAtivo
+            shared.CelestialOssoAceitarQuest = missaoOssoAtivo
+            TweenService:Create(missaoOssoBox, TweenInfo.new(0.15), {BackgroundColor3 = missaoOssoAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if missaoOssoCircle then TweenService:Create(missaoOssoCircle, TweenInfo.new(0.15), {Position = missaoOssoAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        end)
+        
+        contFarmset.CanvasSize = UDim2.new(0, 0, 0, 325)
 
         v3Btn.MouseButton1Click:Connect(function()
             vibrar()
@@ -10069,17 +10101,71 @@ do
  local molduraAura = criarMoldura(contMulti, 0, 60, "KILL AURA")
     local auraBox, auraBtn = criarToggle(molduraAura)
     local auraCircle = auraBox:FindFirstChild("Circle")
-    auraAtivo = false 
+    -- Estado compartilhado para integração com Auto Farm
+    -- Inicia ativo por padrão (pedido do usuário); a sync no fim deste bloco liga o visual e o loop
+    if shared.CelestialKillAuraAtivo == nil then shared.CelestialKillAuraAtivo = true end
     local auraLoop = nil
+    local function atualizarVisualAura(ligado)
+        shared.CelestialKillAuraAtivo = ligado
+        TweenService:Create(auraBox, TweenInfo.new(0.15), {BackgroundColor3 = ligado and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+        if auraCircle then TweenService:Create(auraCircle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+    end
+
+    local function iniciarAuraLoop()
+        if auraLoop then return end
+        auraLoop = task.spawn(function()
+            while shared.CelestialKillAuraAtivo do
+                pcall(function()
+                    local especial = shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()
+                    if not _G.TipoArma and not especial then return end
+                    local char = player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if not char or not hum then return end
+
+                    -- Não força equipar: sem a ferramenta marcada na hotbar, o Kill Aura só espera.
+                    -- (A arma especial ligada também conta como "marcada".)
+                    local currentTool = char:FindFirstChildOfClass("Tool")
+                    if not currentTool and especial and shared.CelestialUsarArmaEspecial then
+                        shared.CelestialUsarArmaEspecial(char, hum)
+                        currentTool = char:FindFirstChildOfClass("Tool")
+                    end
+                    if not currentTool then return end
+                    if currentTool.ToolTip ~= _G.TipoArma and currentTool ~= especial then return end
+                    currentTool.Enabled = (shared.CelestialDragonStormClick == true)
+                    AttackNoCoolDown()
+                end)
+                task.wait(0.1)
+            end
+        end)
+    end
+
+    local function pararAuraLoop()
+        if auraLoop then task.cancel(auraLoop); auraLoop = nil end
+        local char = player.Character
+        if char then local currentTool = char:FindFirstChildOfClass("Tool") if currentTool then currentTool.Enabled = true end end
+        -- Desmarca a ferramenta da hotbar (soco/arma) ao desligar o Kill Aura; ela volta para a mochila.
+        pcall(function()
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then hum:UnequipTools() end
+        end)
+    end
+
     auraBtn.MouseButton1Click:Connect(function()
         if flyAtivo then vibrar(); return end
         vibrar()
-        auraAtivo = not auraAtivo
-        TweenService:Create(auraBox, TweenInfo.new(0.15), {BackgroundColor3 = auraAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
-        if auraCircle then TweenService:Create(auraCircle, TweenInfo.new(0.15), {Position = auraAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
-        if auraAtivo then
-            -- Ao ligar, marca (equipa) a arma/estilo escolhido UMA vez. Depois disso o jogador pode desmarcar
-            -- na hotbar para andar normal, e marcar de novo quando quiser voltar a matar.
+        -- Se Auto Farm estiver rodando, não permite desligar Kill Aura manualmente (é gerenciado pelo farm)
+        if shared.CelestialFarmLevelAtivo then
+            print("[Celestial Hub] Kill Aura é gerenciado pelo Auto Farm Level. Desative o Auto Farm para controlar manualmente.")
+            return
+        end
+        if shared.CelestialAutoFarmOssoAtivo then
+            print("[Celestial Hub] Kill Aura é gerenciado pelo Auto Farm Osso. Desative o Auto Farm Osso para controlar manualmente.")
+            return
+        end
+        local ligar = not shared.CelestialKillAuraAtivo
+        atualizarVisualAura(ligar)
+        if ligar then
+            -- Ao ligar, marca (equipa) a arma/estilo escolhido UMA vez.
             pcall(function()
                 if not _G.TipoArma then return end
                 local char = player.Character
@@ -10094,41 +10180,22 @@ do
                     end
                 end
             end)
-            auraLoop = task.spawn(function()
-                while auraAtivo do
-                    pcall(function()
-                        local especial = shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()
-                        if not _G.TipoArma and not especial then return end
-                        local char = player.Character
-                        local hum = char and char:FindFirstChildOfClass("Humanoid")
-                        if not char or not hum then return end
-
-                        -- Não força equipar: sem a ferramenta marcada na hotbar, o Kill Aura só espera.
-                        -- (A arma especial ligada também conta como "marcada".)
-                        local currentTool = char:FindFirstChildOfClass("Tool")
-                        if not currentTool and especial and shared.CelestialUsarArmaEspecial then
-                            shared.CelestialUsarArmaEspecial(char, hum)
-                            currentTool = char:FindFirstChildOfClass("Tool")
-                        end
-                        if not currentTool then return end
-                        if currentTool.ToolTip ~= _G.TipoArma and currentTool ~= especial then return end
-                        currentTool.Enabled = (shared.CelestialDragonStormClick == true)
-                        AttackNoCoolDown()
-                    end)
-                    task.wait(0.1)
-                end
-            end)
+            iniciarAuraLoop()
         else
-            if auraLoop then task.cancel(auraLoop); auraLoop = nil end
-            local char = player.Character
-            if char then local currentTool = char:FindFirstChildOfClass("Tool") if currentTool then currentTool.Enabled = true end end
-            -- Desmarca a ferramenta da hotbar (soco/arma) ao desligar o Kill Aura; ela volta para a mochila.
-            pcall(function()
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if hum then hum:UnequipTools() end
-            end)
+            pararAuraLoop()
         end
     end)
+
+    -- Sincroniza visual inicial
+    atualizarVisualAura(shared.CelestialKillAuraAtivo)
+    if shared.CelestialKillAuraAtivo then iniciarAuraLoop() end
+    -- Auto Farm Level usa ataques filtrados pelo mob da quest; encerra o loop manual sem filtro.
+    shared.CelestialPararAuraLoop = function()
+        if auraLoop or shared.CelestialKillAuraAtivo then
+            pcall(pararAuraLoop)
+            atualizarVisualAura(false)
+        end
+    end
 
     do -- [ALLOW ATTACKS] Dragonstorm / Soul Guitar / M1 Fruits (escopo próprio: evita estourar o limite de variáveis locais)
         shared.CelestialDragonStormClick = false
@@ -10234,6 +10301,12 @@ do
                 pcall(function()
                     local h = m:FindFirstChildOfClass("Humanoid")
                     if h then h.WalkSpeed = o.ws; h.JumpPower = o.jp end
+                    local r = m:FindFirstChild("HumanoidRootPart")
+                    if r then
+                        if o.cc ~= nil then r.CanCollide = o.cc end
+                        local bv = r:FindFirstChild("CelestialBringVel")
+                        if bv then bv:Destroy() end
+                    end
                 end)
             end
             salvos = setmetatable({}, {__mode = "k"})
@@ -10268,7 +10341,10 @@ do
             if conexaoBM then conexaoBM:Disconnect(); conexaoBM = nil end
             ancora = nil
             conexaoBM = RunService.Heartbeat:Connect(function()
-                if not shared.CelestialBringMob then return end
+                -- Bring Mob só funciona se: toggle ativo E (Auto Farm Level rodando OU Auto Farm Osso rodando)
+                local farmLevelAtivo = shared.CelestialFarmLevelAtivo == true
+                local farmOssoAtivo = shared.CelestialAutoFarmOssoAtivo == true
+                if not shared.CelestialBringMob or not (farmLevelAtivo or farmOssoAtivo) then return end
                 local char = player.Character
                 local root = char and char:FindFirstChild("HumanoidRootPart")
                 local pasta = workspace:FindFirstChild("Enemies")
@@ -10316,16 +10392,33 @@ do
                 end
                 if #grupo == 0 then return end
 
-                -- 4) trava os bichos na âncora
+                -- 4) trava os bichos na âncora.
+                -- Usa BodyVelocity (como o BringEnemy do exemplo) em vez de teleportar o CFrame todo frame:
+                -- o CFrame em 60Hz descompassava o RegisterHit e o servidor rejeitava o golpe (NPC "imortal").
                 for i, m in ipairs(grupo) do
                     local h = m:FindFirstChildOfClass("Humanoid")
                     local r = m:FindFirstChild("HumanoidRootPart")
                     if h and r then
-                        if not salvos[m] then salvos[m] = {ws = h.WalkSpeed, jp = h.JumpPower} end
+                        if not salvos[m] then salvos[m] = {ws = h.WalkSpeed, jp = h.JumpPower, cc = r.CanCollide} end
                         h.WalkSpeed = 0
                         h.JumpPower = 0
-                        r.CFrame = CFrame.new(ancora + OFFSETS[i])
-                        r.AssemblyLinearVelocity = Vector3.zero
+                        r.CanCollide = false
+                        local off = ancora + OFFSETS[i]
+                        local bv = r:FindFirstChild("CelestialBringVel")
+                        if not bv then
+                            bv = Instance.new("BodyVelocity")
+                            bv.Name = "CelestialBringVel"
+                            bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                            bv.Parent = r
+                        end
+                        -- igual ao BringEnemy do exemplo: BodyVelocity segura o bicho (velocidade zero) e o
+                        -- CFrame só reposiciona quando o bicho ainda está longe. Nunca teleporta toda frame
+                        -- (o teleport em 60Hz descompassava o RegisterHit e o servidor rejeitava o golpe).
+                        local para = off - r.Position
+                        if para.Magnitude > 15 then
+                            r.CFrame = CFrame.new(off)
+                        end
+                        bv.Velocity = Vector3.zero
                         r.AssemblyAngularVelocity = Vector3.zero
                     end
                 end
@@ -10338,6 +10431,7 @@ do
             if bringCircle then TweenService:Create(bringCircle, TweenInfo.new(0.15), {Position = ligado and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
             if ligado then iniciarBring() else ancora = nil; pararBring() end
         end
+        aplicarBring(true)  -- Inicia ativo por padrão (pedido do usuário)
 
         bringBtn.MouseButton1Click:Connect(function()
             vibrar()
@@ -10347,6 +10441,12 @@ do
         shared.CelestialBringMobLigar = function(ligado)
             ligado = (ligado == true)
             if (shared.CelestialBringMob == true) ~= ligado then aplicarBring(ligado) end
+        end
+        -- Solta os bichos travados (restaura velocidade/colisão e remove o BodyVelocity).
+        -- Chamado pelo Auto Farm Level ao terminar/parar para não deixar NPC congelado/imortal.
+        shared.CelestialBringSoltar = function()
+            local ok = pcall(soltarTodos)
+            return ok
         end
     end -- [BRING MOB] fim do escopo
 
@@ -11829,8 +11929,12 @@ do
     farmStatus.TextWrapped = true
     farmStatus.TextXAlignment = Enum.TextXAlignment.Center
 
-    local ALTURA_FARM = 100   -- studs acima dos bichos
-    local DESCE_BICHO = 70    -- os bichos ficam travados 70 studs abaixo de você (dentro do alcance de 100 do ataque)
+    -- Alturas no estilo do script de exemplo: perto do mob para o ataque registrar.
+    -- Melee/Sword/Gun ficam a 10 studs; Blox Fruit usa 30 (como no EXEMPLO SCRIPT OK.txt).
+    local function alturaSobreMob()
+        return (_G.TipoArma == "Blox Fruit" and 30 or 10)
+    end
+    local ALTURA_SPAWN = 20   -- altura ao esperar um spawn ainda vazio
     local COR_AMA = Color3.fromRGB(255, 205, 90)
 
     local State = {
@@ -11839,14 +11943,18 @@ do
     errors = 0,
     lastQuest = nil,
     connected = false,
+    autoBringMob = not (_G.AutoFarmConfig and _G.AutoFarmConfig.AutoBringMob == false), -- default true
 }
+
+    -- Declarações antecipadas: logFarm e fireStatusCallbacks são usados antes de serem definidos
+    local logFarm, fireStatusCallbacks
 
     -- ===== Variáveis do Auto Farm Level (PASSO 1 do roteiro de correção) =====
     local ativo, idFarm = false, 0
     local posVoo, tweenAtual, vooConn = nil, nil, nil
     local noclipConn, noclipOrig = nil, {}
     local listaQuestsCache, giverCache = nil, {}
-    local questIniciada, bringAntes, ilhaAtualCache = nil, nil, nil
+    local questIniciada, questMobAtual, questTotalAtual, bringAntes, ilhaAtualCache = nil, nil, nil, nil, nil
 
 -- Tabela de configuração exposta via _G (regras do roteiro)
 -- Tudo aqui é opcional; o farm usa variáveis locais State, mas permite external config
@@ -11860,6 +11968,9 @@ _G.AutoFarmConfig = {
     ReturnToSpawn = true,
     MaxErrors = 10,
     AntiAFK = true,
+    -- Bring Mob: controlado pelo toggle da aba MULTI FARM. Ligado, junta os mobs num ponto;
+    -- desligado, o farm passa por cima de cada mob e mata um por vez. Mantido por compatibilidade.
+    AutoBringMob = true,
     -- Reconcilia com State internamente
     _internal = State,
 }
@@ -11876,6 +11987,7 @@ local function applyConfig(newConfig)
     if newConfig.TweenSpeed then State.tweenSpeed = newConfig.TweenSpeed end
     if newConfig.LevelGap then State.levelGap = newConfig.LevelGap end
     if newConfig.MaxErrors then State.maxErrors = newConfig.MaxErrors end
+    if newConfig.AutoBringMob ~= nil then State.autoBringMob = newConfig.AutoBringMob end
 end
 
 -- API pública (regras do roteiro)
@@ -11885,54 +11997,31 @@ function State.SetConfig(newConfig)
 end
 
 
-    -- ===== detecção de ilha / mar (C1, C2, C3) =====
-    -- Posições aproximadas das ilhas de cada mar para detectar onde o jogador está
-    local ILHAS_C1 = {
-        {nome = "Starter Island", pos = Vector3.new(1000, 16, 1500)},
-        {nome = "Marine Fortress", pos = Vector3.new(-2600, 20, 2800)},
-        {nome = "Middle Town", pos = Vector3.new(-600, 20, 1400)},
-        {nome = "Jungle", pos = Vector3.new(-1200, 30, -600)},
-        {nome = "Pirate Village", pos = Vector3.new(-1100, 20, 3900)},
-        {nome = "Desert", pos = Vector3.new(900, 30, 4300)},
-        {nome = "Frozen Village", pos = Vector3.new(1200, 50, -1500)},
-        {nome = "Marine Ford", pos = Vector3.new(-4500, 20, 4200)},
-    }
-    local ILHAS_C2 = {
-        {nome = "Sky Island", pos = Vector3.new(-4800, 400, -2700)},
-        {nome = "Prison", pos = Vector3.new(5200, 30, 700)},
-        {nome = "Colosseum", pos = Vector3.new(-1700, 30, 1800)},
-        {nome = "Magma Village", pos = Vector3.new(-5200, 30, -5200)},
-        {nome = "Underwater City", pos = Vector3.new(6000, -100, -5000)},
-        {nome = "Fountain City", pos = Vector3.new(5300, 30, -1000)},
-        {nome = "Upper Town", pos = Vector3.new(-1200, 30, -14000)},
-        {nome = "Cafe", pos = Vector3.new(-4000, 30, 4200)},
-        {nome = "Mini Sky Island", pos = Vector3.new(-300, 400, -5200)},
-    }
-    local ILHAS_C3 = {
-        {nome = "Kingdom of Rose", pos = Vector3.new(-1400, 30, -6000)},
-        {nome = "Green Zone", pos = Vector3.new(-2600, 30, -7300)},
-        {nome = "Graveyard", pos = Vector3.new(-5300, 30, -5300)},
-        {nome = "Snow Mountain", pos = Vector3.new(5000, 30, -6000)},
-        {nome = "Hot and Cold", pos = Vector3.new(-6000, 30, 1000)},
-        {nome = "Cursed Ship", pos = Vector3.new(9000, 100, 9000)},
-        {nome = "Ice Castle", pos = Vector3.new(6000, 300, -10000)},
-        {nome = "Forgotten Island", pos = Vector3.new(-6000, 300, 4000)},
-        {nome = "Port Town", pos = Vector3.new(0, 30, -13000)},
-        {nome = "Hydra Island", pos = Vector3.new(5000, 100, 3000)},
-        {nome = "Great Tree", pos = Vector3.new(-12000, 300, -5000)},
-        {nome = "Floating Turtle", pos = Vector3.new(-13000, 300, -500)},
-        {nome = "Castle on the Sea", pos = Vector3.new(-5000, 400, -6000)},
-        {nome = "Haunted Castle", pos = Vector3.new(-10000, 300, 3000)},
-        {nome = "Sea of Treats", pos = Vector3.new(-5000, 30, -12000)},
-        {nome = "Tiki Outpost", pos = Vector3.new(-14000, 300, -3000)},
-        {nome = "Kitsune Island", pos = Vector3.new(-16000, 300, -5000)},
-    }
+    -- =====================================================================
+    -- AUTO FARM LEVEL (REFEITO)
+    -- Fluxo (baseado no script de exemplo que funciona):
+    --   1) o mar vem do PlaceId (nada de adivinhar ilha por coordenada)
+    --   2) a quest é a de maior LevelReq <= seu nível, dentro da faixa do mar
+    --   3) vai direto ao NPC certo da quest (tabela por nível + GuideModule), sem testar NPCs aleatórios
+    --   4) acha o mob: vivo em workspace.Enemies > ponto em EnemySpawns > modelo em ReplicatedStorage
+    --   5) voa sobre o mob e ataca até a quest acabar; subiu de nível -> nova quest
+    -- =====================================================================
+    -- A altura sobre o mob vem de alturaSobreMob() (10 studs no padrão, 30 na Blox Fruit).
 
-    local function detectarMar(ilhaNome)
-        for _, il in ipairs(ILHAS_C1) do if il.nome == ilhaNome then return "C1" end end
-        for _, il in ipairs(ILHAS_C2) do if il.nome == ilhaNome then return "C2" end end
-        for _, il in ipairs(ILHAS_C3) do if il.nome == ilhaNome then return "C3" end end
+    local function marAtual()
+        local id = game.PlaceId
+        if id == 2753915549 or id == 85211729168715 then return 1 end
+        if id == 4442272183 or id == 79091703265657 then return 2 end
+        if id == 7449423635 or id == 100117331123089 then return 3 end
         return nil
+    end
+
+    -- Faixa de nível das quests de cada mar (o módulo Quests do jogo tem as quests dos 3 mares juntas)
+    local function questNoMar(mar, req)
+        if mar == 1 then return req < 700 end
+        if mar == 2 then return req >= 700 and req <= 1450 end
+        if mar == 3 then return req >= 1500 end
+        return true
     end
 
     local function raiz()
@@ -11940,31 +12029,24 @@ end
         return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
     end
 
-    local function detectarIlhaAtual()
-        if ilhaAtualCache then return ilhaAtualCache end
-        local r = raiz()
-        if not r then return nil end
-        local pos = r.Position
-        local melhorIlha, melhorDist = nil, math.huge
-        local todasIlhas = {}
-        for _, il in ipairs(ILHAS_C1) do table.insert(todasIlhas, il) end
-        for _, il in ipairs(ILHAS_C2) do table.insert(todasIlhas, il) end
-        for _, il in ipairs(ILHAS_C3) do table.insert(todasIlhas, il) end
-        for _, il in ipairs(todasIlhas) do
-            local d = (pos - il.pos).Magnitude
-            if d < melhorDist then melhorDist = d; melhorIlha = il.nome end
+    -- Log helper para debugging detalhado
+    function logFarm(msg, level)
+        level = level or "INFO"
+        local timestamp = os.date("[%H:%M:%S]")
+        local prefix = "[Celestial Hub] [AutoFarm] [" .. level .. "]"
+        print(timestamp .. " " .. prefix .. " " .. msg)
+        if fireStatusCallbacks then
+            fireStatusCallbacks(msg, level == "ERROR" and COR_ALERTA or (level == "WARN" and COR_AMA or COR_BOLINHA_VERDE))
         end
-        ilhaAtualCache = melhorIlha
-        return melhorIlha
-    end
-
-    local function limparCacheIlha()
-        ilhaAtualCache = nil
     end
 
     local function status(txt, cor)
         farmStatus.Text = txt
         farmStatus.TextColor3 = cor or COR_BOLINHA_VERDE
+        if State._ultStatus ~= txt then
+            State._ultStatus = txt
+            logFarm(txt, cor == COR_ALERTA and "WARN" or "INFO")
+        end
     end
 
     local function nivelAtual()
@@ -12010,20 +12092,19 @@ end
             if not posVoo then return end
             local r, hum = raiz()
             if not r or not hum or hum.Health <= 0 then return end
-            -- Durante o farm, mantém CFrame na posição de voo com velocidade zero
             r.CFrame = CFrame.new(posVoo)
             r.AssemblyLinearVelocity = Vector3.zero
             r.AssemblyAngularVelocity = Vector3.zero
         end)
     end
 
+    -- Viaja (tween) até pos. Solta o "voo parado" enquanto anda, senão ele briga com o tween.
     local function irPara(pos, meuId)
         local r, hum = raiz()
         if not r or not hum then return end
+        posVoo = nil
         local dist = (r.Position - pos).Magnitude
         if dist < 3 then return end
-        -- Mantém posVoo ativo para o voo continuar funcionando durante o deslocamento
-        -- posVoo = nil  -- Removido: isso quebrava o voo ligado antes do farm iniciar
         local vel = tonumber(_G.FarmSpeed) or 225
         local tempo = math.max(dist / vel, 0.1)
         local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
@@ -12038,6 +12119,9 @@ end
     end
 
     -- ===== quests =====
+    -- Quests que não servem para farm de nível (iguais às ignoradas no script de exemplo)
+    local QUESTS_IGNORADAS = {MarineQuest = true, BartiloQuest = true, CitizenQuest = true, Trainees = true}
+
     local function carregarQuests()
         if listaQuestsCache then return listaQuestsCache end
         local mod = ReplicatedStorage:FindFirstChild("Quests")
@@ -12046,7 +12130,7 @@ end
         if not ok or type(tbl) ~= "table" then return nil end
         local lista = {}
         for nome, q in pairs(tbl) do
-            if type(q) == "table" then
+            if type(q) == "table" and not QUESTS_IGNORADAS[nome] then
                 for idx, d in pairs(q) do
                     if type(idx) == "number" and type(d) == "table" and type(d.LevelReq) == "number" and type(d.Task) == "table" then
                         local mob, qtd, n = nil, nil, 0
@@ -12067,207 +12151,569 @@ end
         return lista
     end
 
-    -- Posições onde o bicho existe neste mar: spawns (_WorldOrigin.EnemySpawns) + bichos vivos em Enemies.
-    -- IMPORTANTE: só aceita MOB VIVO de verdade (Model com Humanoid com vida > 0).
-    -- NPCs parados (pasta workspace.NPCs) e objetos soltos são ignorados, para o farm
-    -- nunca teleportar o jogador para um NPC como se fosse alvo.
-    local function acharPontos(mob)
-        local alvoN = nomeLimpo(mob)
-        local exatos, parecidos = {}, {}
-        local pastaNPCs = workspace:FindFirstChild("NPCs")
-        local function ver(o)
-            if pastaNPCs and o:IsDescendantOf(pastaNPCs) then return end
-            local n = nomeLimpo(o.Name)
-            if n ~= alvoN and not string.find(n, alvoN, 1, true) then return end
-            if not o:IsA("Model") then return end
-            local hum = o:FindFirstChildOfClass("Humanoid")
-            if not hum or hum.Health <= 0 then return end
-            local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart
-            local pos = r and r.Position
-            if not pos then
-                local ok, cf = pcall(function() return o:GetPivot() end)
-                if ok and cf then pos = cf.Position end
-            end
-            if not pos then return end
-            if n == alvoN then exatos[#exatos + 1] = pos else parecidos[#parecidos + 1] = pos end
-        end
-        local wo = workspace:FindFirstChild("_WorldOrigin")
-        local es = wo and wo:FindFirstChild("EnemySpawns")
-        if es then for _, o in ipairs(es:GetChildren()) do ver(o) end end
-        local en = workspace:FindFirstChild("Enemies")
-        if en then for _, o in ipairs(en:GetChildren()) do ver(o) end end
-        if #exatos > 0 then return exatos end
-        return parecidos
+    local function posDe(o)
+        if o:IsA("BasePart") then return o.Position end
+        local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart
+        if r then return r.Position end
+        local ok, cf = pcall(function() return o:GetPivot() end)
+        if ok and cf then return cf.Position end
+        return nil
     end
 
-    -- Escolhe a quest de maior nível <= o seu cujo bicho existe.
-    -- Tenta primeiro na ilha atual (dentro de 2000 studs do centro da ilha).
-    -- Se não encontrar nada na ilha, tenta em qualquer lugar (fallback) para não travar.
-    local function escolherQuest(nivel)
-        local ilha = detectarIlhaAtual()
-        local mar = ilha and detectarMar(ilha) or nil
-        local lista = carregarQuests()
-        if not lista then return nil, "Tabela de quests do jogo não encontrada" end
-
-        -- Centro da ilha detectada (para filtro de proximidade)
-        local centroIlha = nil
-        if ilha then
-            for _, il in ipairs(ILHAS_C1) do if il.nome == ilha then centroIlha = il.pos end end
-            if not centroIlha then for _, il in ipairs(ILHAS_C2) do if il.nome == ilha then centroIlha = il.pos end end end
-            if not centroIlha then for _, il in ipairs(ILHAS_C3) do if il.nome == ilha then centroIlha = il.pos end end end
+    local function maisPerto(lista, ref, campo)
+        local melhor, md = nil, math.huge
+        for _, it in ipairs(lista) do
+            local p = campo and it[campo] or it
+            local d = (p - ref).Magnitude
+            if d < md then md = d; melhor = it end
         end
+        return melhor, md
+    end
 
-        local resultadoFallback = nil
-        local ptsFallback = nil
+    -- Procura o mob de 3 jeitos. Devolve (vivos, spawns, guardados):
+    --   vivos      = {{pos=Vector3, modelo=Model}} mobs vivos carregados em workspace.Enemies
+    --   spawns     = {Vector3} pontos de spawn em workspace._WorldOrigin.EnemySpawns
+    --   guardados  = {Vector3} mobs vivos guardados em ReplicatedStorage (descarregados pelo jogo)
+    -- Nomes exatos têm prioridade sobre nomes parecidos.
+    local function acharAlvos(mob, comGuardados)
+        local alvoN = nomeLimpo(mob)
+        local function casa(n)
+            if n == alvoN then return 1 end
+            if string.find(n, alvoN, 1, true) then return 2 end
+            return nil
+        end
+        local pastaNPCs = workspace:FindFirstChild("NPCs")
+        local vivosEx, vivosPa, spEx, spPa, rsEx, rsPa = {}, {}, {}, {}, {}, {}
 
-        for i = #lista, 1, -1 do
-            local q = lista[i]
-            if q.nivel <= nivel then
-                local pts = acharPontos(q.mob)
-                if #pts > 0 then
-                    -- Se temos ilha detectada, tenta filtrar bichos dentro de 2000 studs dela
-                    if centroIlha then
-                        local ptsNaIlha = {}
-                        for _, p in ipairs(pts) do
-                            if (p - centroIlha).Magnitude < 2000 then table.insert(ptsNaIlha, p) end
+        local function varrerVivos(pasta, exatos, parecidos, soPos)
+            if not pasta then return end
+            for _, o in ipairs(pasta:GetChildren()) do
+                if o:IsA("Model") and not (pastaNPCs and o:IsDescendantOf(pastaNPCs)) then
+                    local c = casa(nomeLimpo(o.Name))
+                    if c then
+                        local hum = o:FindFirstChildOfClass("Humanoid")
+                        if hum and hum.Health > 0 then
+                            local p = posDe(o)
+                            if p and p.Magnitude > 5 then
+                                local item = soPos and p or {pos = p, modelo = o}
+                                local dest = (c == 1) and exatos or parecidos
+                                dest[#dest + 1] = item
+                            end
                         end
-                        if #ptsNaIlha > 0 then
-                            return q, ptsNaIlha
-                        end
-                        -- Guarda como fallback (bicho existe mas não nesta ilha)
-                        if not resultadoFallback then
-                            resultadoFallback = q
-                            ptsFallback = pts
-                        end
-                    else
-                        -- Sem ilha detectada: aceita qualquer bicho existente
-                        return q, pts
                     end
                 end
             end
         end
 
-        -- Fallback: retorna a melhor quest encontrada mesmo que não esteja na ilha atual
-        if resultadoFallback then
-            return resultadoFallback, ptsFallback
+        varrerVivos(workspace:FindFirstChild("Enemies"), vivosEx, vivosPa, false)
+
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        local es = wo and wo:FindFirstChild("EnemySpawns")
+        if es then
+            for _, o in ipairs(es:GetChildren()) do
+                local c = casa(nomeLimpo(o.Name))
+                if c and (o:IsA("BasePart") or o:IsA("Model")) then
+                    local p = posDe(o)
+                    if p then
+                        local dest = (c == 1) and spEx or spPa
+                        dest[#dest + 1] = p
+                    end
+                end
+            end
         end
 
-        return nil, nil
-    end
-
-    local function maisPerto(pts, ref)
-        local melhor, md = pts[1], math.huge
-        for _, p in ipairs(pts) do
-            local d = (p - ref).Magnitude
-            if d < md then md = d; melhor = p end
+        if comGuardados then
+            varrerVivos(ReplicatedStorage, rsEx, rsPa, true)
         end
-        return melhor
+
+        local vivos = (#vivosEx > 0) and vivosEx or vivosPa
+        local spawns = (#spEx > 0) and spEx or spPa
+        local guardados = (#rsEx > 0) and rsEx or rsPa
+        return vivos, spawns, guardados
     end
 
-    local function questAtiva()
-        local ok, vis = pcall(function() return player.PlayerGui.Main.Quest.Visible end)
-        return ok and vis == true
+    -- Escolhe a quest de maior LevelReq <= nível, dentro da faixa do mar atual.
+    -- Se houver empate de nível, fica com a mais perto de você.
+    local function escolherQuest(nivel)
+        local lista = carregarQuests()
+        if not lista then
+            return nil, "Tabela de quests do jogo não encontrada"
+        end
+        local mar = marAtual()
+        -- A lista está ordenada por nível. Pega a quest de maior LevelReq <= seu nível dentro da faixa do mar.
+        -- Se o seu nível passou da última quest do mar, continua na última (vale para qualquer nível e mar).
+        local melhorNivel, menorNivel, maiorNivelMar = nil, nil, nil
+        for _, q in ipairs(lista) do
+            if questNoMar(mar, q.nivel) then
+                if not menorNivel then menorNivel = q.nivel end
+                maiorNivelMar = q.nivel
+                if q.nivel <= nivel then melhorNivel = q.nivel end
+            end
+        end
+        if not melhorNivel then
+            return nil, "Nível " .. nivel .. " baixo demais para as quests deste mar (mínimo " .. tostring(menorNivel) .. ")"
+        end
+
+        local empate = {}
+        for _, q in ipairs(lista) do
+            if q.nivel == melhorNivel and questNoMar(mar, q.nivel) then empate[#empate + 1] = q end
+        end
+        local escolhida = empate[1]
+        if #empate > 1 then
+            local r = raiz()
+            if r then
+                local melhorD = math.huge
+                for _, q in ipairs(empate) do
+                    local vivos, spawns = acharAlvos(q.mob, false)
+                    local d = math.huge
+                    if #vivos > 0 then local _, dd = maisPerto(vivos, r.Position, "pos"); d = dd
+                    elseif #spawns > 0 then local _, dd = maisPerto(spawns, r.Position); d = dd end
+                    if d < melhorD then melhorD = d; escolhida = q end
+                end
+            end
+        end
+
+        local key = escolhida.nome .. "#" .. escolhida.idx
+        if State._ultQuest ~= key then
+            State._ultQuest = key
+            logFarm("Quest escolhida: " .. key .. " | Mob: " .. escolhida.mob .. " | LevelReq: " .. escolhida.nivel .. " | Nível: " .. nivel .. " | Mar: " .. tostring(mar), "INFO")
+            if melhorNivel == maiorNivelMar and nivel - melhorNivel >= 100 then
+                logFarm("Seu nível (" .. nivel .. ") passou das quests deste mar: farmando a última quest dele. Quests melhores ficam em outro mar.", "WARN")
+            end
+        end
+        return escolhida
+    end
+
+    -- ===== estado da quest na tela =====
+    -- Detecta a quest ativa tanto pela UI antiga (Main.Quest / TrackedQuestFrame)
+    -- quanto pelo HUD novo (Update 30): qualquer texto visível do jogo citando o mob.
+    local scanUiCache = {}
+    local function questTextoVisivelDe(alvo, qualquer, total)
+        local alvoL = alvo and string.lower(tostring(alvo)) or ""
+        if alvoL == "" and not qualquer then return nil end
+        local g = player:FindFirstChild("PlayerGui")
+        if not g then return nil end
+        local chave = (alvoL ~= "") and alvoL or ("*" .. tostring(total or ""))
+        local agora = os.clock()
+        local cache = scanUiCache[chave]
+        if cache and (agora - cache.t) < 0.4 then
+            return cache.txt
+        end
+        local function nossaGui(obj)
+            local p = obj
+            while p do
+                if p == gui then return true end
+                p = p.Parent
+            end
+            return false
+        end
+        local function visivel(obj)
+            local p = obj
+            while p and p ~= game do
+                if p:IsA("GuiObject") and p.Visible == false then return false end
+                if p:IsA("ScreenGui") and p.Enabled == false then return false end
+                p = p.Parent
+            end
+            return true
+        end
+        local achado = nil
+        for _, obj in ipairs(g:GetDescendants()) do
+            if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible ~= false then
+                local txt = obj.Text
+                if type(txt) == "string" and txt ~= "" then
+                    local txtL = string.lower(txt)
+                    local bate = (alvoL ~= "") and (string.find(txtL, alvoL, 1, true) ~= nil) or false
+                    if not bate and qualquer then
+                        -- Progresso "(atual/total)" é igual em qualquer idioma do Roblox.
+                        local atualHud, totalHud = string.match(txtL, "%(%s*(%d+)%s*/%s*(%d+)%s*%)")
+                        if atualHud and totalHud then
+                            -- Se há total de referência, outro total significa quest de outro nível/mob.
+                            if not total or tonumber(totalHud) == tonumber(total) then
+                                bate = true
+                            end
+                        else
+                            -- Fallback por verbos apenas se a UI não tiver o progresso numérico.
+                            bate = string.find(txtL, "defeat ", 1, true) ~= nil
+                                or string.find(txtL, "derrote ", 1, true) ~= nil
+                                or string.find(txtL, "elimine ", 1, true) ~= nil
+                        end
+                    end
+                    if bate and not nossaGui(obj) and visivel(obj) then
+                        achado = txt
+                        break
+                    end
+                end
+            end
+        end
+        scanUiCache[chave] = {t = agora, txt = achado}
+        return achado
+    end
+
+    -- Qualquer uma das telas de quest visível indica quest ativa.
+    -- Antes o TrackedQuestFrame era checado primeiro e retornava false cedo quando
+    -- existia mas estava desligado, mesmo com Main.Quest.Visible = true.
+    local function questAtiva(mob, total)
+        local g = player:FindFirstChild("PlayerGui")
+        if g then
+            local main = g:FindFirstChild("Main")
+            local q = main and main:FindFirstChild("Quest")
+            if q and q.Visible == true then return true end
+            local tq = g:FindFirstChild("TrackedQuestFrame")
+            if tq then
+                local fr = tq:FindFirstChild("Frame")
+                if tq.Enabled == true and (fr == nil or fr.Visible == true) then return true end
+            end
+        end
+        local alvo = mob or questMobAtual
+        local totalAlvo = total or questTotalAtual
+        if alvo and questTextoVisivelDe(alvo) then return true end
+        -- HUD em qualquer idioma: detecta primeiro pelo progresso "(0/8)" e depois por verbos conhecidos.
+        if questTextoVisivelDe(nil, true, totalAlvo) then return true end
+        return false
+    end
+
+    local function questTexto()
+        local g = player:FindFirstChild("PlayerGui")
+        if not g then return "" end
+        local tq = g:FindFirstChild("TrackedQuestFrame")
+        local fr = tq and tq:FindFirstChild("Frame")
+        if fr and fr.Visible then
+            local h = fr:FindFirstChild("header")
+            local t = h and h:FindFirstChild("textLabel")
+            if t then
+                local txt = t:IsA("TextLabel") and tostring(t.Text) or ""
+                if txt == "" then
+                    local interno = t:FindFirstChild("textLabel")
+                    if interno and interno:IsA("TextLabel") then txt = tostring(interno.Text) end
+                end
+                if txt ~= "" then return txt end
+            end
+        end
+        local ok, txt = pcall(function() return g.Main.Quest.Container.QuestTitle.Title.Text end)
+        if ok and txt and tostring(txt) ~= "" then return tostring(txt) end
+        if questMobAtual then
+            local novo = questTextoVisivelDe(questMobAtual)
+            if novo then return novo end
+        end
+        local geral = questTextoVisivelDe(nil, true, questTotalAtual)
+        if geral then return geral end
+        return ""
+    end
+
+    -- A quest ativa é a do mob pedido? (texto vazio = não dá para saber, aceita)
+    local function questDe(mob)
+        if not questAtiva() then
+            return questTextoVisivelDe(mob) ~= nil
+        end
+        local t = string.lower(questTexto())
+        if t == "" then return true end
+        if string.find(t, string.lower(mob), 1, true) ~= nil then return true end
+        return questTextoVisivelDe(mob) ~= nil
     end
 
     local function abandonarQuest()
         local rem = getCommF()
         if rem then pcall(function() rem:InvokeServer("AbandonQuest") end) end
         questIniciada = nil
+        questMobAtual = nil
+        questTotalAtual = nil
     end
 
     local function pedirQuest(q)
         local rem = getCommF()
         if not rem then return false end
-        pcall(function() rem:InvokeServer("StartQuest", q.nome, q.idx) end)
-        for _ = 1, 10 do
-            if questAtiva() then return true end
-            task.wait(0.1)
+        local key = q.nome .. "#" .. q.idx
+        local total = tonumber(q.qtd)
+        -- Só aceita quest já ativa sem StartQuest se foi este farm que a iniciou e ela confere.
+        if questIniciada == key and questDe(q.mob) then
+            questMobAtual = q.mob
+            questTotalAtual = total
+            return true
         end
-        return questAtiva()
+        if questAtiva() then
+            logFarm("Quest ativa diferente de " .. key .. "; abandonando antes de pedir...", "WARN")
+            pcall(function() rem:InvokeServer("AbandonQuest") end)
+            questMobAtual = nil
+            questTotalAtual = nil
+            -- Aguarda o HUD da quest antiga sumir para não confundir com a nova.
+            local limiteAntiga = os.clock() + 1.5
+            repeat
+                task.wait(0.1)
+            until not questAtiva() or os.clock() >= limiteAntiga
+        end
+        questTotalAtual = total
+        local ok, res = pcall(function() return rem:InvokeServer("StartQuest", q.nome, q.idx) end)
+        if ok then
+            logFarm("StartQuest " .. key .. " -> retorno=" .. tostring(res), "INFO")
+        else
+            logFarm("StartQuest falhou para " .. key .. ": " .. tostring(res), "WARN")
+        end
+        local fim = os.clock() + 3
+        repeat
+            -- Depois de abandonar qualquer quest anterior, qualquer HUD de quest visível é a recém-pedida
+            -- (inclusive traduzido, sem o nome em inglês do mob).
+            if questDe(q.mob) or questAtiva() then
+                questIniciada = key
+                questMobAtual = q.mob
+                questTotalAtual = total
+                return true
+            end
+            task.wait(0.25)
+        until os.clock() >= fim
+        questTotalAtual = nil
+        return false
     end
 
+    -- ===== NPCs de quest =====
+    -- Os NPCs ficam em workspace.NPCs; os que o jogo descarrega ficam em ReplicatedStorage.NPCs.
     local function listaNPCs()
-        local res = {}
-        local pasta = workspace:FindFirstChild("NPCs")
-        if not pasta then return res end
-        for _, m in ipairs(pasta:GetChildren()) do
-            if m:IsA("Model") then
-                local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
-                if r then res[#res + 1] = {nome = m.Name, pos = r.Position} end
+        local res, vistos, pastas = {}, {}, {}
+        local p1 = workspace:FindFirstChild("NPCs")
+        if p1 then pastas[#pastas + 1] = p1 end
+        local p2 = ReplicatedStorage:FindFirstChild("NPCs")
+        if p2 then pastas[#pastas + 1] = p2 end
+        for _, pasta in ipairs(pastas) do
+            for _, m in ipairs(pasta:GetChildren()) do
+                if m:IsA("Model") and not vistos[m.Name] then
+                    local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+                    if r then
+                        vistos[m.Name] = true
+                        res[#res + 1] = {nome = m.Name, pos = r.Position}
+                    end
+                end
             end
         end
         return res
     end
 
-    -- Filtra apenas NPCs que estão na ilha atual (dentro de 2000 studs da ilha)
-    local function listaNPCsDaIlha()
-        local ilha = detectarIlhaAtual()
-        if not ilha then return {} end
-        local centroIlha = nil
-        for _, il in ipairs(ILHAS_C1) do if il.nome == ilha then centroIlha = il.pos end end
-        if not centroIlha then for _, il in ipairs(ILHAS_C2) do if il.nome == ilha then centroIlha = il.pos end end end
-        if not centroIlha then for _, il in ipairs(ILHAS_C3) do if il.nome == ilha then centroIlha = il.pos end end end
-        if not centroIlha then return {} end
-        local todos = listaNPCs()
-        local naIlha = {}
-        for _, npc in ipairs(todos) do
-            if (npc.pos - centroIlha).Magnitude < 2000 then
-                table.insert(naIlha, npc)
-            end
+    -- Nome do NPC que dá a quest (dados da wiki do Blox Fruits, por LevelReq).
+    -- Isso evita sair testando NPCs aleatórios pelo mapa inteiro.
+    local GIVERS_POR_NIVEL = {
+        {0, 9, "Bandit Quest Giver"},
+        {10, 29, "Adventurer"},
+        {30, 59, "Pirate Adventurer"},
+        {60, 89, "Desert Adventurer"},
+        {90, 119, "Villager"},
+        {120, 149, "Marine"},
+        {150, 189, "Sky Adventurer"},
+        {190, 224, "Jail Keeper"},
+        {225, 249, "Head Jailer"},
+        {250, 299, "Colosseum Quest Giver"},
+        {300, 374, "The Mayor"},
+        {375, 449, "King Neptune"},
+        {450, 524, "Mole"},
+        {525, 624, "Sky Quest Giver 2"},
+        {625, 699, "Freezeburg Quest Giver"},
+        {700, 774, "Area 1 Quest Giver"},
+        {775, 874, "Area 2 Quest Giver"},
+        {875, 949, "Marine Quest Giver"},
+        {950, 999, "Graveyard Quest Giver"},
+        {1000, 1099, "Snow Quest Giver"},
+        {1100, 1174, "Ice Quest Giver"},
+        {1175, 1249, "Fire Quest Giver"},
+        {1250, 1299, "Rear Crew Quest Giver"},
+        {1300, 1349, "Front Crew Quest Giver"},
+        {1350, 1424, "Frost Quest Giver"},
+        {1425, 1499, "Forgotten Quest Giver"},
+        {1500, 1574, "Pirate Port Quest Giver"},
+        {1575, 1624, "Dragon Crew Quest Giver"},
+        {1625, 1699, "Hydra Town Quest Giver"},
+        {1700, 1774, "Marine Tree Quest Giver"},
+        {1775, 1824, "Turtle Adventure Quest Giver"},
+        {1825, 1899, "Deep Forest Quest Giver"},
+        {1900, 1974, "Deep Forest Area 2 Quest Giver"},
+        {1975, 2024, "Haunted Castle Quest Giver 1"},
+        {2025, 2074, "Haunted Castle Quest Giver 2"},
+        {2075, 2124, "Peanut Quest Giver"},
+        {2125, 2199, "Ice Cream Quest Giver"},
+        {2200, 2249, "Cake Quest Giver 1"},
+        {2250, 2299, "Cake Quest Giver 2"},
+        {2300, 2349, "Chocolate Quest Giver 1"},
+        {2350, 2399, "Chocolate Quest Giver 2"},
+        {2400, 2449, "Candy Cane Quest Giver"},
+        {2450, 2499, "Tiki Quest Giver 1"},
+        {2500, 2549, "Tiki Quest Giver 2"},
+        {2550, 2599, "Tiki Quest Giver 3"},
+        {2600, 2649, "Submerged Quest Giver 1"},
+        {2650, 2699, "Submerged Quest Giver 2"},
+        {2700, 2749, "Submerged Quest Giver 3"},
+    }
+
+    local function nomeGiverConhecido(nivel)
+        nivel = tonumber(nivel)
+        if not nivel then return nil end
+        for _, g in ipairs(GIVERS_POR_NIVEL) do
+            if nivel >= g[1] and nivel <= g[2] then return g[3] end
         end
-        return naIlha
+        return nil
     end
 
-    -- Pega a quest do NPC correto da ilha atual.
-    -- Fluxo: tenta cache -> tenta de onde está -> testa NPCs da ilha até a quest abrir.
-    -- Quando a quest é pega com sucesso, marca o NPC que funcionou.
-    local function pegarQuest(q, centro, meuId)
-        -- Se os mobs morreram entre escolherQuest e aqui, centro pode chegar nil:
-        -- usa a posição do jogador como referência para não dar erro na ordenação.
-        centro = centro or (raiz() and raiz().Position) or Vector3.new(0, 0, 0)
+    local function normalizarNPC(nome)
+        return string.lower((tostring(nome):gsub("^%s+", ""):gsub("%s+$", "")))
+    end
+
+    local function acharNPCNaLista(nome, npcs)
+        local alvo = normalizarNPC(nome)
+        for _, n in ipairs(npcs) do
+            if normalizarNPC(n.nome) == alvo then return n end
+        end
+        return nil
+    end
+
+    local function posVetor(v)
+        if typeof(v) == "Vector3" then return v end
+        if typeof(v) == "CFrame" then return v.Position end
+        return nil
+    end
+
+    -- Lista oficial do jogo (GuideModule.Data.NPCList): cada entrada tem NPCName,
+    -- Position e Levels (níveis das quests que aquele NPC oferece).
+    local function npcsDoGuide()
+        local ok, res = pcall(function()
+            local mod = ReplicatedStorage:FindFirstChild("GuideModule")
+            if not mod then return {} end
+            local GM = require(mod)
+            local lista = GM and GM.Data and GM.Data.NPCList
+            if type(lista) ~= "table" then return {} end
+            local out = {}
+            for _, v in pairs(lista) do
+                if type(v) == "table" then
+                    local nome = v.NPCName or v.Name
+                    local pos = posVetor(v.Position)
+                    if nome and pos then
+                        out[#out + 1] = {nome = tostring(nome), pos = pos, levels = v.Levels}
+                    end
+                end
+            end
+            return out
+        end)
+        return (ok and type(res) == "table") and res or {}
+    end
+
+    -- Pega a quest indo direto no NPC certo: cache -> tabela por nível -> GuideModule -> nome "Quest Giver".
+    local function pegarQuest(q, meuId)
         local key = q.nome .. "#" .. q.idx
         status("Pegando quest: " .. q.mob, COR_AMA)
-
-        -- Monta lista de candidatos: NPCs da ilha atual, ordenados pelo mais perto do jogador
-        local cands = listaNPCsDaIlha()
-        if #cands == 0 then cands = listaNPCs() end
-        table.sort(cands, function(a, b) return (a.pos - centro).Magnitude < (b.pos - centro).Magnitude end)
-
-        -- Tenta o NPC cacheado primeiro (se funcionar, economiza tempo)
-        local gp = giverCache[key]
-        if gp then
-            irPara(gp, meuId)
-            if not (ativo and idFarm == meuId) then return false end
-            if pedirQuest(q) then return true end
-            -- Cache falhou, remove e tenta outros NPCs
-            giverCache[key] = nil
+        local r = raiz()
+        local ref = r and r.Position or Vector3.zero
+        local npcs = listaNPCs()
+        local cands = {}
+        local function add(nome, pos, origem)
+            if not nome or not pos then return end
+            for _, c in ipairs(cands) do
+                if (c.pos - pos).Magnitude < 8 then return end
+            end
+            cands[#cands + 1] = {nome = nome, pos = pos, origem = origem}
         end
 
-        -- Percorre NPCs da ilha atual até conseguir pegar a quest
-        -- Em Blox Fruits você precisa estar PERTO do NPC para a quest funcionar
-        local maxTent = math.min(#cands, 20)
-        for i = 1, maxTent do
-            if not (ativo and idFarm == meuId) then return false end
-            local alvoPos = cands[i].pos + Vector3.new(0, 4, 0)
-            status("Indo ao NPC (" .. i .. "/" .. maxTent .. "): " .. cands[i].nome, COR_AMA)
-            irPara(alvoPos, meuId)
-            if not (ativo and idFarm == meuId) then return false end
-            -- Aguarda chegar perto do NPC antes de pedir quest
-            task.wait(0.3)
-            if pedirQuest(q) then
-                giverCache[key] = alvoPos
-                print("[Celestial] Auto Farm Level: quest " .. key .. " pega com o NPC '" .. cands[i].nome .. "' na ilha " .. (detectarIlhaAtual() or "?"))
-                return true
+        if giverCache[key] then
+            local gc = giverCache[key]
+            if type(gc) == "table" then add(gc.nome or "NPC da quest", gc.pos, "NPC guardado")
+            else add("NPC da quest", gc, "NPC guardado") end
+        end
+
+        local nomeConhecido = nomeGiverConhecido(q.nivel)
+        local npcConhecido = nomeConhecido and acharNPCNaLista(nomeConhecido, npcs)
+        if npcConhecido then
+            add(npcConhecido.nome, npcConhecido.pos, "tabela de NPCs")
+        end
+
+        for _, g in ipairs(npcsDoGuide()) do
+            if type(g.levels) == "table" then
+                local bate = false
+                for _, lv in pairs(g.levels) do
+                    if tonumber(lv) == tonumber(q.nivel) then bate = true; break end
+                end
+                if bate then
+                    local alvo = (nomeConhecido and normalizarNPC(g.nome) == normalizarNPC(nomeConhecido))
+                        and acharNPCNaLista(g.nome, npcs) or nil
+                    add(g.nome, (alvo and alvo.pos) or g.pos, "dados do jogo")
+                end
             end
         end
 
-        -- Se nenhum NPC da ilha funcionou, tenta de onde o jogador está (fallback)
-        status("Tentando quest de onde estou...", COR_AMA)
-        if pedirQuest(q) then
-            giverCache[key] = raiz() and raiz().Position or centro
-            return true
+        -- Fallback só para quests novas sem mapeamento: NPCs com "Quest Giver" no nome,
+        -- limitado aos 2 mais perto dos spawns do mob (nunca 12 NPCs aleatórios).
+        if #cands == 0 then
+            local _, spawns = acharAlvos(q.mob, false)
+            local centro = (#spawns > 0) and maisPerto(spawns, ref) or ref
+            local filtrados = {}
+            for _, n in ipairs(npcs) do
+                if string.find(normalizarNPC(n.nome), "quest giver", 1, true) then
+                    filtrados[#filtrados + 1] = n
+                end
+            end
+            table.sort(filtrados, function(a, b)
+                return (a.pos - centro).Magnitude < (b.pos - centro).Magnitude
+            end)
+            for i = 1, math.min(#filtrados, 2) do
+                add(filtrados[i].nome, filtrados[i].pos, "fallback Quest Giver")
+            end
         end
 
+        if #cands == 0 then
+            logFarm("Quest " .. key .. ": NPC da quest não localizado (nome esperado: " .. tostring(nomeConhecido) .. ")", "ERROR")
+            return false
+        end
+        logFarm("Quest " .. key .. " -> NPC '" .. cands[1].nome .. "' (" .. cands[1].origem .. ") | " .. #cands .. " candidato(s) direto(s)", "INFO")
+
+        -- Vai até o NPC, segura a posição e pede a quest.
+        -- Devolve true (pegou), false (esse NPC não deu a quest) ou nil (farm foi parado).
+        local function irEPedir(c)
+            if not (ativo and idFarm == meuId) then return nil end
+            local alvoPos = c.pos
+            status("Indo ao NPC da quest: " .. c.nome, COR_AMA)
+            irPara(alvoPos, meuId)
+            if not (ativo and idFarm == meuId) then posVoo = nil; return nil end
+            pcall(function()
+                local rc = raiz()
+                if rc and (rc.Position - alvoPos).Magnitude > 2 then rc.CFrame = CFrame.new(alvoPos) end
+            end)
+            posVoo = alvoPos
+            local fimEspera = os.clock() + 2
+            repeat
+                if not (ativo and idFarm == meuId) then posVoo = nil; return nil end
+                local rc = raiz()
+                if rc and (rc.Position - alvoPos).Magnitude > 3 then
+                    pcall(function() rc.CFrame = CFrame.new(alvoPos) end)
+                end
+                task.wait(0.2)
+            until os.clock() >= fimEspera
+            if pedirQuest(q) then
+                giverCache[key] = {nome = c.nome, pos = c.pos}
+                logFarm("Quest " .. key .. " pega com '" .. c.nome .. "'", "INFO")
+                return true
+            end
+            posVoo = nil
+            return false
+        end
+
+        for _, c in ipairs(cands) do
+            local res = irEPedir(c)
+            if res == nil then return false end
+            if res then return true end
+        end
+
+        -- Última chance: NPCs "Quest Giver" mais perto dos spawns do mob que ainda não foram testados
+        local _, spawns2 = acharAlvos(q.mob, false)
+        local centro2 = (#spawns2 > 0) and maisPerto(spawns2, ref) or ref
+        local extras = {}
+        for _, n in ipairs(npcs) do
+            if string.find(normalizarNPC(n.nome), "quest giver", 1, true) then
+                local repetido = false
+                for _, c in ipairs(cands) do
+                    if (c.pos - n.pos).Magnitude < 8 then repetido = true; break end
+                end
+                if not repetido then extras[#extras + 1] = n end
+            end
+        end
+        table.sort(extras, function(x, y) return (x.pos - centro2).Magnitude < (y.pos - centro2).Magnitude end)
+        for i = 1, math.min(#extras, 2) do
+            local res = irEPedir(extras[i])
+            if res == nil then return false end
+            if res then return true end
+        end
+        logFarm("Falha ao pegar a quest " .. key .. " | questAtiva=" .. tostring(questAtiva()) .. " | texto='" .. questTexto() .. "'", "ERROR")
         return false
     end
 
@@ -12293,99 +12739,323 @@ end
         return true
     end
 
-    local function farmar(q, centro, meuId)
-        local hover = centro + Vector3.new(0, ALTURA_FARM, 0)
-        status("Indo para os " .. q.mob .. "...", COR_AMA)
-        irPara(hover, meuId)
-        if not (ativo and idFarm == meuId) then return end
-        posVoo = hover
+    -- Diagnóstico: mostra o que o jogo realmente tem nas pastas (no máx. 1x a cada 20s)
+    local function diagnostico(mob)
+        if (tick() - (State._diagT or 0)) < 20 then return end
+        State._diagT = tick()
+        local function amostra(pasta)
+            if not pasta then return "pasta NÃO existe" end
+            local c = pasta:GetChildren()
+            local nomes = {}
+            for i = 1, math.min(8, #c) do nomes[#nomes + 1] = c[i].ClassName .. ":" .. c[i].Name end
+            return #c .. " itens [" .. table.concat(nomes, " | ") .. "]"
+        end
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        logFarm("DIAG mob '" .. mob .. "' | PlaceId=" .. tostring(game.PlaceId) .. " | EnemySpawns: " .. amostra(wo and wo:FindFirstChild("EnemySpawns")), "WARN")
+        logFarm("DIAG Enemies: " .. amostra(workspace:FindFirstChild("Enemies")), "WARN")
+    end
+
+    -- ===== KILL AURA DO AUTO FARM LEVEL =====
+    -- O ataque faz parte do farm: uma thread própria equipa o estilo/arma escolhido em "Seleção de Combate"
+    -- (_G.TipoArma: Melee, Sword, Blox Fruit ou Gun) e ataca só o mob da quest (filtroAtaque).
+    local filtroAtaque = nil
+    local function iniciarAtaque(meuId)
+        task.spawn(function()
+            while ativo and Hub.vivo and idFarm == meuId do
+                local f = filtroAtaque
+                if f then
+                    local ok, temArma = pcall(equiparEAtacar, f)
+                    State._semArma = not (ok and temArma)
+                else
+                    State._semArma = false
+                end
+                task.wait(0.08)  -- ataque um pouco mais rápido (antes 0.1)
+            end
+        end)
+    end
+
+    local function modeloVivo(m)
+        if not m or not m.Parent then return false end
+        local h = m:FindFirstChildOfClass("Humanoid")
+        return h ~= nil and h.Health > 0
+    end
+
+    -- "(3/8)" no texto da quest -> 3, 8
+    local function progressoQuest()
+        local a, b = string.match(questTexto(), "%(%s*(%d+)%s*/%s*(%d+)%s*%)")
+        if a then return tonumber(a), tonumber(b) end
+        return nil
+    end
+
+    -- ===== Ilha Submersa (Sea 3, nível 2600+): mesmo caminho do script de exemplo =====
+    local ILHA_SUBMERSA = Vector3.new(10533.28, 0, 9940.48)
+    local function naIlhaSubmersa()
+        local r = raiz()
+        if not r then return false end
+        if r.Position.Y < -1000 then return true end
+        return (Vector3.new(r.Position.X, 0, r.Position.Z) - ILHA_SUBMERSA).Magnitude < 4500
+    end
+    local function irParaIlhaSubmersa(meuId)
+        status("Indo para a Ilha Submersa...", COR_AMA)
+        local ponto = Vector3.new(-16269.7041, 25.2288494, 1373.65955)
+        for _ = 1, 20 do
+            if not (ativo and idFarm == meuId) then return false end
+            irPara(ponto, meuId)
+            local rr = raiz()
+            if rr and (rr.Position - ponto).Magnitude <= 8 then break end
+            task.wait(0.1)
+        end
+        task.wait(1)
+        pcall(function()
+            local mods = ReplicatedStorage:FindFirstChild("Modules")
+            local net = mods and mods:FindFirstChild("Net")
+            local rf = net and net:FindFirstChild("RF/SubmarineWorkerSpeak")
+            if rf then rf:InvokeServer("TravelToSubmergedIsland") end
+        end)
+        local ini = tick()
+        while tick() - ini < 15 do
+            task.wait(0.5)
+            if not (ativo and idFarm == meuId) then return false end
+            if naIlhaSubmersa() then break end
+        end
+        task.wait(2)
+        return naIlhaSubmersa()
+    end
+
+    local function farmar(q, meuId)
         local alvoN = nomeLimpo(q.mob)
         local filtro = function(m) return nomeLimpo(m.Name) == alvoN end
-        shared.CelestialBringAncora = hover - Vector3.new(0, DESCE_BICHO, 0)
-        shared.CelestialBringFiltro = filtro
-        if shared.CelestialBringMobLigar then
-            if bringAntes == nil then bringAntes = (shared.CelestialBringMob == true) end
-            shared.CelestialBringMobLigar(true)
-        end
         local nivelInicio = nivelAtual()
-        local bichosMortos = 0
+        local ancora, alvoModelo = nil, nil     -- ancora: ponto de hover do grupo (Bring Mob ligado)
+        local spawnsLista, idxSpawn, chegouEm = nil, 1, nil
+        local bringFalhouAte, semAlcanceDesde = 0, nil
+        local ultProg, ultMudanca = nil, tick()
+        local iteracoes = 0
+        local alvoTravado, alvoVidaAnterior, alvoSemDanoDesde = nil, nil, nil  -- "arma bugou": monitora a vida do NPC atacado
+        local TEMPO_SEM_DANO = 5                          -- segundos sem a vida diminuir (sendo atacado) até usar Kill Aura automático
+        filtroAtaque = filtro
+        shared.CelestialBringFiltro = filtro
+        -- Remove da tela NPCs com vida 0 que sobraram: o modelo morto não some sozinho e a quest não o conta.
+        local ultimaLimpezaMorta = 0
+        local function limparMobsMortos()
+            if (tick() - ultimaLimpezaMorta) < 0.5 then return end
+            ultimaLimpezaMorta = tick()
+            local enemies = workspace:FindFirstChild("Enemies")
+            if not enemies then return end
+            for _, m in ipairs(enemies:GetChildren()) do
+                local hum = m:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health <= 0 then
+                    pcall(function() m:Destroy() end)
+                end
+            end
+        end
+        logFarm("Farmando " .. q.mob .. " (nível " .. nivelInicio .. ") | Bring Mob: " .. ((shared.CelestialBringMob == true) and "ligado" or "desligado"), "INFO")
+
         while ativo and Hub.vivo and idFarm == meuId do
-            if not questAtiva() then break end -- quest completada (todos bichos mortos)
-            if nivelAtual() ~= nivelInicio then break end -- subiu de nível: recalcula a quest
+            iteracoes = iteracoes + 1
+            limparMobsMortos()  -- remove da tela NPCs com vida 0
+            if not questAtiva() then
+                logFarm("Quest concluída, voltando ao loop principal", "INFO")
+                questIniciada = nil
+                questMobAtual = nil
+                questTotalAtual = nil
+                break
+            end
+            if nivelAtual() ~= nivelInicio then
+                logFarm("Subiu de nível! (" .. nivelInicio .. " -> " .. nivelAtual() .. ")", "INFO")
+                break
+            end
             local r, hum = raiz()
-            if not r or not hum or hum.Health <= 0 then break end
-            local temArma = equiparEAtacar(filtro)
-            if temArma then
-                status("Farmando " .. q.mob .. " (Lv " .. nivelInicio .. ")", COR_BOLINHA_VERDE)
+            if not r or not hum or hum.Health <= 0 then
+                logFarm("Personagem morto, saindo do farm", "WARN")
+                break
+            end
+
+            -- Sem progresso na quest por 60s: abandona e pega de novo (destrava qualquer situação estranha)
+            local prog = progressoQuest()
+            if prog ~= nil then
+                if prog ~= ultProg then
+                    ultProg, ultMudanca = prog, tick()
+                elseif tick() - ultMudanca > 60 then
+                    logFarm("Sem progresso na quest há 60s; reiniciando a quest", "WARN")
+                    abandonarQuest()
+                    break
+                end
+            end
+
+            -- Bring Mob segue o toggle da aba MULTI FARM (ligado: puxa tudo para um ponto; desligado: um por vez)
+            local usarBring = (shared.CelestialBringMob == true) and tick() >= bringFalhouAte
+            local vivos, spawns = acharAlvos(q.mob, false)
+            if #vivos > 0 then
+                spawnsLista, chegouEm = nil, nil
+                if usarBring then
+                    alvoModelo = nil
+                    shared.CelestialBringFiltro = filtro
+                    -- mantém o hover enquanto ainda houver mob perto do ponto (eles são puxados para baixo dele)
+                    local manter = false
+                    if ancora then
+                        for _, v in ipairs(vivos) do
+                            if (v.pos - ancora).Magnitude < 250 then manter = true; break end
+                        end
+                    end
+                    if not manter then
+                        local alvo = maisPerto(vivos, r.Position, "pos")
+                        ancora = alvo.pos + Vector3.new(0, alturaSobreMob(), 0)
+                        status("Indo para os " .. q.mob .. "...", COR_AMA)
+                        irPara(ancora, meuId)
+                        if not (ativo and idFarm == meuId) then break end
+                        -- Os mobs são travados na posição do mob escolhido; você fica logo acima.
+                        shared.CelestialBringAncora = alvo.pos
+                        semAlcanceDesde = nil
+                    end
+                    posVoo = ancora
+                else
+                    -- Bring Mob desligado: passa por cima de cada mob e mata um de cada vez
+                    ancora = nil
+                    shared.CelestialBringAncora = nil
+                    if not modeloVivo(alvoModelo) then
+                        local alvo = maisPerto(vivos, r.Position, "pos")
+                        alvoModelo = alvo.modelo
+                    end
+                    local rp = alvoModelo:FindFirstChild("HumanoidRootPart") or alvoModelo.PrimaryPart
+                    local posAlvo = rp and rp.Position or r.Position
+                    local hover = posAlvo + Vector3.new(0, alturaSobreMob(), 0)
+                    if (r.Position - hover).Magnitude > 60 then
+                        status("Indo para os " .. q.mob .. "...", COR_AMA)
+                        irPara(hover, meuId)
+                        if not (ativo and idFarm == meuId) then break end
+                    end
+                    posVoo = hover
+                end
+
+                -- "arma bugou": monitora a VIDA do NPC que está sendo atacado. Se a arma está golpeando
+                -- mas a vida não diminui por TEMPO_SEM_DANO segundos, finaliza com morte instantânea
+                -- (Kill Aura automático). A arma continua sendo o método principal de matar.
+                local maisPertoAgora, dPertoAgora = maisPerto(vivos, r.Position, "pos")
+                if maisPertoAgora and dPertoAgora <= 100 and modeloVivo(maisPertoAgora.modelo) then
+                    local humAlvo = maisPertoAgora.modelo:FindFirstChildOfClass("Humanoid")
+                    if humAlvo and humAlvo.Health > 0 then
+                        if alvoTravado == maisPertoAgora.modelo then
+                            if humAlvo.Health < alvoVidaAnterior then
+                                -- arma causando dano: atualiza a vida de referência e reinicia a contagem
+                                alvoVidaAnterior = humAlvo.Health
+                                alvoSemDanoDesde = tick()
+                            elseif (tick() - alvoSemDanoDesde) > TEMPO_SEM_DANO then
+                                -- vida parada mesmo sendo atacado: arma bugou -> Kill Aura automático
+                                logFarm("Golpe da arma não está diminuindo a vida de " .. q.mob .. "; finalizando com Kill Aura automático.", "WARN")
+                                pcall(function()
+                                    if sethiddenproperty then pcall(sethiddenproperty, player, "SimulationRadius", math.huge) end
+                                end)
+                                humAlvo.Health = 0
+                                local parteT = maisPertoAgora.modelo:FindFirstChild("HumanoidRootPart")
+                                if parteT then parteT.CanCollide = false end
+                                maisPertoAgora.modelo:BreakJoints()
+                                alvoTravado = nil
+                            end
+                        else
+                            -- alvo novo: começa a monitorar a vida dele
+                            alvoTravado = maisPertoAgora.modelo
+                            alvoVidaAnterior = humAlvo.Health
+                            alvoSemDanoDesde = tick()
+                        end
+                    end
+                end
+
+                -- distância até o mob vivo mais perto (o ataque só alcança 100 studs)
+                local dMin = math.huge
+                local rAtual = raiz()
+                if rAtual then
+                    for _, v in ipairs(vivos) do
+                        local d = (v.pos - rAtual.Position).Magnitude
+                        if d < dMin then dMin = d end
+                    end
+                end
+                if usarBring then
+                    if dMin > 95 then
+                        semAlcanceDesde = semAlcanceDesde or tick()
+                        if ancora and (tick() - semAlcanceDesde) > 4 then
+                            logFarm("Bring Mob ligado, mas nenhum mob chegou ao alcance (mais perto a " .. math.floor(dMin) .. " studs). Atacando um por vez por 20s.", "WARN")
+                            bringFalhouAte = tick() + 20
+                            ancora = nil
+                            shared.CelestialBringAncora = nil
+                            semAlcanceDesde = nil
+                        end
+                    else
+                        semAlcanceDesde = nil
+                    end
+                end
+                if tick() - (State._diagFarm or 0) > 5 then
+                    State._diagFarm = tick()
+                    logFarm("FARM vivos=" .. #vivos .. " | mais perto=" .. (dMin == math.huge and "?" or tostring(math.floor(dMin))) .. " studs | BringMob=" .. tostring(shared.CelestialBringMob) .. " | modo=" .. (usarBring and "bring" or "individual") .. " | arma=" .. tostring(_G.TipoArma) .. " | progresso=" .. tostring(prog), "DEBUG")
+                end
+                if State._semArma then
+                    status("Selecione o estilo/arma em Seleção de Combate (aba MULTI FARM)", COR_ALERTA)
+                else
+                    status("Farmando " .. q.mob .. " (Lv " .. nivelInicio .. ")", COR_BOLINHA_VERDE)
+                end
             else
-                status("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", COR_ALERTA)
+                -- Nenhum mob vivo carregado: vai ao ponto de spawn e espera eles aparecerem
+                alvoModelo = nil
+                ancora = nil
+                alvoTravado = nil
+                shared.CelestialBringAncora = nil
+                posVoo = nil
+                local destino = nil
+                if #spawns > 0 then
+                    if not spawnsLista or #spawnsLista ~= #spawns then
+                        spawnsLista = spawns
+                        table.sort(spawnsLista, function(a, b) return (a - r.Position).Magnitude < (b - r.Position).Magnitude end)
+                        idxSpawn = 1
+                    end
+                    destino = spawnsLista[idxSpawn]
+                else
+                    local _, _, guardados = acharAlvos(q.mob, true)
+                    if #guardados > 0 then destino = maisPerto(guardados, r.Position) end
+                end
+                if destino then
+                    local hover = destino + Vector3.new(0, ALTURA_SPAWN, 0)
+                    status("Indo ao spawn de " .. q.mob .. "...", COR_AMA)
+                    irPara(hover, meuId)
+                    if not (ativo and idFarm == meuId) then break end
+                    posVoo = hover
+                    if not chegouEm then chegouEm = tick() end
+                    -- sem mob aparecendo por 6s neste ponto: tenta o próximo spawn
+                    if spawnsLista and (tick() - chegouEm) > 6 then
+                        idxSpawn = idxSpawn % #spawnsLista + 1
+                        chegouEm = nil
+                    end
+                else
+                    status("Nenhum spawn de " .. q.mob .. " encontrado...", COR_ALERTA)
+                    diagnostico(q.mob)
+                    task.wait(1)
+                end
             end
             task.wait(0.1)
         end
-        posVoo = nil
-        -- Quando sai do loop, a quest foi completada (não mais ativa) ou o jogador mudou de nível
-        -- Volta para o loop principal pegar outra quest
-    end
 
-    local function loopPrincipal(meuId)
-        while ativo and Hub.vivo and idFarm == meuId do
-            local ok, err = pcall(function()
-                local r, hum = raiz()
-                if not r or not hum or hum.Health <= 0 then
-                    status("Aguardando renascer...", COR_AMA)
-                    task.wait(1)
-                    return
-                end
-                -- Re-detecta ilha a cada ciclo (jogador pode ter mudado de ilha)
-                limparCacheIlha()
-                local q, pts = escolherQuest(nivelAtual())
-                if not q then
-                    status("Nenhuma quest encontrada na ilha. Retentando...", COR_ALERTA)
-                    task.wait(2)
-                    -- Sai do callback do pcall; o while loop continua naturalmente
-                    return
-                end
-                local centro = maisPerto(pts, r.Position)
-                local key = q.nome .. "#" .. q.idx
-                if questAtiva() and questIniciada ~= key then
-                    abandonarQuest()
-                    task.wait(0.4)
-                end
-                if not questAtiva() then
-                    if not pegarQuest(q, centro, meuId) then
-                        if ativo and idFarm == meuId then
-                            status("Não consegui pegar a quest. Retentando...", COR_ALERTA)
-                            task.wait(1.5)
-                        end
-                        -- Sai do callback do pcall; o while loop continua naturalmente
-                        return
-                    end
-                    questIniciada = key
-                end
-                if not (ativo and idFarm == meuId) then return end
-                farmar(q, centro, meuId)
-                -- Após farmar, a quest deve estar completada (não ativa).
-                -- O loop volta ao início e pega outra quest automaticamente.
-            end)
-            if not ok then
-                warn("[Celestial] Auto Farm Level:", err)
-                task.wait(1)
-            end
-        end
+        posVoo = nil
+        filtroAtaque = nil
+        shared.CelestialBringAncora = nil
+        -- Entre uma quest e outra o Bring Mob não puxa nada (filtro que não casa com ninguém);
+        -- o próximo farmar coloca o filtro certo. O toggle do usuário não é alterado.
+        shared.CelestialBringFiltro = function() return false end
+        -- Solta os bichos travados deste farmar para não deixar NPC congelado/imortal.
+        if shared.CelestialBringSoltar then pcall(shared.CelestialBringSoltar) end
+        logFarm("Farmar finalizado para " .. q.mob .. " | iterações: " .. iteracoes, "INFO")
     end
 
     local function parar()
         ativo = false
+        shared.CelestialFarmLevelAtivo = false
         idFarm = idFarm + 1
         posVoo = nil
         if tweenAtual then pcall(function() tweenAtual:Cancel() end); tweenAtual = nil end
         if vooConn then vooConn:Disconnect(); vooConn = nil end
+        filtroAtaque = nil
         shared.CelestialBringAncora = nil
         shared.CelestialBringFiltro = nil
-        if bringAntes ~= nil and not bringAntes and shared.CelestialBringMobLigar then
-            shared.CelestialBringMobLigar(false)
-        end
-        bringAntes = nil
+        -- Solta os bichos travados para não deixar NPC congelado/imortal ao parar.
+        if shared.CelestialBringSoltar then pcall(shared.CelestialBringSoltar) end
         -- desce até o chão para não ficar parado a 100 studs de altura
         pcall(function()
             local r = raiz()
@@ -12404,36 +13074,60 @@ local loopPrincipalRoteiro
 
 -- StartLevel: inicia o Auto Farm Level
 function State.StartLevel()
-    if State.running then return end
+    if State.running then
+        logFarm("StartLevel chamado mas já está rodando", "WARN")
+        return
+    end
+    logFarm("StartLevel chamado - iniciando Auto Farm Level", "INFO")
     State.running = true
+    shared.CelestialFarmLevelAtivo = true
     ativo = true
     idFarm = idFarm + 1
     local meuId = idFarm
     ligarNoclip()
     ligarVoo()
+    
+    -- Bring Mob segue o toggle da aba MULTI FARM (o farm não liga nem desliga). Até a 1ª quest, não puxa nada.
+    shared.CelestialBringFiltro = function() return false end
+    logFarm("Bring Mob: " .. ((shared.CelestialBringMob == true) and "LIGADO (puxa os mobs para um ponto e ataca)" or "DESLIGADO (mata um mob de cada vez)") .. " - altere no toggle da aba MULTI FARM", "INFO")
+    logFarm("Arma/estilo: " .. tostring(_G.TipoArma or "nenhum selecionado") .. " (Seleção de Combate, aba MULTI FARM)", "INFO")
+
+    -- O Kill Aura agora faz parte do Auto Farm Level: para o loop manual (sem filtro) e usa o ataque do próprio farm
+    if shared.CelestialPararAuraLoop then pcall(shared.CelestialPararAuraLoop) end
+    iniciarAtaque(meuId)
+
     -- Usa acesso direto ao invés de chamar função local (evita erro de ordem de definição)
     local PlayerData = player:FindFirstChild("Data")
     State.currentLevel = PlayerData and PlayerData:FindFirstChild("Level") and tonumber(PlayerData.Level.Value) or 1
     State.errors = 0
     State.lastQuest = nil
+    logFarm("Estado inicial: nível " .. State.currentLevel .. " | meuId: " .. meuId .. " | AutoBringMob: " .. tostring(State.autoBringMob), "INFO")
     -- Inicia loop principal em thread separada
     task.spawn(function()
+        logFarm("Thread do loopPrincipalRoteiro iniciada", "DEBUG")
         local ok, err = pcall(loopPrincipalRoteiro, State.currentLevel, meuId)
         if not ok then
+            logFarm("Erro na thread do loopPrincipalRoteiro: " .. tostring(err), "ERROR")
             warn("[Celestial] Auto Farm Level:", err)
             status("Erro: " .. tostring(err), COR_ALERTA)
             State.running = false
+            shared.CelestialFarmLevelAtivo = false
         end
     end)
 end
 
 -- Stop: para o Auto Farm
 function State.Stop()
+    logFarm("Stop chamado - parando Auto Farm Level", "INFO")
     State.running = false
     ativo = false
     -- Chama a função parar (limpa voo, tween, noclip, bring e desce ao chão)
     pcall(parar)
 end
+Hub.aoEncerrar(function()
+    State.running = false
+    pcall(parar)
+end)
 
 -- IsRunning: verifica se farm está ativo
 function State.IsRunning()
@@ -12447,8 +13141,8 @@ function State.OnStatus(cb)
         table.insert(statusCallbacks, cb)
     end
 end
--- Dispara callbacks de status
-local function fireStatusCallbacks(txt, cor)
+-- Dispara callbacks de status (atribui a variável local antecipada no bloco do Auto Farm Level)
+fireStatusCallbacks = function(txt, cor)
     for _, cb in ipairs(statusCallbacks) do
         pcall(cb, txt, cor)
     end
@@ -12471,85 +13165,80 @@ function State.StartBoss(bossName)
     return true
 end
 
--- Loop principal do roteiro (0.1s tick centralizado)
+-- Loop principal do Auto Farm Level (refeito)
 function loopPrincipalRoteiro(nivelInicio, meuId)
-    local errosSemProgresso = 0
+    local falhas = 0
+    logFarm("Auto Farm Level iniciado | mar " .. tostring(marAtual()) .. " | PlaceId " .. tostring(game.PlaceId) .. " | nível " .. tostring(nivelAtual()), "INFO")
     while State.running and idFarm == meuId do
-        task.wait(0.1) -- Tick central de 0.1s do roteiro
-
-        if not State.running or idFarm ~= meuId then break end
-
-        local r, hum = raiz()
-        if not r or not hum or hum.Health <= 0 then
-            status("Aguardando renascer...", COR_ALERTA)
-            task.wait(1)
-            continue
-        end
-
-        -- Detecta ilha a cada ciclo
-        limparCacheIlha()
-        local ilha = detectarIlhaAtual()
-        if not ilha then
-            State.errors = State.errors + 1
-            if State.errors >= _G.AutoFarmConfig.MaxErrors then
-                status("Máximo de erros atingido", COR_ALERTA)
-                State.running = false
+        task.wait(0.1)
+        local ok, err = pcall(function()
+            local r, hum = raiz()
+            if not r or not hum or hum.Health <= 0 then
+                posVoo = nil
+                status("Aguardando renascer...", COR_ALERTA)
+                task.wait(1)
                 return
             end
-            task.wait(2)
-            continue
-        end
-        State.errors = 0 -- Resetou erros quando consegue detectar ilha
 
-        -- Escolhe quest
-        local q, err = escolherQuest(nivelInicio or State.currentLevel)
-        if not q then
-            task.wait(1)
-            continue
-        end
+            local nivel = nivelAtual()
+            -- Sea 3 a partir do nível 2600: as quests ficam na Ilha Submersa
+            if marAtual() == 3 and nivel >= 2600 and not naIlhaSubmersa() then
+                if not irParaIlhaSubmersa(meuId) then
+                    status("Não consegui chegar à Ilha Submersa. Retentando...", COR_ALERTA)
+                    task.wait(2)
+                end
+                return
+            end
+            local q, motivo = escolherQuest(nivel)
+            if not q then
+                status(tostring(motivo or "Nenhuma quest encontrada"), COR_ALERTA)
+                task.wait(2)
+                return
+            end
+            local key = q.nome .. "#" .. q.idx
 
-        -- Se já tiver quest iniciada e for a mesma, só farmar
-        if questIniciada and questIniciada ~= (q.nome .. "#" .. q.idx) then
-            abandonarQuest()
-            task.wait(0.4)
-        end
+            -- Só mantém quest ativa se foi este farm que a iniciou para a quest escolhida.
+            -- Qualquer quest pré-existente (inclusive de outro nível e/ou em outro idioma) é abandonada.
+            local ativaAgora = questAtiva()
+            if ativaAgora and questIniciada ~= key then
+                if questIniciada ~= nil then
+                    logFarm("Trocando de quest (" .. questIniciada .. " -> " .. key .. "), abandonando a atual...", "INFO")
+                else
+                    logFarm("Quest ativa de outro nível/desconhecida; abandonando antes de pegar " .. key .. "...", "INFO")
+                end
+                abandonarQuest()
+                task.wait(0.5)
+                local limiteTroca = os.clock() + 1.5
+                while questAtiva() and os.clock() < limiteTroca do task.wait(0.1) end
+            elseif not ativaAgora then
+                questIniciada = nil
+                questMobAtual = nil
+                questTotalAtual = nil
+            end
 
-        if not questAtiva() then
-            if not pegarQuest(q, maisPerto(acharPontos(q.mob), r.Position), meuId) then
-                State.errors = State.errors + 1
-                if State.errors >= _G.AutoFarmConfig.MaxErrors then
-                    status("Não consegui pegar a quest. Parando.", COR_ALERTA)
-                    State.running = false
+            if questIniciada ~= key or not questAtiva() then
+                if not pegarQuest(q, meuId) then
+                    falhas = falhas + 1
+                    State.errors = falhas
+                    status("Não consegui pegar a quest (" .. falhas .. "). Retentando...", COR_ALERTA)
+                    task.wait(2)
                     return
                 end
-                task.wait(1.5)
-                continue
+                falhas = 0
+                State.errors = 0
             end
-            questIniciada = q.nome .. "#" .. q.idx
-        end
 
-        -- Farm com controle de erros
-        errosSemProgresso = errosSemProgresso + 1
-        farmar(q, maisPerto(acharPontos(q.mob), r.Position), meuId)
-
-        -- Se subir de nível, continua e pega nova quest automaticamente
-        local nv = nivelAtual()
-        if nv ~= nivelInicio then
-            nivelInicio = nv
-            status("Subiu de nível! Nova quest automática.", COR_BOLINHA_VERDE)
-        end
-
-        -- Limite de erros consecutivos
-        if errosSemProgresso > 300 then -- 300 * 0.1s = 30s sem progresso
-            State.errors = State.errors + 1
-            errosSemProgresso = 0
-            if State.errors >= _G.AutoFarmConfig.MaxErrors then
-                status("Sem progresso por 30s. Parando.", COR_ALERTA)
-                State.running = false
-                return
-            end
+            if not (State.running and idFarm == meuId) then return end
+            State.lastQuest = key
+            farmar(q, meuId)
+        end)
+        if not ok then
+            logFarm("Erro no loop principal: " .. tostring(err), "ERROR")
+            warn("[Celestial] Auto Farm Level:", err)
+            task.wait(1)
         end
     end
+    logFarm("loopPrincipalRoteiro finalizado", "INFO")
 end
 
 
@@ -12560,6 +13249,11 @@ end
         TweenService:Create(farmBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
         if farmCircle then TweenService:Create(farmCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
         if ligar then
+            -- Exclusão mútua: desliga Auto Farm Osso se estiver ativo
+            if shared.CelestialAutoFarmOssoAtivo and shared.CelestialFarmOssoBridge then
+                pcall(shared.CelestialFarmOssoBridge.Parar)
+                logFarm("Auto Farm Osso desligado (exclusão mútua com Auto Farm Level)", "WARN")
+            end
             -- Usa o novo API State.StartLevel (regras do roteiro)
             State.StartLevel()
             status("Auto Farm Level iniciado", COR_BOLINHA_VERDE)
@@ -12569,6 +13263,19 @@ end
             status("Auto Farm Level parado", COR_TEXTO_SUB)
         end
     end)
+
+    -- Ponte para o bloco do Auto Farm Osso (State/ativo/idFarm são locais deste bloco)
+    shared.CelestialFarmLevelBridge = {
+        State = State,
+        Parar = function()
+            State.Stop()
+            idFarm = idFarm + 1
+            pcall(function()
+                farmBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+                if farmCircle then farmCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+            end)
+        end,
+    }
 end
 -- ===================== FIM AUTO FARM LEVEL =====================
 
@@ -12597,6 +13304,20 @@ do
     -- 100 studs, então dá para atacar de cima sem tomar dano dos mobs)
     local ALTURA_OSSO = 10
 
+    -- Log helper para Auto Farm Osso
+    local function logOsso(msg, level)
+        level = level or "INFO"
+        local timestamp = os.date("[%H:%M:%S]")
+        local prefix = "[Celestial Hub] [AutoFarmOsso] [" .. level .. "]"
+        print(timestamp .. " " .. prefix .. " " .. msg)
+    end
+
+    local function statusOsso(txt, cor)
+        ossoStatus.Text = txt
+        ossoStatus.TextColor3 = cor or COR_BOLINHA_VERDE
+        logOsso(txt, cor == COR_ALERTA and "WARN" or "INFO")
+    end
+
     local function ligarNoclipOsso()
         if noclipOsso then return end
         noclipOsso = RunService.Stepped:Connect(function()
@@ -12624,12 +13345,120 @@ do
         return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
     end
 
+    -- ===== Adaptado do "Farming Bone" do EXEMPLO SCRIPT OK.txt =====
+    -- O Castelo Assombrado (mobs de osso) fica no Sea 3; os CFrames fixos do
+    -- exemplo só valem lá. Fora do Sea 3 o farm continua procurando mobs, mas
+    -- não teleporta para coordenadas de outro mar.
+    local function emSea3Osso()
+        local id = game.PlaceId
+        return id == 7449423635 or id == 100117331123089
+    end
+
+    -- NPC de quest do Castelo Assombrado (StartQuest HauntedQuest2/1 no exemplo)
+    local CF_QUEST_OSSO = CFrame.new(-9516.99316, 172.01718, 6078.46533)
+    -- Área de farm de ossos: o exemplo teleporta para cá quando não acha mobs
+    local CF_FARME_OSSO = CFrame.new(-9495.6806640625, 453.58624267578125, 5977.3486328125)
+
+    -- Quest visível na tela (UI antiga Main.Quest ou TrackedQuestFrame),
+    -- mesma checagem do CheckQuestVisible do exemplo
+    local function questOssoVisivel()
+        local g = player:FindFirstChild("PlayerGui")
+        if not g then return false end
+        local main = g:FindFirstChild("Main")
+        local q = main and main:FindFirstChild("Quest")
+        if q and q.Visible == true then return true end
+        local tq = g:FindFirstChild("TrackedQuestFrame")
+        if tq and tq.Enabled == true then return true end
+        return false
+    end
+
+    -- Quantidade de ossos do jogador via remote do servidor ("Bones", "Check")
+    local function contarBonesOsso()
+        local ok, qtd = pcall(function()
+            local rem = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = rem and rem:FindFirstChild("CommF_")
+            if not commF then return nil end
+            return commF:InvokeServer("Bones", "Check")
+        end)
+        if ok then return tonumber(qtd) end
+        return nil
+    end
+
+    -- Move o personagem até um CFrame com tween (mesmo padrão do farm) e
+    -- confirma a chegada; respeita a parada do farm (ativoOsso/idOsso)
+    local function moverParaOsso(cf, meuId, raioChegada)
+        local r = raizOsso()
+        if not r then return false end
+        raioChegada = raioChegada or 80
+        local dist = (cf.Position - r.Position).Magnitude
+        local tempo = math.max(dist / (_G.FarmSpeed or 225), 0.1)
+        local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = cf})
+        tweenOsso = tw
+        tw:Play()
+        local ini = tick()
+        while ativoOsso and idOsso == meuId and tw.PlaybackState == Enum.PlaybackState.Playing and tick() - ini < tempo + 2 do
+            task.wait(0.1)
+        end
+        tw:Cancel()
+        if tweenOsso == tw then tweenOsso = nil end
+        local espera = 0
+        while ativoOsso and idOsso == meuId and espera < 3 do
+            local r2 = raizOsso()
+            if r2 and (cf.Position - r2.Position).Magnitude <= raioChegada then return true end
+            task.wait(0.3)
+            espera = espera + 0.3
+        end
+        local r3 = raizOsso()
+        return r3 ~= nil and (cf.Position - r3.Position).Magnitude <= raioChegada
+    end
+
+    -- Aceita a quest do Castelo Assombrado (StartQuest HauntedQuest2/1).
+    -- Combinações na mesma ordem do exemplo (escolha aleatória).
+    local function aceitarQuestOsso(meuId)
+        if questOssoVisivel() then return true end
+        if not emSea3Osso() then return false end
+        statusOsso("Indo até o NPC de quest...", COR_BOLINHA_VERDE)
+        if not moverParaOsso(CF_QUEST_OSSO, meuId, 50) then
+            logOsso("Não cheguei ao NPC de quest; tentarei de novo no próximo ciclo", "WARN")
+            return false
+        end
+        local combinacoes = {
+            {"HauntedQuest2", 2},
+            {"HauntedQuest2", 1},
+            {"HauntedQuest1", 1},
+            {"HauntedQuest1", 2},
+        }
+        local c = combinacoes[math.random(1, #combinacoes)]
+        local ok, res = pcall(function()
+            local rem = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = rem and rem:FindFirstChild("CommF_")
+            if not commF then error("CommF_ não encontrado") end
+            return commF:InvokeServer("StartQuest", c[1], c[2])
+        end)
+        if ok then
+            logOsso("StartQuest " .. c[1] .. " idx " .. tostring(c[2]) .. " -> " .. tostring(res), "INFO")
+            statusOsso("Quest de ossos aceita (" .. c[1] .. ")", COR_BOLINHA_VERDE)
+            return true
+        end
+        logOsso("StartQuest falhou: " .. tostring(res), "WARN")
+        return false
+    end
+
     local function acharBoni()
         local alvos = {}
+        -- NPCs que dão BONES (ossos) no Haunted Castle (Castelo Assombrado)
+        -- Baseado no EXEMPLO SCRIPT OK.txt: Possessed Mummy, Reborn Skeleton, Living Zombie, Demonic Soul
+        -- Soul Reaper é BOSS - será prioridade quando vivo
+        local mobsAlvo = {
+            ["Possessed Mummy"] = true,
+            ["Reborn Skeleton"] = true,
+            ["Living Zombie"] = true,
+            ["Demonic Soul"] = true,
+        }
         local en = workspace:FindFirstChild("Enemies")
         if en then
             for _, mob in ipairs(en:GetChildren()) do
-                if mob:IsA("Model") and mob.Name == "Posessed Mummy" then
+                if mob:IsA("Model") and mobsAlvo[mob.Name] then
                     local hum = mob:FindFirstChildOfClass("Humanoid")
                     local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
                     if hum and hum.Health > 0 and r then
@@ -12642,7 +13471,7 @@ do
         local es = wo and wo:FindFirstChild("EnemySpawns")
         if es then
             for _, o in ipairs(es:GetChildren()) do
-                if o:IsA("Model") and o.Name == "Posessed Mummy" then
+                if o:IsA("Model") and mobsAlvo[o.Name] then
                     local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart", true)
                     if r then table.insert(alvos, o) end
                 end
@@ -12684,27 +13513,104 @@ do
         return true
     end
 
+    -- Função para verificar se Soul Reaper (boss) está vivo
+    local function acharSoulReaper()
+        local en = workspace:FindFirstChild("Enemies")
+        if en then
+            for _, mob in ipairs(en:GetChildren()) do
+                if mob:IsA("Model") and mob.Name == "Soul Reaper" then
+                    local hum = mob:FindFirstChildOfClass("Humanoid")
+                    local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+                    if hum and hum.Health > 0 and r then
+                        return mob
+                    end
+                end
+            end
+        end
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        local es = wo and wo:FindFirstChild("EnemySpawns")
+        if es then
+            for _, o in ipairs(es:GetChildren()) do
+                if o:IsA("Model") and o.Name == "Soul Reaper" then
+                    local r = o:FindFirstChild("HumanoidRootPart") or o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart", true)
+                    if r then return o end
+                end
+            end
+        end
+        return nil
+    end
+
     local function loopFarmOsso(meuId)
         -- Noclip ligado a sessão toda: o personagem flutua (velocity zerada) e não cai
+        logOsso("loopFarmOsso iniciado (meuId: " .. meuId .. ")", "INFO")
         ligarNoclipOsso()
+        local iteracoes = 0
+        local tempoMaxMob = 30 -- timeout por mob
+        local recheckInterval = 3
+        local lastRecheck = 0
+        -- Throttles das novidades do exemplo: quest (20s), contagem de ossos (5s)
+        -- e fallback de área (15s) para não spammar remoto/teleporte
+        local ultimaQuestTentativa = 0
+        local ultimoBonesCheck = 0
+        local qtdBones = nil
+        local ultimoFallback = 0
+        
         while ativoOsso and idOsso == meuId and Hub.vivo do
+            iteracoes = iteracoes + 1
+            if iteracoes % 50 == 0 then
+                logOsso("Loop iter " .. iteracoes .. " | alvos vivos: " .. #acharBoni(), "DEBUG")
+            end
             pcall(function()
                 local r, hum = raizOsso()
                 if not r or not hum or hum.Health <= 0 then
-                    ossoStatus.Text = "Aguardando renascer..."
-                    ossoStatus.TextColor3 = COR_TEXTO_SUB
+                    logOsso("Personagem morto ou sem raiz, aguardando renascer...", "WARN")
+                    statusOsso("Aguardando renascer...", COR_TEXTO_SUB)
                     task.wait(1)
                     return
                 end
 
-                local alvos = acharBoni()
-                local alvo = maisPertoOsso(alvos, r.Position)
+                -- Contagem de ossos via remote (exemplo: "Bones", "Check"), a cada 5s
+                if tick() - ultimoBonesCheck >= 5 then
+                    qtdBones = contarBonesOsso()
+                    ultimoBonesCheck = tick()
+                end
 
-                if not alvo then
-                    ossoStatus.Text = "Posessed Mummy não encontrado..."
-                    ossoStatus.TextColor3 = COR_ALERTA
-                    task.wait(1)
-                    return
+                -- Quest do Castelo Assombrado: se o toggle "Aceitar Missão Osso"
+                -- (FARM SETTINGS) estiver ligado e não houver quest visível, vai
+                -- até o NPC e aceita via StartQuest (lógica do exemplo; throttle
+                -- de 20s). Flag nil (bloco não executou) mantém o aceite sempre.
+                if shared.CelestialOssoAceitarQuest ~= false and not questOssoVisivel() and tick() - ultimaQuestTentativa >= 20 then
+                    ultimaQuestTentativa = tick()
+                    pcall(aceitarQuestOsso, meuId)
+                end
+
+                -- PRIORIDADE: Verifica se Soul Reaper (boss) está vivo
+                local soulReaper = acharSoulReaper()
+                local alvo
+                if soulReaper then
+                    alvo = soulReaper
+                    logOsso("Soul Reaper detectado vivo! Priorizando boss...", "INFO")
+                    statusOsso("Soul Reaper detectado! Indo para o boss...", COR_BOLINHA_VERDE)
+                else
+                    local alvos = acharBoni()
+                    alvo = maisPertoOsso(alvos, r.Position)
+                    if not alvo then
+                        logOsso("Nenhum NPC de osso encontrado, retentando...", "WARN")
+                        statusOsso("Nenhum NPC de osso encontrado (Haunted Castle)...", COR_ALERTA)
+                        -- Fallback do exemplo: sem mobs, vai até a área de farm de ossos
+                        -- (só no Sea 3; throttle de 15s para não teleportar em loop)
+                        if emSea3Osso() and tick() - ultimoFallback >= 15 then
+                            local rFb = raizOsso()
+                            if rFb and (CF_FARME_OSSO.Position - rFb.Position).Magnitude > 100 then
+                                ultimoFallback = tick()
+                                logOsso("Sem mobs: indo até a área de farm de ossos (fallback do exemplo)...", "INFO")
+                                statusOsso("Indo até a área de ossos...", COR_BOLINHA_VERDE)
+                                moverParaOsso(CF_FARME_OSSO, meuId, 60)
+                            end
+                        end
+                        task.wait(1)
+                        return
+                    end
                 end
 
                 local ar = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart or alvo:FindFirstChildWhichIsA("BasePart", true)
@@ -12712,8 +13618,9 @@ do
 
                 local dist = (ar.Position - r.Position).Magnitude
                 if dist > 20 then
-                    ossoStatus.Text = "Indo até o Posessed Mummy..."
-                    ossoStatus.TextColor3 = COR_BOLINHA_VERDE
+                    local mobNome = alvo.Name
+                    logOsso("Indo até " .. mobNome .. " (dist: " .. math.floor(dist) .. ")", "INFO")
+                    statusOsso("Indo até " .. mobNome .. "...", COR_BOLINHA_VERDE)
                     local tempo = math.max(dist / (_G.FarmSpeed or 225), 0.1)
                     local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)})
                     tweenOsso = tw
@@ -12732,14 +13639,53 @@ do
                             r.CFrame = CFrame.new(ar.Position + Vector3.new(0, ALTURA_OSSO, 0))
                         end)
                     end
-                    ossoStatus.Text = "Farmando Posessed Mummy..."
-                    ossoStatus.TextColor3 = COR_BOLINHA_VERDE
-                    local filtro = function(m) return m.Name == "Posessed Mummy" end
-                    atacarOsso(filtro)
+                    local txtFarm = "Farmando " .. alvo.Name .. "..."
+                    if qtdBones then txtFarm = txtFarm .. " | Ossos: " .. qtdBones end
+                    statusOsso(txtFarm, COR_BOLINHA_VERDE)
+                    -- Filtro para NPCs que dão ossos no Haunted Castle + Soul Reaper (BOSS priority)
+                    local filtro = function(m) 
+                        local n = m.Name
+                        return n == "Possessed Mummy" or n == "Reborn Skeleton" or n == "Living Zombie" or n == "Demonic Soul" or n == "Soul Reaper"
+                    end
+                    
+                    -- Loop de ataque com timeout e re-verificação de posição
+                    local iniMob = tick()
+                    while ativoOsso and idOsso == meuId and Hub.vivo do
+                        local r2, hum2 = raizOsso()
+                        if not r2 or not hum2 or hum2.Health <= 0 then break end
+                        
+                        -- Re-verifica se o mob ainda existe (a cada 3s)
+                        if tick() - lastRecheck >= recheckInterval then
+                            local alvosAtual = acharBoni()
+                            local mobExiste = false
+                            for _, m in ipairs(alvosAtual) do
+                                local mr = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+                                if mr and (mr.Position - ar.Position).Magnitude < 60 then
+                                    mobExiste = true
+                                    ar = mr -- Atualiza referência se moveu
+                                    break
+                                end
+                            end
+                            if not mobExiste then
+                                logOsso("Mob morreu ou sumiu, procurando próximo...", "DEBUG")
+                                break
+                            end
+                            lastRecheck = tick()
+                        end
+                        
+                        atacarOsso(filtro)
+                        
+                        if tick() - iniMob > tempoMaxMob then
+                            logOsso("Timeout no mob (" .. tempoMaxMob .. "s), procurando próximo...", "WARN")
+                            break
+                        end
+                        task.wait(0.1)
+                    end
                 end
             end)
             task.wait(0.1)
         end
+        logOsso("loopFarmOsso finalizado (iter: " .. iteracoes .. ")", "INFO")
         desligarNoclipOsso()
         if tweenOsso then pcall(function() tweenOsso:Cancel() end); tweenOsso = nil end
         ossoStatus.Text = "Desativado"
@@ -12752,16 +13698,59 @@ do
         TweenService:Create(ossoBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
         if ossoCircle then TweenService:Create(ossoCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
         if ligar then
+            -- Exclusão mútua: desliga Auto Farm Level se estiver ativo
+            local ponteLevel = shared.CelestialFarmLevelBridge
+            if ponteLevel and ponteLevel.State and ponteLevel.State.running then
+                pcall(ponteLevel.Parar)
+                logOsso("Auto Farm Level desligado (exclusão mútua com Auto Farm Osso)", "WARN")
+            end
             ativoOsso = true
+            shared.CelestialAutoFarmOssoAtivo = true
             idOsso = idOsso + 1
             local meuId = idOsso
-            ossoStatus.Text = "Iniciando..."
-            ossoStatus.TextColor3 = COR_BOLINHA_VERDE
+            -- Ativa Kill Aura integrado
+            if not shared.CelestialKillAuraAtivo then
+                shared.CelestialKillAuraAtivo = true
+                logOsso("Kill Aura ativado automaticamente pelo Auto Farm Osso", "INFO")
+            end
+            logOsso("Botão clicado - INICIANDO Auto Farm Osso (meuId: " .. meuId .. ")", "INFO")
+            statusOsso("Iniciando...", COR_BOLINHA_VERDE)
             task.spawn(loopFarmOsso, meuId)
         else
+            -- Desativa Kill Aura integrado
+            if shared.CelestialKillAuraAtivo then
+                shared.CelestialKillAuraAtivo = false
+                logOsso("Kill Aura desativado automaticamente pelo Auto Farm Osso", "INFO")
+            end
+            logOsso("Botão clicado - PARANDO Auto Farm Osso", "INFO")
             ativoOsso = false
+            shared.CelestialAutoFarmOssoAtivo = false
             idOsso = idOsso + 1
         end
+    end)
+    shared.CelestialFarmOssoBridge = {
+        Parar = function()
+            ativoOsso = false
+            shared.CelestialAutoFarmOssoAtivo = false
+            shared.CelestialKillAuraAtivo = false
+            idOsso = idOsso + 1
+            pcall(function()
+                ossoBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+                if ossoCircle then ossoCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+            end)
+        end,
+    }
+    Hub.aoEncerrar(function()
+        logOsso("Hub.aoEncerrar - limpando Auto Farm Osso", "INFO")
+        ativoOsso = false
+        shared.CelestialAutoFarmOssoAtivo = false
+        idOsso = idOsso + 1
+        -- Desativa Kill Aura integrado
+        if shared.CelestialKillAuraAtivo then
+            shared.CelestialKillAuraAtivo = false
+        end
+        pcall(desligarNoclipOsso)
+        if tweenOsso then pcall(function() tweenOsso:Cancel() end); tweenOsso = nil end
     end)
 end
 -- ===================== FIM AUTO FARM OSSO =====================
