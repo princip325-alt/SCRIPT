@@ -10285,7 +10285,6 @@ do
         local lider, lockPos = nil, nil
         local proxEscolha = 0
         local RAIO_BM = 300
-        local OFFSETS = {Vector3.new(0, 0, 0), Vector3.new(3, 0, 0), Vector3.new(-3, 0, 0)}
         local MARINHOS = {"seabeast", "leviathan", "shark", "piranha", "brigade", "ship", "boat", "haunted", "ghost", "fishcrew"}
 
         local function ehMarinhoBM(m)
@@ -10325,8 +10324,8 @@ do
             return h ~= nil and h.Health > 0 and m:FindFirstChild("HumanoidRootPart") ~= nil
         end
 
-        -- Âncora: ponto onde os 3 bichos ficam travados. Fica sempre PERTO DE VOCÊ (12 studs à frente) e só muda
-        -- quando você se afasta. Assim cada grupo novo é puxado para o mesmo lugar e o ciclo repete para sempre.
+        -- Âncora: agora é só o CENTRO DA SELEÇÃO (raio de 300 studs) de quais bichos entram no grupo.
+        -- Os bichos NÃO são mais puxados até ela: cada um fica travado onde está (no seu ponto de spawn).
         -- (Antes a âncora virava a posição do 1º bicho do grupo novo, que podia estar a 300 studs: fora do alcance.)
         -- Outros módulos (Auto Farm Level) podem forçar um ponto em shared.CelestialBringAncora e um filtro de
         -- bichos em shared.CelestialBringFiltro.
@@ -10392,18 +10391,20 @@ do
                 end
                 if #grupo == 0 then return end
 
-                -- 4) trava os bichos na âncora.
+                -- 4) trava os bichos ONDE ELES ESTÃO (ponto de spawn) — não puxa até o personagem nem até a âncora.
                 -- Usa BodyVelocity (como o BringEnemy do exemplo) em vez de teleportar o CFrame todo frame:
                 -- o CFrame em 60Hz descompassava o RegisterHit e o servidor rejeitava o golpe (NPC "imortal").
-                for i, m in ipairs(grupo) do
+                for _, m in ipairs(grupo) do
                     local h = m:FindFirstChildOfClass("Humanoid")
                     local r = m:FindFirstChild("HumanoidRootPart")
                     if h and r then
-                        if not salvos[m] then salvos[m] = {ws = h.WalkSpeed, jp = h.JumpPower, cc = r.CanCollide} end
+                        if not salvos[m] then salvos[m] = {ws = h.WalkSpeed, jp = h.JumpPower, cc = r.CanCollide, trava = r.Position} end
                         h.WalkSpeed = 0
                         h.JumpPower = 0
                         r.CanCollide = false
-                        local off = ancora + OFFSETS[i]
+                        -- Ponto de trava = posição em que o bicho foi encontrado (spawn). Se ele se afastar
+                        -- mais de 15 studs, volta para o PRÓPRIO ponto (nunca para a âncora/personagem).
+                        local off = salvos[m].trava or r.Position
                         local bv = r:FindFirstChild("CelestialBringVel")
                         if not bv then
                             bv = Instance.new("BodyVelocity")
@@ -12411,6 +12412,38 @@ end
         return questTextoVisivelDe(mob) ~= nil
     end
 
+    -- ===== prioridade da quest que o personagem pegou =====
+    -- Identifica a quest ativa na tela cruzando o texto do jogo com a tabela de quests
+    -- (carregarQuests). O loop principal usa isto para ADOTAR a quest do personagem
+    -- (prioridade) em vez de abandoná-la. Chamada só em eventos de troca de quest
+    -- (raro), então o custo dos scans é aceitável. Cache de 2s.
+    local cacheQuestJogador = {t = 0, q = nil, feito = false}
+    local function questJogadorAtiva()
+        local agora = os.clock()
+        if cacheQuestJogador.feito and (agora - cacheQuestJogador.t) < 2 then
+            return cacheQuestJogador.q
+        end
+        cacheQuestJogador.feito = true
+        cacheQuestJogador.t = agora
+        local achou = nil
+        local lista = carregarQuests()
+        if questAtiva() and lista then
+            local mar = marAtual()
+            -- 1ª passada: quests do mar atual (prioridade); 2ª passada: qualquer mar.
+            for _, pasada in ipairs({true, false}) do
+                if achou then break end
+                for _, cand in ipairs(lista) do
+                    if pasada == questNoMar(mar, cand.nivel) and questTextoVisivelDe(cand.mob) then
+                        achou = cand
+                        break
+                    end
+                end
+            end
+        end
+        cacheQuestJogador.q = achou
+        return achou
+    end
+
     local function abandonarQuest()
         local rem = getCommF()
         if rem then pcall(function() rem:InvokeServer("AbandonQuest") end) end
@@ -13197,19 +13230,31 @@ function loopPrincipalRoteiro(nivelInicio, meuId)
             end
             local key = q.nome .. "#" .. q.idx
 
-            -- Só mantém quest ativa se foi este farm que a iniciou para a quest escolhida.
-            -- Qualquer quest pré-existente (inclusive de outro nível e/ou em outro idioma) é abandonada.
+            -- Prioridade da missão do personagem: se existe quest ativa (inclusive pegueita
+            -- manualmente, fora do farm), ela é ADOTADA e priorizada em vez de abandonada.
+            -- Só abandona quando a quest ativa não tem mob identificável na tabela de quests.
             local ativaAgora = questAtiva()
             if ativaAgora and questIniciada ~= key then
-                if questIniciada ~= nil then
-                    logFarm("Trocando de quest (" .. questIniciada .. " -> " .. key .. "), abandonando a atual...", "INFO")
+                local qJogador = questJogadorAtiva()
+                if qJogador then
+                    local keyJogador = qJogador.nome .. "#" .. qJogador.idx
+                    logFarm("Quest ativa do jogador detectada (" .. keyJogador .. " | mob: " .. qJogador.mob .. "); priorizando em vez de abandonar.", "INFO")
+                    q = qJogador
+                    key = q.nome .. "#" .. q.idx
+                    questIniciada = key
+                    questMobAtual = q.mob
+                    questTotalAtual = tonumber(q.qtd)
                 else
-                    logFarm("Quest ativa de outro nível/desconhecida; abandonando antes de pegar " .. key .. "...", "INFO")
+                    if questIniciada ~= nil then
+                        logFarm("Trocando de quest (" .. questIniciada .. " -> " .. key .. "), abandonando a atual...", "INFO")
+                    else
+                        logFarm("Quest ativa sem mob identificável; abandonando antes de pegar " .. key .. "...", "INFO")
+                    end
+                    abandonarQuest()
+                    task.wait(0.5)
+                    local limiteTroca = os.clock() + 1.5
+                    while questAtiva() and os.clock() < limiteTroca do task.wait(0.1) end
                 end
-                abandonarQuest()
-                task.wait(0.5)
-                local limiteTroca = os.clock() + 1.5
-                while questAtiva() and os.clock() < limiteTroca do task.wait(0.1) end
             elseif not ativaAgora then
                 questIniciada = nil
                 questMobAtual = nil
@@ -13372,6 +13417,74 @@ do
         return false
     end
 
+    -- ===== PRIORIDADE DA MISSÃO (Auto Farm Osso) =====
+    -- Quando o personagem tem uma quest de ossos ativa, o farm prioriza o bicho que a
+    -- missão pede (em vez de matar bichos sem relação com a quest). O bicho da missão é
+    -- lido do texto da quest na tela (mesmo princípio do questTextoVisivelDe do Auto Farm
+    -- Level) e, em último caso, dos dados do módulo Quests do jogo (Task = {mob = qtd}).
+    -- Sem quest ativa, o comportamento continua o de sempre (bicho de osso mais próximo).
+    local NOMES_OSSO = {"Possessed Mummy", "Reborn Skeleton", "Living Zombie", "Demonic Soul", "Soul Reaper"}
+    local questOssoAceita = nil -- {nome="HauntedQuest2", idx=2} quando o próprio farm aceita a quest
+    local cacheMobQuest = {t = 0, set = nil}
+    local function textoQuestOsso()
+        local g = player:FindFirstChild("PlayerGui")
+        if not g then return "" end
+        local partes = {}
+        local function lerTextos(obj, prof)
+            if obj == nil or prof > 6 or #partes > 40 then return end
+            if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible ~= false then
+                local t = obj.Text
+                if type(t) == "string" and t ~= "" then partes[#partes + 1] = string.lower(t) end
+            end
+            for _, filho in ipairs(obj:GetChildren()) do lerTextos(filho, prof + 1) end
+        end
+        local ok = pcall(function()
+            local main = g:FindFirstChild("Main")
+            local q = main and main:FindFirstChild("Quest")
+            if q and q.Visible == true then lerTextos(q, 0) end
+            local tq2 = g:FindFirstChild("TrackedQuestFrame")
+            if tq2 and tq2.Enabled == true then lerTextos(tq2, 0) end
+        end)
+        if not ok then return "" end
+        return table.concat(partes, "|")
+    end
+    local function mobDaQuestOsso()
+        local agora = os.clock()
+        if cacheMobQuest.set and (agora - cacheMobQuest.t) < 1 then return cacheMobQuest.set end
+        local set = {}
+        -- 1) texto da quest visível na tela (procura o nome de cada bicho de osso no texto)
+        local txt = textoQuestOsso()
+        if txt ~= "" then
+            for _, nome in ipairs(NOMES_OSSO) do
+                if string.find(txt, string.lower(nome), 1, true) then set[string.lower(nome)] = true end
+            end
+        end
+        -- 2) fallback: dados do módulo Quests do jogo. Se o farm registrou qual quest
+        -- aceitou, usa só ela; senão union dos HauntedQuest1/2 (melhor esforço).
+        if next(set) == nil and questOssoVisivel() then
+            pcall(function()
+                local mod = ReplicatedStorage:FindFirstChild("Quests")
+                if not mod then return end
+                local tbl = require(mod)
+                if type(tbl) ~= "table" then return end
+                for nomeQ, q in pairs(tbl) do
+                    if type(nomeQ) == "string" and string.find(nomeQ, "HauntedQuest", 1, true) and type(q) == "table"
+                        and (questOssoAceita == nil or nomeQ == questOssoAceita.nome) then
+                        for _, d in pairs(q) do
+                            if type(d) == "table" and type(d.Task) == "table" then
+                                for mob in pairs(d.Task) do
+                                    if type(mob) == "string" and mob ~= "" then set[string.lower(mob)] = true end
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        cacheMobQuest = {t = agora, set = set}
+        return set
+    end
+
     -- Quantidade de ossos do jogador via remote do servidor ("Bones", "Check")
     local function contarBonesOsso()
         local ok, qtd = pcall(function()
@@ -13436,6 +13549,8 @@ do
             return commF:InvokeServer("StartQuest", c[1], c[2])
         end)
         if ok then
+            questOssoAceita = {nome = c[1], idx = c[2]}
+            cacheMobQuest = {t = 0, set = nil}
             logOsso("StartQuest " .. c[1] .. " idx " .. tostring(c[2]) .. " -> " .. tostring(res), "INFO")
             statusOsso("Quest de ossos aceita (" .. c[1] .. ")", COR_BOLINHA_VERDE)
             return true
@@ -13593,7 +13708,25 @@ do
                     statusOsso("Soul Reaper detectado! Indo para o boss...", COR_BOLINHA_VERDE)
                 else
                     local alvos = acharBoni()
-                    alvo = maisPertoOsso(alvos, r.Position)
+                    -- PRIORIDADE DA MISSÃO: se a quest ativa cita um bicho de osso,
+                    -- caça primeiro os bichos dessa missão (sem quest ativa, segue o normal).
+                    local setQuest = mobDaQuestOsso()
+                    local alvosQuest = {}
+                    for _, m in ipairs(alvos) do
+                        local nL = string.lower(m.Name)
+                        for questMob in pairs(setQuest) do
+                            if nL == questMob or (nL ~= "" and (string.find(nL, questMob, 1, true) or string.find(questMob, nL, 1, true))) then
+                                alvosQuest[#alvosQuest + 1] = m
+                                break
+                            end
+                        end
+                    end
+                    if #alvosQuest > 0 then
+                        logOsso("Quest ativa: priorizando bicho da missão (" .. #alvosQuest .. " vivo(s) no mapa)", "INFO")
+                        alvo = maisPertoOsso(alvosQuest, r.Position)
+                    else
+                        alvo = maisPertoOsso(alvos, r.Position)
+                    end
                     if not alvo then
                         logOsso("Nenhum NPC de osso encontrado, retentando...", "WARN")
                         statusOsso("Nenhum NPC de osso encontrado (Haunted Castle)...", COR_ALERTA)
