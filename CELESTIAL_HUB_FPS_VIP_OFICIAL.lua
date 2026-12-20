@@ -10133,6 +10133,9 @@ do
         auraLoop = task.spawn(function()
             while shared.CelestialKillAuraAtivo do
                 pcall(function()
+                    -- Auto Farm Osso gerencia o ataque com o filtro da missão (pedido do usuário):
+                    -- o loop manual fica em pausa para não matar bicho fora da missão.
+                    if shared.CelestialAutoFarmOssoAtivo then return end
                     local especial = shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()
                     if not _G.TipoArma and not especial then return end
                     local char = player.Character
@@ -13112,7 +13115,8 @@ end
                 else
                     status("Nenhum spawn de " .. q.mob .. " encontrado...", COR_ALERTA)
                     diagnostico(q.mob)
-                    task.wait(1)
+                    -- Retenta mais rápido (0.5s, antes 1s) para ir atrás dos bichos da missão (pedido do usuário)
+                    task.wait(0.5)
                 end
             end
             task.wait(0.1)
@@ -13263,7 +13267,8 @@ function loopPrincipalRoteiro(nivelInicio, meuId)
             if not r or not hum or hum.Health <= 0 then
                 posVoo = nil
                 status("Aguardando renascer...", COR_ALERTA)
-                task.wait(1)
+                -- 0,5s para retomar a caçada após renascer (pedido do usuário; antes era 1s)
+                task.wait(0.5)
                 return
             end
 
@@ -13933,9 +13938,13 @@ do
                         end)
                     end
                     -- Flutuação TRAVADA durante o ataque (sem a "descidinha"): mesmo padrão do
-                    -- voo parado do Auto Farm Level — CFrame fixo por frame no ponto de hover.
+                    -- voo parado do Auto Farm Level — e o ponto de hover é RECALCULADO TODO FRAME
+                    -- a partir da posição atual do bicho (pedido do usuário, prioridade máxima):
+                    -- se o bicho corre, se mexe ou se afasta tomando dano, o boneco continua
+                    -- voando acima dele o tempo todo.
                     soltarHoldOsso()
                     local pontoHover = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)
+                    local parteSeguir = ar
                     holdOssoConn = RunService.Heartbeat:Connect(function()
                         if not ativoOsso or idOsso ~= meuId or not Hub.vivo then
                             soltarHoldOsso()
@@ -13943,6 +13952,9 @@ do
                         end
                         local rh, hh = raizOsso()
                         if rh and hh and hh.Health > 0 then
+                            if parteSeguir and parteSeguir.Parent then
+                                pontoHover = CFrame.new(parteSeguir.Position + Vector3.new(0, ALTURA_OSSO, 0))
+                            end
                             rh.CFrame = pontoHover
                             rh.AssemblyLinearVelocity = Vector3.zero
                             rh.AssemblyAngularVelocity = Vector3.zero
@@ -13951,18 +13963,23 @@ do
                     local txtFarm = "Farmando " .. alvo.Name .. "..."
                     if qtdBones then txtFarm = txtFarm .. " | Ossos: " .. qtdBones end
                     statusOsso(txtFarm, COR_BOLINHA_VERDE)
-                    -- Filtro para NPCs que dão ossos no Haunted Castle + Soul Reaper (BOSS priority)
-                    -- + bichos da missão ativa (prioridade do usuário).
-                    local filtro = function(m) 
+                    -- Filtro de ataque (correção do usuário): COM missão ativa, verifica o nome
+                    -- e só ataca o bicho da missão — prioridade máxima, sempre (não mata mais
+                    -- outros bichos de osso durante a quest). SEM missão, mantém o comportamento
+                    -- de sempre: NPCs de osso do Haunted Castle + Soul Reaper (BOSS priority).
+                    local filtro = function(m)
+                        local nL = string.lower(m.Name)
+                        if next(setQuest) ~= nil then
+                            for questMob in pairs(setQuest) do
+                                if questMob ~= "" and (nL == questMob or string.find(nL, questMob, 1, true) or string.find(questMob, nL, 1, true)) then
+                                    return true
+                                end
+                            end
+                            return false
+                        end
                         local n = m.Name
                         if n == "Possessed Mummy" or n == "Reborn Skeleton" or n == "Living Zombie" or n == "Demonic Soul" or n == "Soul Reaper" then
                             return true
-                        end
-                        local nL = string.lower(n)
-                        for questMob in pairs(setQuest) do
-                            if questMob ~= "" and (nL == questMob or string.find(nL, questMob, 1, true) or string.find(questMob, nL, 1, true)) then
-                                return true
-                            end
                         end
                         return false
                     end
