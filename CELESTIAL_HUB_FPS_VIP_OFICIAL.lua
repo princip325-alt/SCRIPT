@@ -11953,6 +11953,7 @@ do
     -- ===== Variáveis do Auto Farm Level (PASSO 1 do roteiro de correção) =====
     local ativo, idFarm = false, 0
     local posVoo, tweenAtual, vooConn = nil, nil, nil
+    local VEL_VOO_SUAVE = 60 -- studs/s: deslizamento do "voo parado" quando o ponto de hover muda (suave, sem "teleportezinho")
     local noclipConn, noclipOrig = nil, {}
     local listaQuestsCache, giverCache = nil, {}
     local questIniciada, questMobAtual, questTotalAtual, bringAntes, ilhaAtualCache = nil, nil, nil, nil, nil
@@ -12089,11 +12090,20 @@ end
     end
     local function ligarVoo()
         if vooConn then return end
-        vooConn = RunService.Heartbeat:Connect(function()
+        vooConn = RunService.Heartbeat:Connect(function(dt)
             if not posVoo then return end
             local r, hum = raiz()
             if not r or not hum or hum.Health <= 0 then return end
-            r.CFrame = CFrame.new(posVoo)
+            -- Deslocamento SUAVE até o ponto de voo: quando o ponto muda (alvo/ancora nova),
+            -- o boneco desliza em vez de "teleportar". Perto do ponto, trava firme (igual antes).
+            local delta = posVoo - r.Position
+            local mag = delta.Magnitude
+            if mag <= 0.35 then
+                r.CFrame = CFrame.new(posVoo)
+            else
+                local passo = math.min(mag, VEL_VOO_SUAVE * dt)
+                r.CFrame = CFrame.new(r.Position + delta.Unit * passo)
+            end
             r.AssemblyLinearVelocity = Vector3.zero
             r.AssemblyAngularVelocity = Vector3.zero
         end)
@@ -12106,7 +12116,8 @@ end
         posVoo = nil
         local dist = (r.Position - pos).Magnitude
         if dist < 3 then return end
-        local vel = tonumber(_G.FarmSpeed) or 225
+        -- Viagem limitada em velocidade: nem "rapidão" (teleporte), nem lenta demais.
+        local vel = math.clamp(tonumber(_G.FarmSpeed) or 225, 60, 150)
         local tempo = math.max(dist / vel, 0.1)
         local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
         tweenAtual = tw
@@ -13345,6 +13356,12 @@ do
     local noclipOsso = nil
     local noclipOrigOsso = {}
     local tweenOsso = nil
+    -- Flutuação travada durante o ataque (Heartbeat): desconectar sempre que o ataque terminar
+    -- ou o farm parar, para o CFrame de hover não brigar com o tween de movimento.
+    local holdOssoConn = nil
+    local function soltarHoldOsso()
+        if holdOssoConn then holdOssoConn:Disconnect(); holdOssoConn = nil end
+    end
     -- Altura fixa e segura para flutuar acima do alvo (o alcance de ataque do hub é
     -- 100 studs, então dá para atacar de cima sem tomar dano dos mobs)
     local ALTURA_OSSO = 10
@@ -13461,7 +13478,7 @@ do
         end
         -- 2) fallback: dados do módulo Quests do jogo. Se o farm registrou qual quest
         -- aceitou, usa só ela; senão union dos HauntedQuest1/2 (melhor esforço).
-        if next(set) == nil and questOssoVisivel() then
+        if next(set) == nil and (questOssoVisivel() or questOssoAceita ~= nil) then
             pcall(function()
                 local mod = ReplicatedStorage:FindFirstChild("Quests")
                 if not mod then return end
@@ -13485,6 +13502,34 @@ do
         return set
     end
 
+    -- Procura no mundo (workspace.Enemies) os bichos da missão ativa: o bicho da quest
+    -- pode ser de um tipo que a lista de ossos não cobre. Match por nome, exato ou parcial
+    -- (nos dois sentidos). Devolve o mais próximo (ou o primeiro, sem referência).
+    local function acharMobQuestOsso(setQuest)
+        local en = workspace:FindFirstChild("Enemies")
+        if not en or type(setQuest) ~= "table" then return nil end
+        local r = raizOsso()
+        local refPos = r and r.Position or nil
+        local melhor, md = nil, math.huge
+        for _, m in ipairs(en:GetChildren()) do
+            if m:IsA("Model") then
+                local h = m:FindFirstChildOfClass("Humanoid")
+                local root = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+                if h and root and h.Health > 0 then
+                    local nL = string.lower(m.Name)
+                    for questMob in pairs(setQuest) do
+                        if questMob ~= "" and (nL == questMob or string.find(nL, questMob, 1, true) or string.find(questMob, nL, 1, true)) then
+                            local d = refPos and (root.Position - refPos).Magnitude or 0
+                            if d < md then md = d; melhor = m end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        return melhor
+    end
+
     -- Quantidade de ossos do jogador via remote do servidor ("Bones", "Check")
     local function contarBonesOsso()
         local ok, qtd = pcall(function()
@@ -13500,6 +13545,7 @@ do
     -- Move o personagem até um CFrame com tween (mesmo padrão do farm) e
     -- confirma a chegada; respeita a parada do farm (ativoOsso/idOsso)
     local function moverParaOsso(cf, meuId, raioChegada)
+        soltarHoldOsso() -- movimento via tween: a flutuação travada não pode brigar com ele
         local r = raizOsso()
         if not r then return false end
         raioChegada = raioChegada or 80
@@ -13699,6 +13745,9 @@ do
                     pcall(aceitarQuestOsso, meuId)
                 end
 
+                -- PRIORIDADE DA MISSÃO: setQuest (bichos da quest ativa, se identificada)
+                -- vale para a seleção de alvo, o filtro de ataque e a busca no mundo.
+                local setQuest = mobDaQuestOsso()
                 -- PRIORIDADE: Verifica se Soul Reaper (boss) está vivo
                 local soulReaper = acharSoulReaper()
                 local alvo
@@ -13708,9 +13757,6 @@ do
                     statusOsso("Soul Reaper detectado! Indo para o boss...", COR_BOLINHA_VERDE)
                 else
                     local alvos = acharBoni()
-                    -- PRIORIDADE DA MISSÃO: se a quest ativa cita um bicho de osso,
-                    -- caça primeiro os bichos dessa missão (sem quest ativa, segue o normal).
-                    local setQuest = mobDaQuestOsso()
                     local alvosQuest = {}
                     for _, m in ipairs(alvos) do
                         local nL = string.lower(m.Name)
@@ -13725,7 +13771,16 @@ do
                         logOsso("Quest ativa: priorizando bicho da missão (" .. #alvosQuest .. " vivo(s) no mapa)", "INFO")
                         alvo = maisPertoOsso(alvosQuest, r.Position)
                     else
-                        alvo = maisPertoOsso(alvos, r.Position)
+                        -- Quest ativa e o bicho dela NÃO está na lista de ossos: procura o
+                        -- bicho da missão direto no mundo (pode ser outro tipo de NPC).
+                        local mobQuest = nil
+                        if next(setQuest) ~= nil then mobQuest = acharMobQuestOsso(setQuest) end
+                        if mobQuest then
+                            logOsso("Quest ativa: bicho da missão encontrado no mundo (" .. mobQuest.Name .. "), indo até ele...", "INFO")
+                            alvo = mobQuest
+                        else
+                            alvo = maisPertoOsso(alvos, r.Position)
+                        end
                     end
                     if not alvo then
                         logOsso("Nenhum NPC de osso encontrado, retentando...", "WARN")
@@ -13746,6 +13801,8 @@ do
                     end
                 end
 
+                -- defesa: nunca entrar num novo alvo com hold antigo ativo (ex.: erro no meio do loop)
+                soltarHoldOsso()
                 local ar = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart or alvo:FindFirstChildWhichIsA("BasePart", true)
                 if not ar then return end
 
@@ -13772,13 +13829,39 @@ do
                             r.CFrame = CFrame.new(ar.Position + Vector3.new(0, ALTURA_OSSO, 0))
                         end)
                     end
+                    -- Flutuação TRAVADA durante o ataque (sem a "descidinha"): mesmo padrão do
+                    -- voo parado do Auto Farm Level — CFrame fixo por frame no ponto de hover.
+                    soltarHoldOsso()
+                    local pontoHover = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)
+                    holdOssoConn = RunService.Heartbeat:Connect(function()
+                        if not ativoOsso or idOsso ~= meuId or not Hub.vivo then
+                            soltarHoldOsso()
+                            return
+                        end
+                        local rh, hh = raizOsso()
+                        if rh and hh and hh.Health > 0 then
+                            rh.CFrame = pontoHover
+                            rh.AssemblyLinearVelocity = Vector3.zero
+                            rh.AssemblyAngularVelocity = Vector3.zero
+                        end
+                    end)
                     local txtFarm = "Farmando " .. alvo.Name .. "..."
                     if qtdBones then txtFarm = txtFarm .. " | Ossos: " .. qtdBones end
                     statusOsso(txtFarm, COR_BOLINHA_VERDE)
                     -- Filtro para NPCs que dão ossos no Haunted Castle + Soul Reaper (BOSS priority)
+                    -- + bichos da missão ativa (prioridade do usuário).
                     local filtro = function(m) 
                         local n = m.Name
-                        return n == "Possessed Mummy" or n == "Reborn Skeleton" or n == "Living Zombie" or n == "Demonic Soul" or n == "Soul Reaper"
+                        if n == "Possessed Mummy" or n == "Reborn Skeleton" or n == "Living Zombie" or n == "Demonic Soul" or n == "Soul Reaper" then
+                            return true
+                        end
+                        local nL = string.lower(n)
+                        for questMob in pairs(setQuest) do
+                            if questMob ~= "" and (nL == questMob or string.find(nL, questMob, 1, true) or string.find(questMob, nL, 1, true)) then
+                                return true
+                            end
+                        end
+                        return false
                     end
                     
                     -- Loop de ataque com timeout e re-verificação de posição
@@ -13790,12 +13873,19 @@ do
                         -- Re-verifica se o mob ainda existe (a cada 3s)
                         if tick() - lastRecheck >= recheckInterval then
                             local alvosAtual = acharBoni()
+                            -- Inclui o alvo atual na varredura mesmo quando ele não está na lista
+                            -- de ossos (bicho da missão ativa pode ser de outro tipo).
+                            local alvoHum = alvo:FindFirstChildOfClass("Humanoid")
+                            if alvo.Parent and alvoHum and alvoHum.Health > 0 then
+                                alvosAtual[#alvosAtual + 1] = alvo
+                            end
                             local mobExiste = false
                             for _, m in ipairs(alvosAtual) do
                                 local mr = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
                                 if mr and (mr.Position - ar.Position).Magnitude < 60 then
                                     mobExiste = true
                                     ar = mr -- Atualiza referência se moveu
+                                    pontoHover = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)
                                     break
                                 end
                             end
@@ -13814,12 +13904,15 @@ do
                         end
                         task.wait(0.1)
                     end
+                    -- Fim do ataque: solta a flutuação travada (o próximo alvo decide o caminho).
+                    soltarHoldOsso()
                 end
             end)
             task.wait(0.1)
         end
         logOsso("loopFarmOsso finalizado (iter: " .. iteracoes .. ")", "INFO")
         desligarNoclipOsso()
+        soltarHoldOsso()
         if tweenOsso then pcall(function() tweenOsso:Cancel() end); tweenOsso = nil end
         ossoStatus.Text = "Desativado"
         ossoStatus.TextColor3 = COR_TEXTO_SUB
