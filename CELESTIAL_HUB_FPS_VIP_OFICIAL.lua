@@ -11969,7 +11969,7 @@ do
 
     -- ===== Variáveis do Auto Farm Level (PASSO 1 do roteiro de correção) =====
     local ativo, idFarm = false, 0
-    local posVoo, tweenAtual, vooConn = nil, nil, nil
+    local posVoo, tweenAtual, vooConn, alvoPerseguir = nil, nil, nil, nil
     local VEL_VOO_SUAVE = 120 -- studs/s: deslizamento suave do "voo parado" (entre mortes do farm fica ~1s, sem "teleportezinho")
     local noclipConn, noclipOrig = nil, {}
     local listaQuestsCache, giverCache = nil, {}
@@ -12108,6 +12108,26 @@ end
     local function ligarVoo()
         if vooConn then return end
         vooConn = RunService.Heartbeat:Connect(function(dt)
+            -- Perseguição (correção do usuário): com alvo vivo, o boneco fica TRAVADO VOANDO
+            -- acima do bicho TODO FRAME — segue o inimigo que toma dano e foge até finalizar,
+            -- sem descida. Pausa durante o tween de viagem (tweenAtual) para não brigar.
+            if alvoPerseguir then
+                if not tweenAtual then
+                    local hP = alvoPerseguir:FindFirstChildOfClass("Humanoid")
+                    local rP = alvoPerseguir:FindFirstChild("HumanoidRootPart") or alvoPerseguir.PrimaryPart
+                    if hP and rP and rP.Parent and hP.Health > 0 then
+                        local r, hum = raiz()
+                        if r and hum and hum.Health > 0 then
+                            r.CFrame = CFrame.new(rP.Position + Vector3.new(0, alturaSobreMob(), 0))
+                            r.AssemblyLinearVelocity = Vector3.zero
+                            r.AssemblyAngularVelocity = Vector3.zero
+                            return
+                        end
+                    else
+                        alvoPerseguir = nil
+                    end
+                end
+            end
             if not posVoo then return end
             local r, hum = raiz()
             if not r or not hum or hum.Health <= 0 then return end
@@ -12951,6 +12971,7 @@ end
                 spawnsLista, chegouEm = nil, nil
                 if usarBring then
                     alvoModelo = nil
+                    alvoPerseguir = nil -- no modo Bring os bichos ficam travados; o hover é a âncora
                     shared.CelestialBringFiltro = filtro
                     -- mantém o hover enquanto ainda houver mob perto do ponto (eles são puxados para baixo dele)
                     local manter = false
@@ -12981,6 +13002,9 @@ end
                     local rp = alvoModelo:FindFirstChild("HumanoidRootPart") or alvoModelo.PrimaryPart
                     local posAlvo = rp and rp.Position or r.Position
                     local hover = posAlvo + Vector3.new(0, alturaSobreMob(), 0)
+                    -- Perseguição: voa TRAVADO acima do alvo atual (segue o bicho que foge
+                    -- durante o ataque e não desce). O tween de viagem pausa a perseguição.
+                    alvoPerseguir = alvoModelo
                     if (r.Position - hover).Magnitude > 60 then
                         status("Indo para os " .. q.mob .. "...", COR_AMA)
                         irPara(hover, meuId)
@@ -13095,6 +13119,7 @@ end
         end
 
         posVoo = nil
+        alvoPerseguir = nil
         filtroAtaque = nil
         shared.CelestialBringAncora = nil
         -- Entre uma quest e outra o Bring Mob não puxa nada (filtro que não casa com ninguém);
@@ -13110,6 +13135,7 @@ end
         shared.CelestialFarmLevelAtivo = false
         idFarm = idFarm + 1
         posVoo = nil
+        alvoPerseguir = nil
         if tweenAtual then pcall(function() tweenAtual:Cancel() end); tweenAtual = nil end
         if vooConn then vooConn:Disconnect(); vooConn = nil end
         filtroAtaque = nil
@@ -13563,6 +13589,26 @@ do
         return melhor
     end
 
+    -- Progresso da quest de ossos "(x/y)" em QUALQUER texto visível do jogo (cache 2s).
+    -- Usado pelo portão de aceite: com missão em andamento (progresso no HUD), o farm
+    -- NÃO aceita/pula missão — só aceita de novo depois que a atual some da tela.
+    local cacheProgOsso = {t = 0, a = nil, b = nil}
+    local function progressoQuestOsso()
+        local agora = os.clock()
+        if (agora - cacheProgOsso.t) < 2 then return cacheProgOsso.a, cacheProgOsso.b end
+        cacheProgOsso.t = agora
+        local a, b = nil, nil
+        local ok, txt = pcall(textoQuestOsso)
+        if ok and type(txt) == "string" and txt ~= "" then
+            for pa, pb in string.gmatch(txt, "%(%s*(%d+)%s*/%s*(%d+)%s*%)") do
+                a, b = tonumber(pa), tonumber(pb)
+                break
+            end
+        end
+        cacheProgOsso.a, cacheProgOsso.b = a, b
+        return a, b
+    end
+
     -- Quantidade de ossos do jogador via remote do servidor ("Bones", "Check")
     local function contarBonesOsso()
         local ok, qtd = pcall(function()
@@ -13745,6 +13791,7 @@ do
         -- Throttles das novidades do exemplo: quest (20s), contagem de ossos (5s)
         -- e fallback de área (15s) para não spammar remoto/teleporte
         local ultimaQuestTentativa = 0
+        local questVistaOsso, ultimaVistaOsso = false, 0 -- controle p/ não pular missão em andamento
         local ultimoBonesCheck = 0
         local qtdBones = nil
         local ultimoFallback = 0
@@ -13769,13 +13816,22 @@ do
                     ultimoBonesCheck = tick()
                 end
 
-                -- Quest do Castelo Assombrado: se o toggle "Aceitar Missão Osso"
-                -- (FARM SETTINGS) estiver ligado e não houver quest visível, vai
-                -- até o NPC e aceita via StartQuest (lógica do exemplo; throttle
-                -- de 20s). Flag nil (bloco não executou) mantém o aceite sempre.
-                if shared.CelestialOssoAceitarQuest ~= false and not questOssoVisivel() and tick() - ultimaQuestTentativa >= 20 then
-                    ultimaQuestTentativa = tick()
-                    pcall(aceitarQuestOsso, meuId)
+                -- Quest do Castelo Assombrado (correção do usuário): NÃO trocar/pular a
+                -- missão em andamento. Só aceita uma nova quando a atual não está ativa:
+                -- sem quest visível E sem progresso "(x/y)" em nenhum HUD, e a última
+                -- quest vista sumiu há pelo menos 15s (concluída). Throttle de 20s.
+                if shared.CelestialOssoAceitarQuest ~= false then
+                    local visivel = questOssoVisivel()
+                    local paProg = progressoQuestOsso()
+                    if visivel or paProg ~= nil then
+                        questVistaOsso = true
+                        ultimaVistaOsso = tick()
+                    elseif questVistaOsso and (tick() - ultimaVistaOsso) < 15 then
+                        -- viu a missão há pouco e ela sumiu: dá uma folga antes de aceitar outra
+                    elseif tick() - ultimaQuestTentativa >= 20 then
+                        ultimaQuestTentativa = tick()
+                        pcall(aceitarQuestOsso, meuId)
+                    end
                 end
 
                 -- PRIORIDADE DA MISSÃO: setQuest (bichos da quest ativa, se identificada)
