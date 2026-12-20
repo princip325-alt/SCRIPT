@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.440
+-- VERSÃO: 1.441
 -- DATA: 20/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -13821,22 +13821,44 @@ do
                     ultimoBonesCheck = tick()
                 end
 
+                -- ===== ESTADO DA MISSÃO (mesma mecânica do Auto Farm Level) =====
+                -- Missão ativa = HUD de quest visível OU progresso "(x/y)" em algum HUD
+                -- (mesma detecção do questAtiva() do Level). Com missão ativa o farm só
+                -- caça o bicho dela; SEM missão ativa ele NÃO mata nada: o ciclo de aceite
+                -- abaixo vai até o NPC pegar a próxima missão (pedido do usuário — antes
+                -- o farm ficava matando bichos depois da missão acabar).
+                local visivel = questOssoVisivel()
+                local paProg = progressoQuestOsso()
+                local missaoAtiva = visivel or paProg ~= nil
+                if missaoAtiva then
+                    questVistaOsso = true
+                    ultimaVistaOsso = tick()
+                end
+
                 -- Quest do Castelo Assombrado (correção do usuário): NÃO trocar/pular a
                 -- missão em andamento. Só aceita uma nova quando a atual não está ativa:
                 -- sem quest visível E sem progresso "(x/y)" em nenhum HUD, e a última
                 -- quest vista sumiu há pelo menos 15s (concluída). Throttle de 20s.
-                if shared.CelestialOssoAceitarQuest ~= false then
-                    local visivel = questOssoVisivel()
-                    local paProg = progressoQuestOsso()
-                    if visivel or paProg ~= nil then
-                        questVistaOsso = true
-                        ultimaVistaOsso = tick()
-                    elseif questVistaOsso and (tick() - ultimaVistaOsso) < 15 then
+                if shared.CelestialOssoAceitarQuest ~= false and not missaoAtiva then
+                    if questVistaOsso and (tick() - ultimaVistaOsso) < 15 then
                         -- viu a missão há pouco e ela sumiu: dá uma folga antes de aceitar outra
                     elseif tick() - ultimaQuestTentativa >= 20 then
                         ultimaQuestTentativa = tick()
-                        pcall(aceitarQuestOsso, meuId)
+                        local okAceite, resAceite = pcall(aceitarQuestOsso, meuId)
+                        if okAceite and resAceite then
+                            missaoAtiva = true -- StartQuest aceito: já conta como missão ativa
+                        end
                     end
+                end
+
+                -- ===== SEM MISSÃO ATIVA: NÃO CAÇA (disciplina do Auto Farm Level) =====
+                -- Missão de osso concluída (ou ainda não aceita): o farm NÃO mata bicho
+                -- nenhum e fica aguardando o ciclo de aceite buscar a próxima missão no
+                -- NPC. Exceção: toggle "Aceitar Missão Osso" desligado → comportamento
+                -- antigo (farma ossos sem missão, como sempre foi).
+                if not missaoAtiva and shared.CelestialOssoAceitarQuest ~= false then
+                    task.wait(1)
+                    return
                 end
 
                 -- PRIORIDADE DA MISSÃO: setQuest (bichos da quest ativa, se identificada)
@@ -13990,30 +14012,19 @@ do
                         local r2, hum2 = raizOsso()
                         if not r2 or not hum2 or hum2.Health <= 0 then break end
                         
-                        -- Re-verifica se o mob ainda existe (a cada 3s)
+                        -- Re-verifica se o PRÓPRIO alvo ainda existe (a cada 3s): se ele
+                        -- morreu/sumiu, sai na hora para o ciclo pegar o próximo (mesma
+                        -- disciplina do Auto Farm Level — não roda de mob em mob).
                         if tick() - lastRecheck >= recheckInterval then
-                            local alvosAtual = acharBoni()
-                            -- Inclui o alvo atual na varredura mesmo quando ele não está na lista
-                            -- de ossos (bicho da missão ativa pode ser de outro tipo).
                             local alvoHum = alvo:FindFirstChildOfClass("Humanoid")
-                            if alvo.Parent and alvoHum and alvoHum.Health > 0 then
-                                alvosAtual[#alvosAtual + 1] = alvo
-                            end
-                            local mobExiste = false
-                            for _, m in ipairs(alvosAtual) do
-                                local mr = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
-                                if mr and (mr.Position - ar.Position).Magnitude < 60 then
-                                    mobExiste = true
-                                    ar = mr -- Atualiza referência se moveu
-                                    pontoHover = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)
-                                    break
-                                end
-                            end
-                            if not mobExiste then
+                            local mr = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart or alvo:FindFirstChildWhichIsA("BasePart", true)
+                            if alvo.Parent and alvoHum and alvoHum.Health > 0 and mr then
+                                ar = mr -- Re-sincroniza a referência de posição do alvo
+                                lastRecheck = tick()
+                            else
                                 logOsso("Mob morreu ou sumiu, procurando próximo...", "DEBUG")
                                 break
                             end
-                            lastRecheck = tick()
                         end
                         
                         atacarOsso(filtro)
