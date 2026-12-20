@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.442
+-- VERSÃO: 1.443
 -- DATA: 20/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -10117,12 +10117,39 @@ do
     shared.CelestialAtacarAlvo = AttackNoCoolDown -- usado pelo Auto Fazer Eventos do Mar (aba Sea Event)
 
     -- KILL AURA
- local molduraAura = criarMoldura(contMulti, 0, 60, "KILL AURA")
+ local molduraAura = criarMoldura(contMulti, 0, 145, "KILL AURA")
     local auraBox, auraBtn = criarToggle(molduraAura)
     local auraCircle = auraBox:FindFirstChild("Circle")
+    -- Aviso permanente no mesmo padrão do Sistema Anti-Ban (pedido do usuário):
+    -- o Kill Aura não pode ser desligado.
+    local msgLabelAura = Instance.new("TextLabel", molduraAura)
+    msgLabelAura.Size = UDim2.new(1, -20, 0, 40)
+    msgLabelAura.Position = UDim2.new(0, 10, 0, 50)
+    msgLabelAura.BackgroundTransparency = 1
+    msgLabelAura.Text = "Proteção Ativa"
+    msgLabelAura.TextColor3 = COR_BOLINHA_VERDE
+    msgLabelAura.Font = FONTE_TEXTO
+    msgLabelAura.TextSize = 12
+    msgLabelAura.TextWrapped = true
+    msgLabelAura.TextXAlignment = Enum.TextXAlignment.Center
+    msgLabelAura.TextYAlignment = Enum.TextYAlignment.Center
+
+    local auraXBtn = Instance.new("TextButton", molduraAura)
+    auraXBtn.Size = UDim2.new(0, 40, 0, 28)
+    auraXBtn.Position = UDim2.new(0.5, -20, 0, 100)
+    auraXBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+    auraXBtn.Text = "X"
+    auraXBtn.TextColor3 = COR_TEXTO
+    auraXBtn.Font = FONTE_TEXTO
+    auraXBtn.TextSize = 16
+    auraXBtn.Visible = false
+    auraXBtn.ZIndex = 5
+    Instance.new("UICorner", auraXBtn).CornerRadius = UDim.new(0, 6)
+    addWhiteStroke(auraXBtn)
     -- Estado compartilhado para integração com Auto Farm
-    -- Inicia ativo por padrão (pedido do usuário); a sync no fim deste bloco liga o visual e o loop
-    if shared.CelestialKillAuraAtivo == nil then shared.CelestialKillAuraAtivo = true end
+    -- Kill Aura é PERMANENTE (pedido do usuário): sempre ligado ao iniciar o hub;
+    -- a sync no fim deste bloco liga o visual e o loop.
+    shared.CelestialKillAuraAtivo = true
     local auraLoop = nil
     local function atualizarVisualAura(ligado)
         shared.CelestialKillAuraAtivo = ligado
@@ -10138,6 +10165,10 @@ do
                     -- Auto Farm Osso gerencia o ataque com o filtro da missão (pedido do usuário):
                     -- o loop manual fica em pausa para não matar bicho fora da missão.
                     if shared.CelestialAutoFarmOssoAtivo then return end
+                    -- Auto Farm Level gerencia o ataque com o filtro da quest: o loop manual
+                    -- pausa durante o farm (mas continua vivo — Kill Aura é permanente e
+                    -- volta a atacar sozinho ao desligar o farm).
+                    if shared.CelestialFarmLevelAtivo then return end
                     local especial = shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()
                     if not _G.TipoArma and not especial then return end
                     local char = player.Character
@@ -10180,43 +10211,31 @@ do
     auraBtn.MouseButton1Click:Connect(function()
         if flyAtivo then vibrar(); return end
         vibrar()
-        -- Se Auto Farm estiver rodando, não permite desligar Kill Aura manualmente (é gerenciado pelo farm)
-        if shared.CelestialFarmLevelAtivo then
-            print("[Celestial Hub] Kill Aura é gerenciado pelo Auto Farm Level. Desative o Auto Farm para controlar manualmente.")
-            return
-        end
-        if shared.CelestialAutoFarmOssoAtivo then
-            print("[Celestial Hub] Kill Aura é gerenciado pelo Auto Farm Osso. Desative o Auto Farm Osso para controlar manualmente.")
-            return
-        end
-        local ligar = not shared.CelestialKillAuraAtivo
-        atualizarVisualAura(ligar)
-        if ligar then
-            -- Ao ligar, marca (equipa) a arma/estilo escolhido UMA vez.
-            pcall(function()
-                if not _G.TipoArma then return end
-                local char = player.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if not char or not hum then return end
-                local atual = char:FindFirstChildOfClass("Tool")
-                if atual and atual.ToolTip == _G.TipoArma then return end
-                for _, tool in ipairs(player.Backpack:GetChildren()) do
-                    if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
-                        hum:EquipTool(tool)
-                        break
-                    end
-                end
-            end)
+        -- Kill Aura é PERMANENTE (pedido do usuário): não pode ser desligado, igual ao
+        -- Sistema Anti-Ban. Mostra o mesmo aviso + botão X vermelho.
+        if not shared.CelestialKillAuraAtivo then
+            -- Rede de segurança: se por algum motivo estiver desligado, religa.
+            atualizarVisualAura(true)
             iniciarAuraLoop()
-        else
-            pararAuraLoop()
+            return
         end
+        msgLabelAura.TextColor3 = COR_ALERTA
+        msgLabelAura.Text = "Sua segurança é nossa prioridade.\nÉ impossível desativar."
+        auraXBtn.Visible = true
+    end)
+
+    auraXBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        auraXBtn.Visible = false
+        msgLabelAura.TextColor3 = COR_BOLINHA_VERDE
+        msgLabelAura.Text = "Proteção Ativa"
     end)
 
     -- Sincroniza visual inicial
     atualizarVisualAura(shared.CelestialKillAuraAtivo)
     if shared.CelestialKillAuraAtivo then iniciarAuraLoop() end
-    -- Auto Farm Level usa ataques filtrados pelo mob da quest; encerra o loop manual sem filtro.
+    -- API mantida por compatibilidade (ninguém chama mais — Kill Aura é permanente):
+    -- o loop manual pausa sozinho durante os Auto Farms (checagem de flags dentro do loop).
     shared.CelestialPararAuraLoop = function()
         if auraLoop or shared.CelestialKillAuraAtivo then
             pcall(pararAuraLoop)
@@ -10613,7 +10632,7 @@ do
     end)
 
     end -- [AUTO CLICK] fim do escopo
-    contMulti.CanvasSize = UDim2.new(0, 0, 0, 1175)
+    contMulti.CanvasSize = UDim2.new(0, 0, 0, 1260)
 
     -- FLY LOGIC (adaptado do Infinite Yield; mantém o botão original)
     local flyConnection = nil
@@ -13190,8 +13209,9 @@ function State.StartLevel()
     logFarm("Bring Mob: " .. ((shared.CelestialBringMob == true) and "LIGADO (puxa os mobs para um ponto e ataca)" or "DESLIGADO (mata um mob de cada vez)") .. " - altere no toggle da aba MULTI FARM", "INFO")
     logFarm("Arma/estilo: " .. tostring(_G.TipoArma or "nenhum selecionado") .. " (Seleção de Combate, aba MULTI FARM)", "INFO")
 
-    -- O Kill Aura agora faz parte do Auto Farm Level: para o loop manual (sem filtro) e usa o ataque do próprio farm
-    if shared.CelestialPararAuraLoop then pcall(shared.CelestialPararAuraLoop) end
+    -- Kill Aura é permanente (pedido do usuário): não é desligado pelo farm. O loop manual
+    -- pausa sozinho durante o Auto Farm Level (checagem de shared.CelestialFarmLevelAtivo
+    -- dentro do loop) e volta a atacar ao desligar o farm.
     iniciarAtaque(meuId)
 
     -- Usa acesso direto ao invés de chamar função local (evita erro de ordem de definição)
@@ -14204,17 +14224,9 @@ do
             statusOsso("Iniciando...", COR_BOLINHA_VERDE)
             task.spawn(loopFarmOsso, meuId)
         else
-            -- Desativa Kill Aura integrado com limpeza completa (loop + visual + flag):
-            -- setar só a flag deixava o toggle dessincronizado e o próximo clique não
-            -- religava o loop (bug do usuário ao usar estilo de luta + Kill Aura manual
-            -- depois de desligar o Auto Farm).
-            if shared.CelestialPararAuraLoop then
-                pcall(shared.CelestialPararAuraLoop)
-                logOsso("Kill Aura desativado automaticamente pelo Auto Farm Osso", "INFO")
-            elseif shared.CelestialKillAuraAtivo then
-                shared.CelestialKillAuraAtivo = false
-                logOsso("Kill Aura desativado automaticamente pelo Auto Farm Osso", "INFO")
-            end
+            -- Kill Aura é PERMANENTE (pedido do usuário): NÃO é desligado junto com o farm.
+            -- O loop manual fica em pausa durante o Osso (checagem de CelestialAutoFarmOssoAtivo)
+            -- e volta a atacar sozinho ao desligar o farm.
             logOsso("Botão clicado - PARANDO Auto Farm Osso", "INFO")
             ativoOsso = false
             shared.CelestialAutoFarmOssoAtivo = false
@@ -14225,13 +14237,8 @@ do
         Parar = function()
             ativoOsso = false
             shared.CelestialAutoFarmOssoAtivo = false
-            -- Limpeza completa do Kill Aura (loop + visual + flag), igual ao desligar
-            -- pelo botão; fallback para a flag direta se o bloco do Kill Aura não existiu.
-            if shared.CelestialPararAuraLoop then
-                pcall(shared.CelestialPararAuraLoop)
-            else
-                shared.CelestialKillAuraAtivo = false
-            end
+            -- Kill Aura é PERMANENTE: não é desligado aqui; o loop manual pausa durante o
+            -- Auto Farm Level/Osso e volta sozinho ao desligar o farm.
             idOsso = idOsso + 1
             pcall(function()
                 ossoBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
