@@ -1,7 +1,7 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.222
--- DATA: 09/12/2026
+-- VERSÃO: 1.440
+-- DATA: 20/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
 
@@ -3753,7 +3753,7 @@ do
             gearMsg.TextXAlignment = Enum.TextXAlignment.Center
 
             local COR_GEAR = Color3.fromRGB(0, 210, 255)
-            local gearAtivo = false
+            local gearAtivo = true -- ativado de fábrica (pedido do usuário)
             local gearId = 0
             local gearTags = {}
 
@@ -3836,6 +3836,20 @@ do
                     gearMsg.Text = "Procurando a ilha da Miragem..."
                 end
             end
+
+            -- Ativado de fábrica (pedido do usuário): visual já ligado e varredura
+            -- iniciando no carregamento do script (mesmo loop do clique no toggle).
+            gearBox.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
+            if gearCircle then gearCircle.Position = UDim2.new(0, 25, 0.5, -10) end
+            gearMsg.TextColor3 = COR_BOLINHA_VERDE
+            gearMsg.Text = "Procurando a ilha da Miragem..."
+            task.spawn(function()
+                local meuId = gearId
+                while gearAtivo and gearId == meuId do
+                    pcall(atualizarGear)
+                    task.wait(0.5)
+                end
+            end)
 
             gearBtn.MouseButton1Click:Connect(function()
                 vibrar()
@@ -8929,13 +8943,16 @@ do
  local molduraHaki = criarMoldura(contMulti, 40, 60, "Auto Haki (Buso)")
     local hakiBox, hakiBtn = criarToggle(molduraHaki)
     local hakiCircle = hakiBox:FindFirstChild("Circle")
-    local hakiAtivo = false
+    local hakiAtivo = true -- ativado de fábrica (pedido do usuário)
     hakiBtn.MouseButton1Click:Connect(function()
         vibrar()
         hakiAtivo = not hakiAtivo
         TweenService:Create(hakiBox, TweenInfo.new(0.15), {BackgroundColor3 = hakiAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
         if hakiCircle then TweenService:Create(hakiCircle, TweenInfo.new(0.15), {Position = hakiAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
     end)
+    -- Ativado de fábrica: visual já sincronizado com o estado inicial (ligado).
+    hakiBox.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
+    if hakiCircle then hakiCircle.Position = UDim2.new(0, 25, 0.5, -10) end
     task.spawn(function()
         while task.wait(0.2) do
             if hakiAtivo then
@@ -9288,7 +9305,7 @@ do
     -- AUTO EQUIPAR ARMA (SELETOR COM O MESMO PADRÃO VISUAL DE IDIOMAS)
     local molduraArma = criarMoldura(contMulti, 0, 117, "Auto Equipar Arma")
     local armasList = {"Melee", "Sword", "Blox Fruit", "Gun"}
-    _G.TipoArma = "Gun"
+    _G.TipoArma = "Melee" -- estilo de luta melee de fábrica (pedido do usuário)
 
     local armaBtn = Instance.new("TextButton", molduraArma)
     armaBtn.Size = UDim2.new(1, -20, 0, 32)
@@ -11953,7 +11970,7 @@ do
     -- ===== Variáveis do Auto Farm Level (PASSO 1 do roteiro de correção) =====
     local ativo, idFarm = false, 0
     local posVoo, tweenAtual, vooConn = nil, nil, nil
-    local VEL_VOO_SUAVE = 60 -- studs/s: deslizamento do "voo parado" quando o ponto de hover muda (suave, sem "teleportezinho")
+    local VEL_VOO_SUAVE = 120 -- studs/s: deslizamento suave do "voo parado" (entre mortes do farm fica ~1s, sem "teleportezinho")
     local noclipConn, noclipOrig = nil, {}
     local listaQuestsCache, giverCache = nil, {}
     local questIniciada, questMobAtual, questTotalAtual, bringAntes, ilhaAtualCache = nil, nil, nil, nil, nil
@@ -12117,7 +12134,7 @@ end
         local dist = (r.Position - pos).Magnitude
         if dist < 3 then return end
         -- Viagem limitada em velocidade: nem "rapidão" (teleporte), nem lenta demais.
-        local vel = math.clamp(tonumber(_G.FarmSpeed) or 225, 60, 150)
+        local vel = math.clamp(tonumber(_G.FarmSpeed) or 225, 60, 200)
         local tempo = math.max(dist / vel, 0.1)
         local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
         tweenAtual = tw
@@ -13017,7 +13034,7 @@ end
                 if usarBring then
                     if dMin > 95 then
                         semAlcanceDesde = semAlcanceDesde or tick()
-                        if ancora and (tick() - semAlcanceDesde) > 4 then
+                        if ancora and (tick() - semAlcanceDesde) > 2 then
                             logFarm("Bring Mob ligado, mas nenhum mob chegou ao alcance (mais perto a " .. math.floor(dMin) .. " studs). Atacando um por vez por 20s.", "WARN")
                             bringFalhouAte = tick() + 20
                             ancora = nil
@@ -13447,20 +13464,36 @@ do
         local g = player:FindFirstChild("PlayerGui")
         if not g then return "" end
         local partes = {}
-        local function lerTextos(obj, prof)
-            if obj == nil or prof > 6 or #partes > 40 then return end
-            if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible ~= false then
-                local t = obj.Text
-                if type(t) == "string" and t ~= "" then partes[#partes + 1] = string.lower(t) end
+        -- Exclui a UI do próprio hub (mesmo critério do questTextoVisivelDe do Level).
+        local function nossaGui(obj)
+            local p = obj
+            while p do
+                if p == gui then return true end
+                p = p.Parent
             end
-            for _, filho in ipairs(obj:GetChildren()) do lerTextos(filho, prof + 1) end
+            return false
         end
+        local function visivel(obj)
+            local p = obj
+            while p and p ~= game do
+                if p:IsA("GuiObject") and p.Visible == false then return false end
+                if p:IsA("ScreenGui") and p.Enabled == false then return false end
+                p = p.Parent
+            end
+            return true
+        end
+        -- Scan completo (com limite): a quest pode estar em qualquer HUD do jogo,
+        -- não só em Main.Quest/TrackedQuestFrame. Quem chama tem cache de 1s.
         local ok = pcall(function()
-            local main = g:FindFirstChild("Main")
-            local q = main and main:FindFirstChild("Quest")
-            if q and q.Visible == true then lerTextos(q, 0) end
-            local tq2 = g:FindFirstChild("TrackedQuestFrame")
-            if tq2 and tq2.Enabled == true then lerTextos(tq2, 0) end
+            for _, obj in ipairs(g:GetDescendants()) do
+                if #partes >= 300 then break end
+                if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible ~= false then
+                    local t = obj.Text
+                    if type(t) == "string" and t ~= "" and not nossaGui(obj) and visivel(obj) then
+                        partes[#partes + 1] = string.lower(t)
+                    end
+                end
+            end
         end)
         if not ok then return "" end
         return table.concat(partes, "|")
@@ -13476,9 +13509,9 @@ do
                 if string.find(txt, string.lower(nome), 1, true) then set[string.lower(nome)] = true end
             end
         end
-        -- 2) fallback: dados do módulo Quests do jogo. Se o farm registrou qual quest
-        -- aceitou, usa só ela; senão union dos HauntedQuest1/2 (melhor esforço).
-        if next(set) == nil and (questOssoVisivel() or questOssoAceita ~= nil) then
+        -- 2) dados do módulo Quests do jogo (sempre tentados, não dependem do HUD):
+        -- mobs da quest aceita pelo farm (exata) ou, sem registro, union dos HauntedQuest.
+        do
             pcall(function()
                 local mod = ReplicatedStorage:FindFirstChild("Quests")
                 if not mod then return end
@@ -13748,10 +13781,12 @@ do
                 -- PRIORIDADE DA MISSÃO: setQuest (bichos da quest ativa, se identificada)
                 -- vale para a seleção de alvo, o filtro de ataque e a busca no mundo.
                 local setQuest = mobDaQuestOsso()
-                -- PRIORIDADE: Verifica se Soul Reaper (boss) está vivo
+                -- PRIORIDADE: Verifica se Soul Reaper (boss) está vivo. Com missão
+                -- identificada o modo estrito cuida do alvo (boss só entra automático
+                -- quando não há missão ativa).
                 local soulReaper = acharSoulReaper()
                 local alvo
-                if soulReaper then
+                if soulReaper and next(setQuest) == nil then
                     alvo = soulReaper
                     logOsso("Soul Reaper detectado vivo! Priorizando boss...", "INFO")
                     statusOsso("Soul Reaper detectado! Indo para o boss...", COR_BOLINHA_VERDE)
@@ -13768,19 +13803,31 @@ do
                         end
                     end
                     if #alvosQuest > 0 then
-                        logOsso("Quest ativa: priorizando bicho da missão (" .. #alvosQuest .. " vivo(s) no mapa)", "INFO")
+                        logOsso("Quest ativa: focando o bicho da missão (" .. #alvosQuest .. " vivo(s) no mapa)", "INFO")
                         alvo = maisPertoOsso(alvosQuest, r.Position)
-                    else
-                        -- Quest ativa e o bicho dela NÃO está na lista de ossos: procura o
-                        -- bicho da missão direto no mundo (pode ser outro tipo de NPC).
-                        local mobQuest = nil
-                        if next(setQuest) ~= nil then mobQuest = acharMobQuestOsso(setQuest) end
+                    elseif next(setQuest) ~= nil then
+                        -- MODO ESTRICTO (pedido do usuário): com missão identificada o farm
+                        -- só caça o bicho da missão — não mata bicho sem relação com ela.
+                        local mobQuest = acharMobQuestOsso(setQuest)
                         if mobQuest then
                             logOsso("Quest ativa: bicho da missão encontrado no mundo (" .. mobQuest.Name .. "), indo até ele...", "INFO")
                             alvo = mobQuest
                         else
-                            alvo = maisPertoOsso(alvos, r.Position)
+                            -- Bicho da missão não está no mapa: vai aguardar na área de ossos
+                            -- (onde ele surge) em vez de matar outro bicho.
+                            logOsso("Quest ativa: bicho da missão fora do mapa; aguardando na área de ossos...", "INFO")
+                            if emSea3Osso() and tick() - ultimoFallback >= 15 then
+                                local rFbQ = raizOsso()
+                                if rFbQ and (CF_FARME_OSSO.Position - rFbQ.Position).Magnitude > 100 then
+                                    ultimoFallback = tick()
+                                    moverParaOsso(CF_FARME_OSSO, meuId, 60)
+                                end
+                            end
+                            task.wait(1)
+                            return
                         end
+                    else
+                        alvo = maisPertoOsso(alvos, r.Position)
                     end
                     if not alvo then
                         logOsso("Nenhum NPC de osso encontrado, retentando...", "WARN")
@@ -26942,7 +26989,117 @@ addcmd('deleteselectedtool',{'dst'},function(args, speaker)
 end)
 
 addcmd("console", {}, function(args, speaker)
-	StarterGui:SetCore("DevConsoleVisible", true)
+	-- Console LITERAL do jogo (pedido do usuário): janela própria mostrando a saída
+	-- real do LogService do jogo (prints, avisos e erros), com botão X funcionando.
+	-- (Antes: SetCore("DevConsoleVisible") -> caixinha vazia e sem como fechar.)
+	local LogServ = game:GetService("LogService")
+	local velho = nil
+	pcall(function() velho = game.CoreGui:FindFirstChild("CelestialConsoleJogo") end)
+	if velho then pcall(function() velho:Destroy() end) end
+	local g = Instance.new("ScreenGui")
+	g.Name = "CelestialConsoleJogo"
+	g.ResetOnSpawn = false
+	g.DisplayOrder = 99
+	local parentou = false
+	pcall(function() g.Parent = game:GetService("CoreGui"); parentou = (g.Parent ~= nil) end)
+	if not parentou and type(gethui) == "function" then
+		pcall(function() g.Parent = gethui(); parentou = (g.Parent ~= nil) end)
+	end
+	if not parentou then
+		pcall(function() g.Parent = player:FindFirstChild("PlayerGui"); parentou = (g.Parent ~= nil) end)
+	end
+	if not parentou then return end
+	local function mk(classe, props, pai)
+		local o = Instance.new(classe)
+		for k, v in pairs(props) do o[k] = v end
+		o.Parent = pai
+		return o
+	end
+	local fundo = mk("Frame", {
+		Size = UDim2.fromScale(0.62, 0.55),
+		Position = UDim2.fromScale(0.19, 0.22),
+		BackgroundColor3 = Color3.fromRGB(18, 18, 22),
+		BorderSizePixel = 0,
+		Active = true,
+	}, g)
+	mk("UICorner", {CornerRadius = UDim.new(0, 10)}, fundo)
+	mk("TextLabel", {
+		Size = UDim2.new(1, -90, 0, 30),
+		Position = UDim2.new(0, 12, 0, 6),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Color3.fromRGB(120, 220, 130),
+		Text = "Console do Jogo (LogService)",
+	}, fundo)
+	local fechar = mk("TextButton", {
+		Size = UDim2.fromOffset(30, 30),
+		Position = UDim2.new(1, -38, 0, 5),
+		BackgroundColor3 = Color3.fromRGB(200, 60, 60),
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+		Text = "X",
+		TextSize = 16,
+		Font = Enum.Font.GothamBold,
+		Active = true,
+	}, fundo)
+	mk("UICorner", {CornerRadius = UDim.new(0, 8)}, fechar)
+	local scroll = mk("ScrollingFrame", {
+		Size = UDim2.new(1, -16, 1, -48),
+		Position = UDim2.new(0, 8, 0, 40),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	}, fundo)
+	local label = mk("TextLabel", {
+		Size = UDim2.new(1, -8, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextColor3 = Color3.fromRGB(210, 210, 215),
+		TextSize = 13,
+		Font = Enum.Font.Code,
+		Text = "",
+	}, scroll)
+	local linhas = {}
+	local function render()
+		local txt = table.concat(linhas, "\n")
+		if #txt > 100000 then txt = string.sub(txt, #txt - 99999) end
+		label.Text = txt
+	end
+	local function addMsg(msg, tipo)
+		local nomeTp = "OUT"
+		pcall(function()
+			nomeTp = tostring(tipo and tipo.Name or tipo):gsub("MessageType.Message", ""):gsub("Enum.", "")
+		end)
+		linhas[#linhas + 1] = "[" .. os.date("%H:%M:%S") .. "] [" .. nomeTp .. "] " .. tostring(msg)
+		while #linhas > 300 do table.remove(linhas, 1) end
+		render()
+	end
+	pcall(function()
+		local hist = LogServ:GetLogHistory()
+		if type(hist) == "table" then
+			for _, e in ipairs(hist) do
+				addMsg(e.message, e.messageType)
+			end
+		end
+	end)
+	local connAtual = nil
+	connAtual = LogServ.MessageOut:Connect(function(msg, tipo)
+		pcall(addMsg, msg, tipo)
+	end)
+	fechar.MouseButton1Click:Connect(function()
+		if connAtual then connAtual:Disconnect(); connAtual = nil end
+		pcall(function() g:Destroy() end)
+	end)
+	Hub.aoEncerrar(function()
+		if connAtual then connAtual:Disconnect(); connAtual = nil end
+		pcall(function() g:Destroy() end)
+	end)
+	render()
 end)
 
 addcmd('oldconsole',{},function(args, speaker)
