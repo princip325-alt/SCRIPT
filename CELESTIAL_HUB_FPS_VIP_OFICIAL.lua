@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.441
+-- VERSÃO: 1.442
 -- DATA: 20/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -9429,7 +9429,9 @@ do
                     atualizarLista("")
 
                     -- A troca da arma não desliga o Kill Aura quando ele está ativo.
-                    if auraAtivo then
+                    -- Estado real em shared (o antigo `auraAtivo` local do bloco do Fly
+                    -- nunca era ligado, então a re-equipagem nunca acontecia).
+                    if shared.CelestialKillAuraAtivo then
                         pcall(function()
                             local char = player.Character
                             local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -10156,6 +10158,11 @@ do
                 end)
                 task.wait(0.1)
             end
+            -- A flag foi desligada de fora (ex.: Auto Farm Osso desligado): a thread morre
+            -- sozinha aqui; limpa a referência para o próximo clique no toggle poder
+            -- religar o loop (sem isso, `auraLoop` ficava apontando para a thread morta
+            -- e o Kill Aura manual nunca atacava de novo).
+            auraLoop = nil
         end)
     end
 
@@ -13551,8 +13558,11 @@ do
                 for nomeQ, q in pairs(tbl) do
                     if type(nomeQ) == "string" and string.find(nomeQ, "HauntedQuest", 1, true) and type(q) == "table"
                         and (questOssoAceita == nil or nomeQ == questOssoAceita.nome) then
-                        for _, d in pairs(q) do
-                            if type(d) == "table" and type(d.Task) == "table" then
+                        for iQuest, d in pairs(q) do
+                            -- Com missão aceita: só o idx exato dela (juntar todos os idx
+                            -- fazia o farm caçar bicho de outra missão/level).
+                            if type(d) == "table" and type(d.Task) == "table"
+                                and (questOssoAceita == nil or iQuest == questOssoAceita.idx) then
                                 for mob in pairs(d.Task) do
                                     if type(mob) == "string" and mob ~= "" then set[string.lower(mob)] = true end
                                 end
@@ -13655,8 +13665,104 @@ do
         return r3 ~= nil and (cf.Position - r3.Position).Magnitude <= raioChegada
     end
 
-    -- Aceita a quest do Castelo Assombrado (StartQuest HauntedQuest2/1).
-    -- Combinações na mesma ordem do exemplo (escolha aleatória).
+    -- Registro de falha do StartQuest (rotação de combinações): se o servidor recusar
+    -- uma combinação, a próxima tentativa pula ela por 90s (evita insistir na mesma).
+    local falhaQuestOsso = {combo = nil, t = 0}
+
+    -- Level do personagem (Data.Level.Value); nil se ainda não der para ler.
+    local function nivelPersonagemOsso()
+        local okN, lvl = pcall(function()
+            local d = player:FindFirstChild("Data")
+            local lv = d and d:FindFirstChild("Level")
+            if not lv then return nil end
+            return tonumber(lv.Value)
+        end)
+        if okN and type(lvl) == "number" then return lvl end
+        return nil
+    end
+
+    -- Escolhe a combinação de quest de ossos pelo LEVEL do personagem (correção do
+    -- usuário): varre o módulo Quests do jogo (HauntedQuest*/idx -> LevelReq) e
+    -- prefere a de MAIOR LevelReq que o level atual alcança (ex.: level 2.500 → a
+    -- missão mais alta possível). Empate: HauntedQuest2 > HauntedQuest1, depois idx
+    -- maior. Sem level legível ou sem dados no módulo: sorteio das 4 combinações
+    -- clássicas (comportamento antigo, com aviso no log).
+    local function escolherComboQuestOsso()
+        local level = nivelPersonagemOsso()
+        local combinacoes = {
+            {"HauntedQuest2", 2},
+            {"HauntedQuest2", 1},
+            {"HauntedQuest1", 1},
+            {"HauntedQuest1", 2},
+        }
+        local candidatos = {}
+        if level then
+            local okM, tbl = pcall(function()
+                local mod = ReplicatedStorage:FindFirstChild("Quests")
+                if not mod then return nil end
+                return require(mod)
+            end)
+            if okM and type(tbl) == "table" then
+                for nomeQ, q in pairs(tbl) do
+                    if type(nomeQ) == "string" and string.find(nomeQ, "HauntedQuest", 1, true) and type(q) == "table" then
+                        for iQuest, d in pairs(q) do
+                            if type(iQuest) == "number" and type(d) == "table" and type(d.LevelReq) == "number" then
+                                candidatos[#candidatos + 1] = {nome = nomeQ, idx = iQuest, nivel = d.LevelReq}
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if #candidatos == 0 then
+            logOsso("Sem level/dados do módulo Quests; sorteando combinação clássica de quest", "WARN")
+            local c = combinacoes[math.random(1, #combinacoes)]
+            return {nome = c[1], idx = c[2], nivel = nil}
+        end
+        -- Comparador: alcançável (LevelReq <= level) vence inalcançável; entre os
+        -- alcançáveis, o de MAIOR nivel; entre inalcançáveis, o de MENOR nivel
+        -- (a mais próxima do que dá para fazer).
+        local function prefereOsso(a, b)
+            local alcA = a.nivel <= level
+            local alcB = b.nivel <= level
+            if alcA ~= alcB then return alcA end
+            if a.nivel ~= b.nivel then
+                if alcA then return a.nivel > b.nivel end
+                return a.nivel < b.nivel
+            end
+            local pA = string.find(a.nome, "HauntedQuest2", 1, true) and 1 or 0
+            local pB = string.find(b.nome, "HauntedQuest2", 1, true) and 1 or 0
+            if pA ~= pB then return pA > pB end
+            return a.idx > b.idx
+        end
+        -- Melhor candidato, pulando o que o servidor recusou há menos de 90s.
+        local escolha = nil
+        for _, cand in ipairs(candidatos) do
+            local recente = falhaQuestOsso.combo == (cand.nome .. "#" .. tostring(cand.idx)) and (tick() - falhaQuestOsso.t) < 90
+            if not recente and (escolha == nil or prefereOsso(cand, escolha)) then
+                escolha = cand
+            end
+        end
+        if escolha == nil then
+            -- Defensivo: o único candidato registrado foi recusado há pouco; recomeça
+            -- a rotação ignorando o registro em vez de travar o farm.
+            for _, cand in ipairs(candidatos) do
+                if escolha == nil or prefereOsso(cand, escolha) then escolha = cand end
+            end
+        end
+        if escolha == nil then
+            local c = combinacoes[math.random(1, #combinacoes)]
+            return {nome = c[1], idx = c[2], nivel = nil}
+        end
+        logOsso("Quest de ossos escolhida: " .. escolha.nome .. " idx " .. tostring(escolha.idx)
+            .. " (LevelReq " .. tostring(escolha.nivel) .. ", level " .. tostring(level) .. ")", "INFO")
+        return escolha
+    end
+
+    -- Aceita a quest do Castelo Assombrado (StartQuest HauntedQuest2/1): combina por
+    -- level e CONFIRMA o aceite no HUD antes de registrar a missão. O servidor pode
+    -- recusar mesmo sem erro Lua (antes o farm registrava a quest recusada e caçava
+    -- o bicho errado — "não tá matando os bichos da missão").
     local function aceitarQuestOsso(meuId)
         if questOssoVisivel() then return true end
         if not emSea3Osso() then return false end
@@ -13665,27 +13771,43 @@ do
             logOsso("Não cheguei ao NPC de quest; tentarei de novo no próximo ciclo", "WARN")
             return false
         end
-        local combinacoes = {
-            {"HauntedQuest2", 2},
-            {"HauntedQuest2", 1},
-            {"HauntedQuest1", 1},
-            {"HauntedQuest1", 2},
-        }
-        local c = combinacoes[math.random(1, #combinacoes)]
+        local escolha = escolherComboQuestOsso()
+        if not escolha then return false end
+        local nomeQ, idxQ = escolha.nome, escolha.idx
         local ok, res = pcall(function()
             local rem = ReplicatedStorage:FindFirstChild("Remotes")
             local commF = rem and rem:FindFirstChild("CommF_")
             if not commF then error("CommF_ não encontrado") end
-            return commF:InvokeServer("StartQuest", c[1], c[2])
+            return commF:InvokeServer("StartQuest", nomeQ, idxQ)
         end)
-        if ok then
-            questOssoAceita = {nome = c[1], idx = c[2]}
+        if not ok then
+            falhaQuestOsso.combo = nomeQ .. "#" .. tostring(idxQ)
+            falhaQuestOsso.t = tick()
+            logOsso("StartQuest erro: " .. tostring(res), "WARN")
+            return false
+        end
+        -- Confirmação de aceite: o retorno do InvokeServer nem sempre vem como `true`,
+        -- então o HUD é a verdade: quest visível OU progresso "(x/y)" fresco, até ~3.5s.
+        -- Sem confirmação → registra a falha na rotação e tenta outra combinação no
+        -- próximo ciclo (throttle de 20s do loop).
+        cacheProgOsso.t = 0
+        local confirmado = false
+        local ini = tick()
+        while ativoOsso and idOsso == meuId and (tick() - ini) < 3.5 do
+            if questOssoVisivel() then confirmado = true; break end
+            if progressoQuestOsso() ~= nil then confirmado = true; break end
+            task.wait(0.25)
+        end
+        if confirmado or res == true then
+            questOssoAceita = {nome = nomeQ, idx = idxQ}
             cacheMobQuest = {t = 0, set = nil}
-            logOsso("StartQuest " .. c[1] .. " idx " .. tostring(c[2]) .. " -> " .. tostring(res), "INFO")
-            statusOsso("Quest de ossos aceita (" .. c[1] .. ")", COR_BOLINHA_VERDE)
+            logOsso("StartQuest " .. nomeQ .. " idx " .. tostring(idxQ) .. " aceito (HUD=" .. tostring(confirmado) .. ", res=" .. tostring(res) .. ")", "INFO")
+            statusOsso("Quest de ossos aceita (" .. nomeQ .. ")", COR_BOLINHA_VERDE)
             return true
         end
-        logOsso("StartQuest falhou: " .. tostring(res), "WARN")
+        falhaQuestOsso.combo = nomeQ .. "#" .. tostring(idxQ)
+        falhaQuestOsso.t = tick()
+        logOsso("StartQuest " .. nomeQ .. " idx " .. tostring(idxQ) .. " não confirmado (res=" .. tostring(res) .. "); tentando outra combinação no próximo ciclo", "WARN")
         return false
     end
 
@@ -13833,6 +13955,14 @@ do
                 if missaoAtiva then
                     questVistaOsso = true
                     ultimaVistaOsso = tick()
+                elseif questOssoAceita ~= nil and questVistaOsso and (tick() - ultimaVistaOsso) >= 15 then
+                    -- A quest que o farm aceitou sumiu da tela há >=15s (concluída ou
+                    -- trocada fora do farm): descarta a referência antiga para a próxima
+                    -- leitura dos mobs da missão ser feita do zero (correção do usuário:
+                    -- o farm parava de matar os bichos da nova missão).
+                    questOssoAceita = nil
+                    cacheMobQuest = {t = 0, set = nil}
+                    logOsso("Missão de ossos anterior encerrada: referência limpa, próxima leitura do zero", "INFO")
                 end
 
                 -- Quest do Castelo Assombrado (correção do usuário): NÃO trocar/pular a
@@ -14074,8 +14204,14 @@ do
             statusOsso("Iniciando...", COR_BOLINHA_VERDE)
             task.spawn(loopFarmOsso, meuId)
         else
-            -- Desativa Kill Aura integrado
-            if shared.CelestialKillAuraAtivo then
+            -- Desativa Kill Aura integrado com limpeza completa (loop + visual + flag):
+            -- setar só a flag deixava o toggle dessincronizado e o próximo clique não
+            -- religava o loop (bug do usuário ao usar estilo de luta + Kill Aura manual
+            -- depois de desligar o Auto Farm).
+            if shared.CelestialPararAuraLoop then
+                pcall(shared.CelestialPararAuraLoop)
+                logOsso("Kill Aura desativado automaticamente pelo Auto Farm Osso", "INFO")
+            elseif shared.CelestialKillAuraAtivo then
                 shared.CelestialKillAuraAtivo = false
                 logOsso("Kill Aura desativado automaticamente pelo Auto Farm Osso", "INFO")
             end
@@ -14089,7 +14225,13 @@ do
         Parar = function()
             ativoOsso = false
             shared.CelestialAutoFarmOssoAtivo = false
-            shared.CelestialKillAuraAtivo = false
+            -- Limpeza completa do Kill Aura (loop + visual + flag), igual ao desligar
+            -- pelo botão; fallback para a flag direta se o bloco do Kill Aura não existiu.
+            if shared.CelestialPararAuraLoop then
+                pcall(shared.CelestialPararAuraLoop)
+            else
+                shared.CelestialKillAuraAtivo = false
+            end
             idOsso = idOsso + 1
             pcall(function()
                 ossoBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
