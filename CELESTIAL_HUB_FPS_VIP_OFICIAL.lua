@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.443
+-- VERSÃO: 1.444
 -- DATA: 20/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -13385,6 +13385,10 @@ end
                 pcall(shared.CelestialFarmOssoBridge.Parar)
                 logFarm("Auto Farm Osso desligado (exclusão mútua com Auto Farm Level)", "WARN")
             end
+            -- Exclusão mútua: desliga os Auto Chefes (Tyrant/Dough V1/V2) se estiverem ativos
+            if shared.CelestialPararFarmsChefe then
+                pcall(shared.CelestialPararFarmsChefe)
+            end
             -- Usa o novo API State.StartLevel (regras do roteiro)
             State.StartLevel()
             status("Auto Farm Level iniciado", COR_BOLINHA_VERDE)
@@ -14211,6 +14215,10 @@ do
                 pcall(ponteLevel.Parar)
                 logOsso("Auto Farm Level desligado (exclusão mútua com Auto Farm Osso)", "WARN")
             end
+            -- Exclusão mútua: desliga os Auto Chefes (Tyrant/Dough V1/V2) se estiverem ativos
+            if shared.CelestialPararFarmsChefe then
+                pcall(shared.CelestialPararFarmsChefe)
+            end
             ativoOsso = true
             shared.CelestialAutoFarmOssoAtivo = true
             idOsso = idOsso + 1
@@ -14260,6 +14268,560 @@ do
     end)
 end
 -- ===================== FIM AUTO FARM OSSO =====================
+
+-- ===================== AUTO CHEFES (TYRANT / DOUGH V1 / DOUGH V2) =====================
+-- Três farms de chefe no mesmo padrão do Auto Farm Osso: descobrem a ilha pelo nome
+-- (sem coord fixa), farmam os inimigos da área, detectam o chefe quando ele aparece
+-- no mundo e atacam sem cooldown (alvo direto, alcance 250 do AttackNoCoolDown).
+-- Invocação é best-effort: o hub fala com o NPC (ClickDetector/ProximityPrompt) quando
+-- a função pede (Dough V1/V2 com drip_mama). Tyrant: vasos/estátuas NÃO automatizados.
+do
+    local farmsChefe = {}
+
+    local function logChefe(tag, msg, level)
+        level = level or "INFO"
+        local timestamp = os.date("[%H:%M:%S]")
+        local prefix = "[Celestial Hub] [" .. tag .. "] [" .. level .. "]"
+        print(timestamp .. " " .. prefix .. " " .. msg)
+    end
+
+    local function raizChefe()
+        local char = player.Character
+        if not char then return nil, nil end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        return root, hum
+    end
+
+    local function normChefe(s)
+        return string.lower(tostring(s or ""))
+    end
+
+    -- Casa nome de chefe/NPC de forma tolerante: case-insensitive e parcial nos 2 sentidos
+    local function casaNomeChefe(nomeObj, nomes)
+        local n = normChefe(nomeObj)
+        if n == "" then return false end
+        for _, alvo in ipairs(nomes) do
+            local a = normChefe(alvo)
+            if a ~= "" and (string.find(n, a, 1, true) or string.find(a, n, 1, true)) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function rootDeAlvo(alvo)
+        if not alvo then return nil end
+        local root = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart or alvo:FindFirstChildWhichIsA("BasePart", true)
+        if root and root:IsA("BasePart") then
+            return root
+        end
+        return nil
+    end
+
+    local function posDeObjeto(obj)
+        if not obj then return nil end
+        if obj:IsA("BasePart") then
+            return obj.Position
+        end
+        local ok, pos = pcall(function()
+            return obj:GetBoundingBox().Position
+        end)
+        if ok and pos then
+            return pos
+        end
+        local ok2, pivot = pcall(function()
+            return obj:GetPivot().Position
+        end)
+        if ok2 and pivot then
+            return pivot
+        end
+        return nil
+    end
+
+    -- Procura um Model (chefe/NPC) cujo nome case com a lista; varre Enemies, EnemySpawns
+    -- e filhos do workspace; com buscarFundo, vasculha descendentes (limite 6000) também.
+    local function acharModeloPorNome(nomes, soVivos, buscarFundo)
+        local function confere(obj)
+            if not obj or not obj:IsA("Model") then return nil end
+            if not casaNomeChefe(obj.Name, nomes) then return nil end
+            if soVivos then
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                local root = rootDeAlvo(obj)
+                if not hum or hum.Health <= 0 or not root then return nil end
+            end
+            return obj
+        end
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, child in pairs(enemies:GetChildren()) do
+                local m = confere(child)
+                if m then return m end
+            end
+        end
+        local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+        local spawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+        if spawns then
+            for _, child in pairs(spawns:GetChildren()) do
+                local m = confere(child)
+                if m then return m end
+            end
+        end
+        for _, child in pairs(workspace:GetChildren()) do
+            local m = confere(child)
+            if m then return m end
+        end
+        if buscarFundo then
+            local ok, filhos = pcall(function()
+                return workspace:GetDescendants()
+            end)
+            if ok and filhos then
+                local cont = 0
+                for _, child in pairs(filhos) do
+                    cont = cont + 1
+                    if cont > 6000 then break end
+                    local m = confere(child)
+                    if m then return m end
+                end
+            end
+        end
+        return nil
+    end
+
+    -- Posição de uma ilha do mapa (filhos do workspace) pelo nome — mesma ideia do ESP de ilhas
+    local function posicaoIlha(nomeIlha)
+        local alvo = normChefe(nomeIlha)
+        local parcial = nil
+        for _, child in pairs(workspace:GetChildren()) do
+            if child:IsA("BasePart") or child:IsA("Model") then
+                local n = normChefe(child.Name)
+                if n == alvo then
+                    return posDeObjeto(child)
+                elseif not parcial and n ~= "" and (string.find(n, alvo, 1, true) or string.find(alvo, n, 1, true)) then
+                    parcial = child
+                end
+            end
+        end
+        if parcial then
+            return posDeObjeto(parcial)
+        end
+        return nil
+    end
+
+    -- Best-effort: procura a Sweet Chalice (item com "chalice" no nome) no Backpack/Character
+    local function temSweetChalice()
+        local containers = {}
+        local bp = player:FindFirstChild("Backpack")
+        if bp then table.insert(containers, bp) end
+        if player.Character then table.insert(containers, player.Character) end
+        for _, cont in ipairs(containers) do
+            for _, child in pairs(cont:GetChildren()) do
+                if string.find(normChefe(child.Name), "chalice", 1, true) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    -- Inimigos vivos de workspace.Enemies dentro do raio (farm enquanto o chefe não surge)
+    local function acharInimigosPerto(pos, raio)
+        local alvos = {}
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies then return alvos end
+        for _, child in pairs(enemies:GetChildren()) do
+            if child:IsA("Model") then
+                local hum = child:FindFirstChildOfClass("Humanoid")
+                local root = rootDeAlvo(child)
+                if hum and hum.Health > 0 and root then
+                    if (root.Position - pos).Magnitude <= raio then
+                        table.insert(alvos, child)
+                    end
+                end
+            end
+        end
+        return alvos
+    end
+
+    local function maisPerto(alvos, refPos)
+        local melhor, melhorDist = nil, nil
+        for _, alvo in ipairs(alvos) do
+            local root = rootDeAlvo(alvo)
+            if root then
+                local d = (root.Position - refPos).Magnitude
+                if not melhorDist or d < melhorDist then
+                    melhor, melhorDist = alvo, d
+                end
+            end
+        end
+        return melhor
+    end
+
+    -- Exclusão mútua: farms de chefe entre si + desligar Auto Farm Level e Auto Farm Osso
+    local function pararOutrosChefe(mim)
+        for _, f in ipairs(farmsChefe) do
+            if f ~= mim and f.Parar then
+                pcall(f.Parar)
+            end
+        end
+        local ponteLevel = shared.CelestialFarmLevelBridge
+        if ponteLevel and ponteLevel.State and ponteLevel.State.running and ponteLevel.Parar then
+            pcall(ponteLevel.Parar)
+        end
+        if shared.CelestialAutoFarmOssoAtivo then
+            local ponteOsso = shared.CelestialFarmOssoBridge
+            if ponteOsso and ponteOsso.Parar then
+                pcall(ponteOsso.Parar)
+            end
+        end
+    end
+
+    -- Factory: cria moldura + toggle + loop de um farm de chefe a partir de cfg
+    local function criarAutoChefe(cfg)
+        local moldura = criarMoldura(contMain, 40, 150, cfg.titulo)
+        local box, btn = criarToggle(moldura)
+        local circle = box:FindFirstChild("Circle")
+
+        local status = Instance.new("TextLabel", moldura)
+        status.Size = UDim2.new(1, -20, 0, 40)
+        status.Position = UDim2.new(0, 10, 0, 60)
+        status.BackgroundTransparency = 1
+        status.Text = "Desativado"
+        status.TextColor3 = COR_TEXTO_SUB
+        status.Font = FONTE_TEXTO
+        status.TextSize = 11
+        status.TextWrapped = true
+        status.TextXAlignment = Enum.TextXAlignment.Center
+
+        local function setStatus(txt, cor)
+            status.Text = txt
+            status.TextColor3 = cor or COR_BOLINHA_VERDE
+        end
+
+        local ativo, idChefe = false, 0
+        local tweenRef = nil
+        local noclipConn = nil
+        local noclipOrig = {}
+
+        local function desligarNoclip()
+            if noclipConn then
+                noclipConn:Disconnect()
+                noclipConn = nil
+            end
+            local char = player.Character
+            if char then
+                for parte, orig in pairs(noclipOrig) do
+                    if parte and parte.Parent then
+                        parte.CanCollide = orig
+                    end
+                end
+            end
+            noclipOrig = {}
+        end
+
+        local function ligarNoclip()
+            if noclipConn then return end
+            noclipConn = RunService.Stepped:Connect(function()
+                local char = player.Character
+                if not char then return end
+                for _, parte in pairs(char:GetChildren()) do
+                    if parte:IsA("BasePart") then
+                        if noclipOrig[parte] == nil then
+                            noclipOrig[parte] = parte.CanCollide
+                        end
+                        parte.CanCollide = false
+                    end
+                end
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if root and root:IsA("BasePart") then
+                    root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                end
+            end)
+        end
+
+        -- Tween de movimento até um CFrame (mesmo padrão do moverParaOsso)
+        local function moverPara(cf, meuId, raioChegada)
+            local r = raizChefe()
+            if not r then return false end
+            local raio = raioChegada or 80
+            local dist = (cf.Position - r.Position).Magnitude
+            local tempo = math.max(dist / (_G.FarmSpeed or 225), 0.1)
+            local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), { CFrame = cf })
+            tweenRef = tw
+            local inicio = tick()
+            tw:Play()
+            while ativo and idChefe == meuId and tw.PlaybackState == Enum.PlaybackState.Playing and tick() - inicio < tempo + 2 do
+                task.wait(0.1)
+            end
+            pcall(function()
+                tw:Cancel()
+            end)
+            if tweenRef == tw then
+                tweenRef = nil
+            end
+            if not (ativo and idChefe == meuId) then
+                return false
+            end
+            local espera = 0
+            while ativo and idChefe == meuId and espera < 3 do
+                local r2 = raizChefe()
+                if r2 and (cf.Position - r2.Position).Magnitude <= raio then
+                    return true
+                end
+                task.wait(0.3)
+                espera = espera + 0.3
+            end
+            local r3 = raizChefe()
+            return r3 ~= nil and (cf.Position - r3.Position).Magnitude <= raio
+        end
+
+        -- Ataque sem cooldown (mesmo padrão do atacarOsso); alvoDireto opcional (chefes)
+        local function atacar(filtro, alvoDireto)
+            local char = player.Character
+            if not char then return false end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if not hum then return false end
+            local ferr = char:FindFirstChildOfClass("Tool")
+            if _G.TipoArma and (not ferr or ferr.ToolTip ~= _G.TipoArma) then
+                local bp = player:FindFirstChild("Backpack")
+                if bp then
+                    for _, tool in pairs(bp:GetChildren()) do
+                        if tool:IsA("Tool") and tool.ToolTip == _G.TipoArma then
+                            hum:EquipTool(tool)
+                            break
+                        end
+                    end
+                end
+                ferr = char:FindFirstChildOfClass("Tool")
+            end
+            if not ferr then return false end
+            ferr.Enabled = true
+            local atacarAlvo = shared.CelestialAtacarAlvo
+            if atacarAlvo then
+                atacarAlvo(filtro, alvoDireto)
+                return true
+            end
+            return false
+        end
+
+        -- Interação best-effort com NPC: ClickDetector e/ou ProximityPrompt
+        -- (funções do executor verificadas com typeof antes de chamar)
+        local function interagirNPC(npc)
+            local fezAlgo = false
+            local okCd, cd = pcall(function()
+                return npc:FindFirstChildWhichIsA("ClickDetector", true)
+            end)
+            if okCd and cd and typeof(fireclickdetector) == "function" then
+                pcall(function()
+                    fireclickdetector(cd)
+                end)
+                fezAlgo = true
+            end
+            local okPp, pp = pcall(function()
+                return npc:FindFirstChildWhichIsA("ProximityPrompt", true)
+            end)
+            if okPp and pp and typeof(fireproximityprompt) == "function" then
+                pcall(function()
+                    fireproximityprompt(pp)
+                end)
+                fezAlgo = true
+            end
+            return fezAlgo
+        end
+
+        local function loopChefe(meuId)
+            ligarNoclip()
+            local ultimaInvocacao = 0
+            while ativo and idChefe == meuId and Hub.vivo do
+                pcall(function()
+                    local r, hum = raizChefe()
+                    if not r or not hum or hum.Health <= 0 then
+                        setStatus("Aguardando renascer...", COR_TEXTO_SUB)
+                        return
+                    end
+                    -- (1) Chefe já existe no mundo: detecta e ataca (alvo direto, alcance 250)
+                    local chefe = acharModeloPorNome(cfg.chefes, true, false)
+                    if chefe then
+                        setStatus("Chefe detectado: " .. chefe.Name .. " — atacando!", COR_BOLINHA_VERDE)
+                        local iniChefe = tick()
+                        while ativo and idChefe == meuId and Hub.vivo do
+                            if not chefe.Parent then break end
+                            local ch = chefe:FindFirstChildOfClass("Humanoid")
+                            local cr = rootDeAlvo(chefe)
+                            if not ch or ch.Health <= 0 or not cr then break end
+                            local r2, hum2 = raizChefe()
+                            if not r2 or not hum2 or hum2.Health <= 0 then
+                                -- Morreu/respawn: sai do combate; o ciclo externo re-checa tudo
+                                break
+                            end
+                            local d = (cr.Position - r2.Position).Magnitude
+                            if d > 85 then
+                                moverPara(CFrame.new(cr.Position + Vector3.new(0, 25, 0)), meuId, 70)
+                            else
+                                atacar(nil, chefe)
+                            end
+                            if tick() - iniChefe > 300 then
+                                logChefe(cfg.tag, "Chefe não morreu em 5min — recomeçando o ciclo", "WARN")
+                                break
+                            end
+                            task.wait(0.1)
+                        end
+                        return
+                    end
+                    -- (2) Sem chefe: vai até a ilha e farmeia os inimigos da área
+                    local posIlha = posicaoIlha(cfg.ilha)
+                    if not posIlha then
+                        setStatus("Ilha '" .. cfg.ilha .. "' não encontrada no mapa", COR_ALERTA)
+                        return
+                    end
+                    local r0 = raizChefe()
+                    if r0 and (posIlha - r0.Position).Magnitude > 300 then
+                        setStatus("Indo até " .. cfg.ilha .. "...", COR_TEXTO_SUB)
+                        moverPara(CFrame.new(posIlha + Vector3.new(0, 30, 0)), meuId, 250)
+                    end
+                    local inimigos = acharInimigosPerto(posIlha, 450)
+                    if #inimigos > 0 then
+                        local r1 = raizChefe()
+                        local alvo = maisPerto(inimigos, r1 and r1.Position or posIlha)
+                        local ar = alvo and rootDeAlvo(alvo)
+                        if ar then
+                            local r2 = raizChefe()
+                            local d = 9999
+                            if r2 then
+                                d = (ar.Position - r2.Position).Magnitude
+                            end
+                            if d > 85 then
+                                moverPara(CFrame.new(ar.Position + Vector3.new(0, 20, 0)), meuId, 70)
+                            else
+                                local alvoMob = alvo
+                                atacar(function(m) return m == alvoMob end)
+                            end
+                        end
+                    else
+                        setStatus("Em " .. cfg.ilha .. " — aguardando chefe/inimigos...", COR_TEXTO_SUB)
+                    end
+                    -- (3) Tentativa de invocação best-effort (NPC + intervalo de 25s)
+                    if cfg.npc and tick() - ultimaInvocacao >= 25 then
+                        ultimaInvocacao = tick()
+                        if cfg.chalice and not temSweetChalice() then
+                            setStatus("V2: precisa da Sweet Chalice no inventário!", COR_ALERTA)
+                            logChefe(cfg.tag, "Sweet Chalice não detectada — invocação bloqueada", "WARN")
+                        else
+                            local npc = acharModeloPorNome({ cfg.npc }, false, true)
+                            if npc then
+                                local nr = rootDeAlvo(npc)
+                                if nr then
+                                    local r3 = raizChefe()
+                                    local d = 9999
+                                    if r3 then
+                                        d = (nr.Position - r3.Position).Magnitude
+                                    end
+                                    if d > 40 then
+                                        moverPara(CFrame.new(nr.Position + Vector3.new(0, 10, 0)), meuId, 30)
+                                        local r3b = raizChefe()
+                                        if r3b then
+                                            d = (nr.Position - r3b.Position).Magnitude
+                                        end
+                                    end
+                                    if d <= 60 then
+                                        interagirNPC(npc)
+                                        logChefe(cfg.tag, "Tentativa de invocação com " .. npc.Name)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+                task.wait(0.1)
+            end
+            desligarNoclip()
+            if tweenRef then
+                pcall(function()
+                    tweenRef:Cancel()
+                end)
+                tweenRef = nil
+            end
+            setStatus("Desativado", COR_TEXTO_SUB)
+            logChefe(cfg.tag, "Loop finalizado")
+        end
+
+        local registro = {
+            Parar = function()
+                ativo = false
+                idChefe = idChefe + 1
+                pcall(function()
+                    box.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+                    if circle then
+                        circle.Position = UDim2.new(0, 3, 0.5, -10)
+                    end
+                end)
+            end,
+        }
+        table.insert(farmsChefe, registro)
+
+        btn.MouseButton1Click:Connect(function()
+            vibrar()
+            local ligar = not ativo
+            TweenService:Create(box, TweenInfo.new(0.15), { BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70) }):Play()
+            if circle then TweenService:Create(circle, TweenInfo.new(0.15), { Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10) }):Play() end
+            if ligar then
+                pararOutrosChefe(registro)
+                ativo = true
+                idChefe = idChefe + 1
+                local meuId = idChefe
+                setStatus("Indo até " .. cfg.ilha .. "...", COR_TEXTO_SUB)
+                logChefe(cfg.tag, "LIGADO — " .. cfg.titulo)
+                task.spawn(loopChefe, meuId)
+            else
+                ativo = false
+                idChefe = idChefe + 1
+                logChefe(cfg.tag, "DESLIGADO")
+            end
+        end)
+
+        Hub.aoEncerrar(function()
+            logChefe(cfg.tag, "Hub.aoEncerrar - limpando farm de chefe", "INFO")
+            ativo = false
+            idChefe = idChefe + 1
+            pcall(desligarNoclip)
+            if tweenRef then pcall(function() tweenRef:Cancel() end); tweenRef = nil end
+        end)
+    end
+
+    -- API para os outros farms (Level/Osso) desligarem os Auto Chefes (exclusão mútua)
+    shared.CelestialPararFarmsChefe = function()
+        for _, f in ipairs(farmsChefe) do
+            if f.Parar then
+                pcall(f.Parar)
+            end
+        end
+    end
+
+    criarAutoChefe({
+        tag = "AutoTyrant",
+        titulo = "Auto Tyrant of the Skies",
+        ilha = "Tiki Outpost",
+        chefes = { "Tyrant", "Tyrant of the Skies" },
+        npc = nil,
+        chalice = false,
+    })
+    criarAutoChefe({
+        tag = "AutoDoughV1",
+        titulo = "Auto Dough V1 (Cake Prince)",
+        ilha = "Sea of Treats",
+        chefes = { "Cake Prince" },
+        npc = "drip_mama",
+        chalice = false,
+    })
+    criarAutoChefe({
+        tag = "AutoDoughV2",
+        titulo = "Auto Dough V2 (Dough King)",
+        ilha = "Sea of Treats",
+        chefes = { "Dough King" },
+        npc = "drip_mama",
+        chalice = true,
+    })
+end
 
 local molduraChest = criarMoldura(contMain, 40, 110, "Auto Chest (Farm Rápido)")
 local chestBox, chestBtn = criarToggle(molduraChest)
@@ -14416,7 +14978,7 @@ chestBtn.MouseButton1Click:Connect(function()
     end
 end)
 -- ===================== FIM AUTO CHEST =====================
-    contMain.CanvasSize = UDim2.new(0, 0, 0, 300)
+    contMain.CanvasSize = UDim2.new(0, 0, 0, 920)
 end
 -- ===================== ATUALIZAÇÃO DE ARMA/STORE =====================
 task.spawn(function()
