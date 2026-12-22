@@ -1,7 +1,7 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.445
--- DATA: 21/12/2026
+-- VERSÃO: 1.446
+-- DATA: 22/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
 
@@ -12004,6 +12004,13 @@ do
     local listaQuestsCache, giverCache = nil, {}
     local questIniciada, questMobAtual, questTotalAtual, bringAntes, ilhaAtualCache = nil, nil, nil, nil, nil
 
+    -- [v1.446] Modo "Farm Level Nearest" (sem missão): compartilha ativo/idFarm/voo/
+    -- ataque com o Auto Farm Level. A moldura é criada no fim do bloco (empilhada logo
+    -- abaixo do Auto Farm Level). Variáveis antecipadas: o toggle do Level e a ponte
+    -- (CelestialFarmLevelBridge) precisam enxergá-las.
+    local modoNearest = false
+    local nearestBox, nearestCircle, nearestStatus, nearestBtn = nil, nil, nil, nil
+
 -- Tabela de configuração exposta via _G (regras do roteiro)
 -- Tudo aqui é opcional; o farm usa variáveis locais State, mas permite external config
 _G.AutoFarmConfig = {
@@ -12153,7 +12160,11 @@ end
                             return
                         end
                     else
+                        -- [v1.446] Alvo morreu/sumiu: limpa também o ponto de voo. Sem isso o
+                        -- "voo parado" continuava deslizando até o ponto do bicho já morto
+                        -- (o "desce bem devagar pro chão" reportado pelo usuário).
                         alvoPerseguir = nil
+                        posVoo = nil
                     end
                 end
             end
@@ -12183,7 +12194,9 @@ end
         local dist = (r.Position - pos).Magnitude
         if dist < 3 then return end
         -- Viagem limitada em velocidade: nem "rapidão" (teleporte), nem lenta demais.
-        local vel = math.clamp(tonumber(_G.FarmSpeed) or 225, 60, 200)
+        -- [v1.446] Teto 200 -> 300 studs/s: o usuário pediu para o farm ir mais rápido
+        -- de um bicho ao outro (demorava a chegar nos seguintes).
+        local vel = math.clamp(tonumber(_G.FarmSpeed) or 225, 60, 300)
         local tempo = math.max(dist / vel, 0.1)
         local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
         tweenAtual = tw
@@ -12996,6 +13009,19 @@ end
             -- Bring Mob segue o toggle da aba MULTI FARM (ligado: puxa tudo para um ponto; desligado: um por vez)
             local usarBring = (shared.CelestialBringMob == true) and tick() >= bringFalhouAte
             local vivos, spawns = acharAlvos(q.mob, false)
+            -- [v1.446] Ignora bichos/spawns caídos no vão ou abaixo do jogador (Y muito baixo):
+            -- o farm viajava e descia até eles e não conseguia atacar (bug do "desce pro chão").
+            do
+                local limiarY = r.Position.Y - 250
+                local vivosF, spawnsF = {}, {}
+                for _, a in ipairs(vivos) do
+                    if a.pos and a.pos.Y >= limiarY then vivosF[#vivosF + 1] = a end
+                end
+                for _, s in ipairs(spawns) do
+                    if s.Y >= limiarY then spawnsF[#spawnsF + 1] = s end
+                end
+                vivos, spawns = vivosF, spawnsF
+            end
             if #vivos > 0 then
                 spawnsLista, chegouEm = nil, nil
                 if usarBring then
@@ -13025,6 +13051,10 @@ end
                     ancora = nil
                     shared.CelestialBringAncora = nil
                     if not modeloVivo(alvoModelo) then
+                        -- [v1.446] Troca de alvo: limpa voo/perseguição antigos para o hover não
+                        -- "descer devagar" até o ponto do bicho morto (bug reportado).
+                        posVoo = nil
+                        alvoPerseguir = nil
                         local alvo = maisPerto(vivos, r.Position, "pos")
                         alvoModelo = alvo.modelo
                     end
@@ -13389,6 +13419,17 @@ end
             if shared.CelestialPararFarmsChefe then
                 pcall(shared.CelestialPararFarmsChefe)
             end
+            -- [v1.446] Exclusão mútua: desliga o Farm Level Nearest se estiver ativo
+            -- (compartilha o State; para o loop e limpa o visual do botão Nearest)
+            if modoNearest then
+                modoNearest = false
+                State.Stop()
+                pcall(function()
+                    if nearestBox then nearestBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70) end
+                    if nearestCircle then nearestCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+                end)
+                logFarm("Farm Level Nearest desligado (exclusão mútua com Auto Farm Level)", "WARN")
+            end
             -- Usa o novo API State.StartLevel (regras do roteiro)
             State.StartLevel()
             status("Auto Farm Level iniciado", COR_BOLINHA_VERDE)
@@ -13396,6 +13437,171 @@ end
             -- Para o farm
             State.Stop()
             status("Auto Farm Level parado", COR_TEXTO_SUB)
+            -- [v1.446] Se quem estava rodando era o Farm Level Nearest (State compartilhado),
+            -- limpa o modo e o visual do botão Nearest para o toggle não ficar "mentindo".
+            if modoNearest then
+                modoNearest = false
+                pcall(function()
+                    if nearestBox then nearestBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70) end
+                    if nearestCircle then nearestCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+                end)
+            end
+        end
+    end)
+
+    -- ===== [v1.446] FARM LEVEL NEAREST (sem missão) =====
+    -- Pega o inimigo MAIS PRÓXIMO do personagem e mata, SEM pegar missão/quest (pedido do
+    -- usuário). Compartilha toda a máquina de voo/ataque do Auto Farm Level (ativo/idFarm/
+    -- posVoo/alvoPerseguir/filtroAtaque/iniciarAtaque/parar); a exclusão mútua nos toggles
+    -- garante que só um farm roda por vez. Moldura criada aqui = empilhada logo abaixo do
+    -- Auto Farm Level (o Auto Farm Osso é criado no bloco seguinte, então a ordem visual
+    -- fica: Level -> Level Nearest -> Osso -> Osso Nearest).
+    local molduraNearest = criarMoldura(contMain, 40, 110, "Farm Level Nearest")
+    nearestBox, nearestBtn = criarToggle(molduraNearest)
+    nearestCircle = nearestBox:FindFirstChild("Circle")
+
+    nearestStatus = Instance.new("TextLabel", molduraNearest)
+    nearestStatus.Size = UDim2.new(1, -20, 0, 40)
+    nearestStatus.Position = UDim2.new(0, 10, 0, 58)
+    nearestStatus.BackgroundTransparency = 1
+    nearestStatus.Text = "Desativado"
+    nearestStatus.TextColor3 = COR_TEXTO_SUB
+    nearestStatus.Font = FONTE_TEXTO
+    nearestStatus.TextSize = 11
+    nearestStatus.TextWrapped = true
+    nearestStatus.TextXAlignment = Enum.TextXAlignment.Center
+
+    local function statusNearest(txt, cor)
+        nearestStatus.Text = txt
+        nearestStatus.TextColor3 = cor or COR_BOLINHA_VERDE
+    end
+
+    -- Inimigo MAIS PERTO de qualquer nome: filhos diretos de workspace.Enemies (mesma fonte
+    -- do Auto Farm Level/Osso). Exclui NPCs da pasta NPCs, o próprio personagem e bichos
+    -- caídos no vão/abaixo do jogador (Y < jogador - 250).
+    local function inimigoMaisPertoNearest(r)
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies then return nil end
+        local pastaNPCs = workspace:FindFirstChild("NPCs")
+        local char = player.Character
+        local melhor, melhorDist = nil, math.huge
+        for _, child in ipairs(enemies:GetChildren()) do
+            if child:IsA("Model") and child ~= char and not (pastaNPCs and child:IsDescendantOf(pastaNPCs)) then
+                local h = child:FindFirstChildOfClass("Humanoid")
+                local rp = child:FindFirstChild("HumanoidRootPart") or child.PrimaryPart
+                if h and rp and h.Health > 0 and rp.Position.Y >= r.Position.Y - 250 then
+                    local d = (rp.Position - r.Position).Magnitude
+                    if d < melhorDist then melhor, melhorDist = child, d end
+                end
+            end
+        end
+        return melhor
+    end
+
+    -- Alvo atual do filtro de ataque (upvalue: o filtro sempre lê o valor vigente)
+    local alvoNearestAtual = nil
+
+    local function loopNearest(meuId)
+        logFarm("loopNearest iniciado (meuId: " .. meuId .. ")", "INFO")
+        while State.running and idFarm == meuId and Hub.vivo do
+            local ok, err = pcall(function()
+                local r, hum = raiz()
+                if not r or not hum or hum.Health <= 0 then
+                    posVoo = nil
+                    statusNearest("Aguardando renascer...", COR_TEXTO_SUB)
+                    task.wait(0.5)
+                    return
+                end
+                local alvo = inimigoMaisPertoNearest(r)
+                if not alvo then
+                    alvoPerseguir = nil
+                    posVoo = nil
+                    filtroAtaque = nil
+                    statusNearest("Nenhum inimigo por perto...", COR_TEXTO_SUB)
+                    task.wait(0.5)
+                    return
+                end
+                alvoNearestAtual = alvo
+                filtroAtaque = function(m) return m == alvoNearestAtual end
+                alvoPerseguir = alvo
+                local rp = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart
+                local hover = (rp and rp.Position or r.Position) + Vector3.new(0, alturaSobreMob(), 0)
+                if (r.Position - hover).Magnitude > 60 then
+                    statusNearest("Indo para o inimigo mais próximo...", COR_AMA)
+                    irPara(hover, meuId)
+                    if not (State.running and idFarm == meuId) then return end
+                end
+                posVoo = hover
+                statusNearest("Farm Nearest: " .. alvo.Name, COR_BOLINHA_VERDE)
+            end)
+            if not ok then
+                logFarm("Erro no loopNearest: " .. tostring(err), "ERROR")
+            end
+            task.wait(0.1)
+        end
+        logFarm("loopNearest finalizado", "INFO")
+    end
+
+    -- StartNearest: espelha o State.StartLevel, mas sem quests (roda o loopNearest)
+    function State.StartNearest()
+        if State.running then
+            logFarm("StartNearest chamado mas já está rodando", "WARN")
+            return
+        end
+        logFarm("StartNearest chamado - iniciando Farm Level Nearest", "INFO")
+        State.running = true
+        shared.CelestialFarmLevelAtivo = true
+        ativo = true
+        idFarm = idFarm + 1
+        local meuId = idFarm
+        ligarNoclip()
+        ligarVoo()
+        -- Sem missão = sem Bring Mob (nada de âncora; mata o bicho mais próximo)
+        shared.CelestialBringFiltro = function() return false end
+        iniciarAtaque(meuId)
+        State.errors = 0
+        task.spawn(function()
+            local ok, err = pcall(loopNearest, meuId)
+            if not ok then
+                logFarm("Erro na thread do loopNearest: " .. tostring(err), "ERROR")
+                warn("[Celestial] Farm Level Nearest:", err)
+                statusNearest("Erro: " .. tostring(err), COR_ALERTA)
+                State.running = false
+                shared.CelestialFarmLevelAtivo = false
+            end
+        end)
+    end
+
+    nearestBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        local ligar = not modoNearest
+        TweenService:Create(nearestBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+        if nearestCircle then TweenService:Create(nearestCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        if ligar then
+            -- Exclusão mútua: desliga Auto Farm Osso (e Farm Osso Nearest) se estiver ativo
+            if shared.CelestialAutoFarmOssoAtivo and shared.CelestialFarmOssoBridge then
+                pcall(shared.CelestialFarmOssoBridge.Parar)
+                logFarm("Auto Farm Osso desligado (exclusão mútua com Farm Level Nearest)", "WARN")
+            end
+            -- Exclusão mútua: desliga os Auto Chefes (Tyrant/Dough V1/V2) se estiverem ativos
+            if shared.CelestialPararFarmsChefe then
+                pcall(shared.CelestialPararFarmsChefe)
+            end
+            -- Se o Auto Farm Level normal estava rodando, para antes (o State é compartilhado)
+            if State.running then
+                State.Stop()
+                pcall(function()
+                    farmBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+                    if farmCircle then farmCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+                end)
+            end
+            modoNearest = true
+            State.StartNearest()
+            statusNearest("Farm Level Nearest iniciado", COR_BOLINHA_VERDE)
+        else
+            modoNearest = false
+            State.Stop()
+            statusNearest("Farm Level Nearest parado", COR_TEXTO_SUB)
         end
     end)
 
@@ -13405,9 +13611,13 @@ end
         Parar = function()
             State.Stop()
             idFarm = idFarm + 1
+            -- [v1.446] Também desliga o Farm Level Nearest (compartilha State/ativo/idFarm)
+            modoNearest = false
             pcall(function()
                 farmBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
                 if farmCircle then farmCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+                if nearestBox then nearestBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70) end
+                if nearestCircle then nearestCircle.Position = UDim2.new(0, 3, 0.5, -10) end
             end)
         end,
     }
@@ -13432,6 +13642,12 @@ do
     ossoStatus.TextXAlignment = Enum.TextXAlignment.Center
 
     local ativoOsso, idOsso = false, 0
+    -- [v1.446] Modo "Farm Osso Nearest" (sem missão): compartilha ativoOsso/idOsso/hold/
+    -- noclip com o Auto Farm Osso. A moldura é criada no fim do bloco (empilhada logo
+    -- abaixo do Auto Farm Osso). Variáveis antecipadas: o toggle do Osso e a ponte
+    -- (CelestialFarmOssoBridge) precisam enxergá-las.
+    local modoOssoNearest = false
+    local nearestOssoBox, nearestOssoCircle, nearestOssoStatus, nearestOssoBtn = nil, nil, nil, nil
     local noclipOsso = nil
     local noclipOrigOsso = {}
     local tweenOsso = nil
@@ -14210,6 +14426,16 @@ do
         TweenService:Create(ossoBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
         if ossoCircle then TweenService:Create(ossoCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
         if ligar then
+            -- [v1.446] Exclusão mútua: desliga o Farm Osso Nearest se estiver ativo
+            if modoOssoNearest then
+                modoOssoNearest = false
+                idOsso = idOsso + 1
+                pcall(function()
+                    if nearestOssoBox then nearestOssoBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70) end
+                    if nearestOssoCircle then nearestOssoCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+                end)
+                logOsso("Farm Osso Nearest desligado (exclusão mútua com Auto Farm Osso)", "WARN")
+            end
             -- Exclusão mútua: desliga Auto Farm Level se estiver ativo
             local ponteLevel = shared.CelestialFarmLevelBridge
             if ponteLevel and ponteLevel.State and ponteLevel.State.running then
@@ -14240,18 +14466,31 @@ do
             ativoOsso = false
             shared.CelestialAutoFarmOssoAtivo = false
             idOsso = idOsso + 1
+            -- [v1.446] Se quem estava rodando era o Farm Osso Nearest (máquina compartilhada),
+            -- limpa o modo e o visual do botão Nearest para o toggle não ficar "mentindo".
+            if modoOssoNearest then
+                modoOssoNearest = false
+                pcall(function()
+                    if nearestOssoBox then nearestOssoBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70) end
+                    if nearestOssoCircle then nearestOssoCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+                end)
+            end
         end
     end)
     shared.CelestialFarmOssoBridge = {
         Parar = function()
             ativoOsso = false
             shared.CelestialAutoFarmOssoAtivo = false
+            -- [v1.446] Também desliga o Farm Osso Nearest (compartilha ativoOsso/idOsso)
+            modoOssoNearest = false
             -- Kill Aura é PERMANENTE: não é desligado aqui; o loop manual pausa durante o
             -- Auto Farm Level/Osso e volta sozinho ao desligar o farm.
             idOsso = idOsso + 1
             pcall(function()
                 ossoBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
                 if ossoCircle then ossoCircle.Position = UDim2.new(0, 3, 0.5, -10) end
+                if nearestOssoBox then nearestOssoBox.BackgroundColor3 = Color3.fromRGB(60, 60, 70) end
+                if nearestOssoCircle then nearestOssoCircle.Position = UDim2.new(0, 3, 0.5, -10) end
             end)
         end,
     }
@@ -14266,6 +14505,199 @@ do
         end
         pcall(desligarNoclipOsso)
         if tweenOsso then pcall(function() tweenOsso:Cancel() end); tweenOsso = nil end
+    end)
+
+    -- ===== [v1.446] FARM OSSO NEAREST (sem missão) =====
+    -- Mata o bicho de osso MAIS PRÓXIMO do personagem, SEM pegar missão (pedido do
+    -- usuário). Compartilha ativoOsso/idOsso/hold/noclip/ataque com o Auto Farm Osso; a
+    -- exclusão mútua nos toggles garante que só um farm roda por vez. Moldura criada aqui
+    -- = empilhada logo abaixo do Auto Farm Osso.
+    local molduraNearestOsso = criarMoldura(contMain, 40, 110, "Farm Osso Nearest")
+    nearestOssoBox, nearestOssoBtn = criarToggle(molduraNearestOsso)
+    nearestOssoCircle = nearestOssoBox:FindFirstChild("Circle")
+
+    nearestOssoStatus = Instance.new("TextLabel", molduraNearestOsso)
+    nearestOssoStatus.Size = UDim2.new(1, -20, 0, 40)
+    nearestOssoStatus.Position = UDim2.new(0, 10, 0, 58)
+    nearestOssoStatus.BackgroundTransparency = 1
+    nearestOssoStatus.Text = "Desativado"
+    nearestOssoStatus.TextColor3 = COR_TEXTO_SUB
+    nearestOssoStatus.Font = FONTE_TEXTO
+    nearestOssoStatus.TextSize = 11
+    nearestOssoStatus.TextWrapped = true
+    nearestOssoStatus.TextXAlignment = Enum.TextXAlignment.Center
+
+    -- Status sem log (o loop chama toda iteração; o log viraria spam)
+    local function statusOssoNearest(txt, cor)
+        nearestOssoStatus.Text = txt
+        nearestOssoStatus.TextColor3 = cor or COR_BOLINHA_VERDE
+    end
+
+    local function loopFarmOssoNearest(meuId)
+        logOsso("loopFarmOssoNearest iniciado (meuId: " .. meuId .. ")", "INFO")
+        ligarNoclipOsso()
+        while ativoOsso and idOsso == meuId and Hub.vivo do
+            pcall(function()
+                local r, hum = raizOsso()
+                if not r or not hum or hum.Health <= 0 then
+                    statusOssoNearest("Aguardando renascer...", COR_TEXTO_SUB)
+                    task.wait(1)
+                    return
+                end
+                -- Candidatos: bichos de osso VIVOS (NOMES_OSSO) em workspace.Enemies,
+                -- sem missão. Exclui bichos caídos no vão (Y < jogador - 250).
+                local candidatos = {}
+                local enN = workspace:FindFirstChild("Enemies")
+                if enN then
+                    for _, mob in ipairs(enN:GetChildren()) do
+                        if mob:IsA("Model") then
+                            local hn = mob:FindFirstChildOfClass("Humanoid")
+                            local rn = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+                            if hn and rn and hn.Health > 0 and rn.Position.Y >= r.Position.Y - 250 then
+                                for _, nome in ipairs(NOMES_OSSO) do
+                                    if mob.Name == nome then
+                                        candidatos[#candidatos + 1] = mob
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                local alvo = maisPertoOsso(candidatos, r.Position)
+                if not alvo then
+                    soltarHoldOsso()
+                    statusOssoNearest("Nenhum bicho de osso por perto (Castelo Assombrado / Mar 3)...", COR_TEXTO_SUB)
+                    task.wait(1)
+                    return
+                end
+                -- defesa: nunca entrar num novo alvo com hold antigo ativo
+                soltarHoldOsso()
+                local ar = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart or alvo:FindFirstChildWhichIsA("BasePart", true)
+                if not ar then return end
+
+                local dist = (ar.Position - r.Position).Magnitude
+                if dist > 20 then
+                    statusOssoNearest("Indo até " .. alvo.Name .. "...", COR_BOLINHA_VERDE)
+                    local tempo = math.max(dist / (_G.FarmSpeed or 225), 0.1)
+                    local tw = TweenService:Create(r, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {CFrame = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)})
+                    tweenOsso = tw
+                    tw:Play()
+                    local ini = tick()
+                    while ativoOsso and idOsso == meuId and tw.PlaybackState == Enum.PlaybackState.Playing and tick() - ini < tempo + 1 do
+                        task.wait(0.05)
+                    end
+                    tw:Cancel()
+                    if tweenOsso == tw then tweenOsso = nil end
+                else
+                    -- Flutuação TRAVADA acima do alvo (mesmo padrão do Auto Farm Osso):
+                    -- hover recalculado todo frame a partir da posição do bicho.
+                    if r.Position.Y < ar.Position.Y + ALTURA_OSSO - 2 then
+                        pcall(function()
+                            r.AssemblyLinearVelocity = Vector3.zero
+                            r.CFrame = CFrame.new(ar.Position + Vector3.new(0, ALTURA_OSSO, 0))
+                        end)
+                    end
+                    soltarHoldOsso()
+                    local pontoHover = ar.CFrame * CFrame.new(0, ALTURA_OSSO, 5)
+                    local parteSeguir = ar
+                    holdOssoConn = RunService.Heartbeat:Connect(function()
+                        if not ativoOsso or idOsso ~= meuId or not Hub.vivo then
+                            soltarHoldOsso()
+                            return
+                        end
+                        local rh, hh = raizOsso()
+                        if rh and hh and hh.Health > 0 then
+                            if parteSeguir and parteSeguir.Parent then
+                                pontoHover = CFrame.new(parteSeguir.Position + Vector3.new(0, ALTURA_OSSO, 0))
+                            end
+                            rh.CFrame = pontoHover
+                            rh.AssemblyLinearVelocity = Vector3.zero
+                            rh.AssemblyAngularVelocity = Vector3.zero
+                        end
+                    end)
+                    statusOssoNearest("Farmando " .. alvo.Name .. " (Nearest)...", COR_BOLINHA_VERDE)
+                    -- Filtro: só os nomes de osso (NOMES_OSSO inclui o Soul Reaper/boss)
+                    local filtro = function(m)
+                        local n = m.Name
+                        for _, nome in ipairs(NOMES_OSSO) do
+                            if n == nome then return true end
+                        end
+                        return false
+                    end
+                    -- Loop de ataque com timeout e re-verificação (mesma disciplina do Osso)
+                    local iniMob = tick()
+                    while ativoOsso and idOsso == meuId and Hub.vivo do
+                        local r2, hum2 = raizOsso()
+                        if not r2 or not hum2 or hum2.Health <= 0 then break end
+                        local alvoHum = alvo:FindFirstChildOfClass("Humanoid")
+                        local mr = alvo:FindFirstChild("HumanoidRootPart") or alvo.PrimaryPart or alvo:FindFirstChildWhichIsA("BasePart", true)
+                        if not (alvo.Parent and alvoHum and alvoHum.Health > 0 and mr) then
+                            break -- morreu/sumiu: o ciclo pega o próximo
+                        end
+                        ar = mr
+                        atacarOsso(filtro)
+                        if tick() - iniMob > 30 then
+                            break -- timeout: procura o próximo
+                        end
+                        task.wait(0.1)
+                    end
+                    soltarHoldOsso()
+                end
+            end)
+            task.wait(0.1)
+        end
+        logOsso("loopFarmOssoNearest finalizado", "INFO")
+        desligarNoclipOsso()
+        soltarHoldOsso()
+        if tweenOsso then pcall(function() tweenOsso:Cancel() end); tweenOsso = nil end
+        nearestOssoStatus.Text = "Desativado"
+        nearestOssoStatus.TextColor3 = COR_TEXTO_SUB
+    end
+
+    nearestOssoBtn.MouseButton1Click:Connect(function()
+        vibrar()
+        local ligar = not modoOssoNearest
+        TweenService:Create(nearestOssoBox, TweenInfo.new(0.15), {BackgroundColor3 = ligar and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+        if nearestOssoCircle then TweenService:Create(nearestOssoCircle, TweenInfo.new(0.15), {Position = ligar and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+        if ligar then
+            -- Exclusão mútua: desliga o Auto Farm Osso normal se estiver ativo
+            if ativoOsso and shared.CelestialFarmOssoBridge then
+                pcall(shared.CelestialFarmOssoBridge.Parar)
+                logOsso("Auto Farm Osso desligado (exclusão mútua com Farm Osso Nearest)", "WARN")
+            end
+            -- Exclusão mútua: desliga Auto Farm Level (e Farm Level Nearest) se estiver ativo
+            local ponteLevel = shared.CelestialFarmLevelBridge
+            if ponteLevel and ponteLevel.State and ponteLevel.State.running then
+                pcall(ponteLevel.Parar)
+                logOsso("Auto Farm Level desligado (exclusão mútua com Farm Osso Nearest)", "WARN")
+            end
+            -- Exclusão mútua: desliga os Auto Chefes (Tyrant/Dough V1/V2) se estiverem ativos
+            if shared.CelestialPararFarmsChefe then
+                pcall(shared.CelestialPararFarmsChefe)
+            end
+            modoOssoNearest = true
+            ativoOsso = true
+            shared.CelestialAutoFarmOssoAtivo = true
+            idOsso = idOsso + 1
+            local meuId = idOsso
+            -- Ativa Kill Aura integrado (mesmo padrão do Auto Farm Osso)
+            if not shared.CelestialKillAuraAtivo then
+                shared.CelestialKillAuraAtivo = true
+                logOsso("Kill Aura ativado automaticamente pelo Farm Osso Nearest", "INFO")
+            end
+            logOsso("Botão clicado - INICIANDO Farm Osso Nearest (meuId: " .. meuId .. ")", "INFO")
+            statusOssoNearest("Iniciando...", COR_BOLINHA_VERDE)
+            task.spawn(loopFarmOssoNearest, meuId)
+        else
+            logOsso("Botão clicado - PARANDO Farm Osso Nearest", "INFO")
+            modoOssoNearest = false
+            ativoOsso = false
+            shared.CelestialAutoFarmOssoAtivo = false
+            idOsso = idOsso + 1
+            pcall(soltarHoldOsso)
+            pcall(desligarNoclipOsso)
+        end
     end)
 end
 -- ===================== FIM AUTO FARM OSSO =====================
@@ -14484,12 +14916,14 @@ do
     end
 
     -- Inimigos vivos de workspace.Enemies dentro do raio (farm enquanto o chefe não surge)
+    -- [v1.446] Exclui descendentes da pasta NPCs (mesmo critério do acharAlvos do Level).
     local function acharInimigosPerto(pos, raio)
         local alvos = {}
         local enemies = workspace:FindFirstChild("Enemies")
         if not enemies then return alvos end
+        local pastaNPCs = workspace:FindFirstChild("NPCs")
         for _, child in pairs(enemies:GetChildren()) do
-            if child:IsA("Model") then
+            if child:IsA("Model") and not (pastaNPCs and child:IsDescendantOf(pastaNPCs)) then
                 local hum = child:FindFirstChildOfClass("Humanoid")
                 local root = rootDeAlvo(child)
                 if hum and hum.Health > 0 and root then
@@ -14688,6 +15122,48 @@ do
             return fezAlgo
         end
 
+        -- [v1.446] Tyrant best-effort: o ritual da ilha (acender os olhos das águias e
+        -- quebrar os vasos) tem nomes de objetos que NÃO dá para confirmar sem executar o
+        -- jogo. Quando o farm está na ilha e sem inimigos, tenta interagir com objetos
+        -- interativos por perto cujos nomes casem com palavras-chave do ritual.
+        -- Throttle: varre no máximo a cada 5s; cada objeto no máx. 1x a cada 30s.
+        local PALAVRAS_RITUAL = {"vaso", "vase", "aguia", "eagle", "olho", "eye", "estatua", "statue"}
+        local ultimoScanRitual = 0
+        local ultimoToqueRitual = {}
+        local function tentarRitualTiki(playerPos)
+            if tick() - ultimoScanRitual < 5 then return end
+            ultimoScanRitual = tick()
+            local encontrados = {}
+            local ok = pcall(function()
+                local contados = 0
+                for _, d in ipairs(workspace:GetDescendants()) do
+                    contados = contados + 1
+                    if contados > 12000 then break end
+                    local nL = string.lower(d.Name)
+                    for _, p in ipairs(PALAVRAS_RITUAL) do
+                        if string.find(nL, p, 1, true) then
+                            local parte = (d:IsA("BasePart") and d) or d:FindFirstChildWhichIsA("BasePart", true)
+                            if parte and (parte.Position - playerPos).Magnitude <= 250 then
+                                local ultimo = ultimoToqueRitual[d.Name] or 0
+                                if tick() - ultimo >= 30 then
+                                    ultimoToqueRitual[d.Name] = tick()
+                                    encontrados[#encontrados + 1] = d
+                                end
+                            end
+                            break
+                        end
+                    end
+                end
+            end)
+            if not ok then return end
+            for _, obj in ipairs(encontrados) do
+                pcall(interagirNPC, obj)
+            end
+            if #encontrados > 0 then
+                logChefe(cfg.tag, "Ritual best-effort: " .. #encontrados .. " objeto(s) do ritual tocado(s)")
+            end
+        end
+
         local function loopChefe(meuId)
             ligarNoclip()
             local ultimaInvocacao = 0
@@ -14734,11 +15210,17 @@ do
                         return
                     end
                     local r0 = raizChefe()
-                    if r0 and (posIlha - r0.Position).Magnitude > 300 then
+                    local distIlha = (r0 and (posIlha - r0.Position).Magnitude) or math.huge
+                    if distIlha > 300 then
                         setStatus("Indo até o " .. nomeLocal(cfg.ilha) .. "...", COR_TEXTO_SUB)
                         moverPara(CFrame.new(posIlha + Vector3.new(0, 30, 0)), meuId, 250)
+                        r0 = raizChefe() -- relê após a viagem: a busca abaixo usa a posição atual
                     end
-                    local inimigos = acharInimigosPerto(posIlha, 450)
+                    -- [v1.446] A busca de inimigos sai da posição do JOGADOR (não do centro da
+                    -- ilha) e o raio sobe de 450 para 800: o Tyrant chegava na ilha e ficava
+                    -- "parado no ar" porque os bichos ficavam fora do raio centrado na posicaoIlha.
+                    local origemBusca = (r0 and r0.Position) or posIlha
+                    local inimigos = acharInimigosPerto(origemBusca, 800)
                     if #inimigos > 0 then
                         local r1 = raizChefe()
                         local alvo = maisPerto(inimigos, r1 and r1.Position or posIlha)
@@ -14758,9 +15240,19 @@ do
                         end
                     else
                         setStatus("Em " .. nomeLocal(cfg.ilha) .. " — aguardando chefe/inimigos...", COR_TEXTO_SUB)
+                        -- [v1.446] Tyrant best-effort: sem inimigos por perto, tenta o ritual
+                        -- da ilha (olhos das águias / vasos). Nomes especulativos: se nada casar,
+                        -- nada acontece (sem efeito colateral).
+                        if cfg.ritual and r0 and distIlha <= 300 then
+                            pcall(tentarRitualTiki, r0.Position)
+                        end
                     end
-                    -- (3) Tentativa de invocação best-effort (NPC + intervalo de 25s)
-                    if cfg.npc and tick() - ultimaInvocacao >= 25 then
+                    -- (3) Tentativa de invocação best-effort (NPC + intervalo de 25s).
+                    -- [v1.446] Só tenta quando NÃO há inimigos por perto e o jogador já está
+                    -- na ilha: antes o farm abandonava a luta/viagem para correr até o NPC e
+                    -- ficava "indo e voltando" na ilha (oscilação reportada pelo usuário).
+                    -- NPC longe (>120 studs) não puxa viagem — apenas avisa no status.
+                    if cfg.npc and #inimigos == 0 and distIlha <= 300 and tick() - ultimaInvocacao >= 25 then
                         ultimaInvocacao = tick()
                         if cfg.chalice and not temSweetChalice() then
                             setStatus("V2: precisa da Sweet Chalice no inventário!", COR_ALERTA)
@@ -14775,16 +15267,20 @@ do
                                     if r3 then
                                         d = (nr.Position - r3.Position).Magnitude
                                     end
-                                    if d > 40 then
-                                        moverPara(CFrame.new(nr.Position + Vector3.new(0, 10, 0)), meuId, 30)
-                                        local r3b = raizChefe()
-                                        if r3b then
-                                            d = (nr.Position - r3b.Position).Magnitude
+                                    if d > 120 then
+                                        setStatus("Em " .. nomeLocal(cfg.ilha) .. " — sem inimigos; aguarde os bichos respawnarem...", COR_TEXTO_SUB)
+                                    else
+                                        if d > 40 then
+                                            moverPara(CFrame.new(nr.Position + Vector3.new(0, 10, 0)), meuId, 30)
+                                            local r3b = raizChefe()
+                                            if r3b then
+                                                d = (nr.Position - r3b.Position).Magnitude
+                                            end
                                         end
-                                    end
-                                    if d <= 60 then
-                                        interagirNPC(npc)
-                                        logChefe(cfg.tag, "Tentativa de invocação com " .. npc.Name)
+                                        if d <= 60 then
+                                            interagirNPC(npc)
+                                            logChefe(cfg.tag, "Tentativa de invocação com " .. npc.Name)
+                                        end
                                     end
                                 end
                             end
@@ -14863,6 +15359,7 @@ do
         chefes = { "Tyrant", "Tyrant of the Skies" },
         npc = nil,
         chalice = false,
+        ritual = true, -- [v1.446] best-effort: tenta olhos das águias/vasos quando não há inimigos
     })
     criarAutoChefe({
         tag = "AutoDoughV1",
