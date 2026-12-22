@@ -1,7 +1,7 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.444
--- DATA: 20/12/2026
+-- VERSÃO: 1.445
+-- DATA: 21/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
 
@@ -13992,9 +13992,10 @@ do
                 -- Quest do Castelo Assombrado (correção do usuário): NÃO trocar/pular a
                 -- missão em andamento. Só aceita uma nova quando a atual não está ativa:
                 -- sem quest visível E sem progresso "(x/y)" em nenhum HUD, e a última
-                -- quest vista sumiu há pelo menos 15s (concluída). Throttle de 20s.
+                -- quest vista sumiu há pelo menos 1s (pedido do usuário: ao terminar uma
+                -- missão espera ~1s e já pega a próxima — antes eram 15s). Throttle de 20s.
                 if shared.CelestialOssoAceitarQuest ~= false and not missaoAtiva then
-                    if questVistaOsso and (tick() - ultimaVistaOsso) < 15 then
+                    if questVistaOsso and (tick() - ultimaVistaOsso) < 1 then
                         -- viu a missão há pouco e ela sumiu: dá uma folga antes de aceitar outra
                     elseif tick() - ultimaQuestTentativa >= 20 then
                         ultimaQuestTentativa = tick()
@@ -14297,6 +14298,16 @@ do
         return string.lower(tostring(s or ""))
     end
 
+    -- Nomes em português dos locais dos chefes (mesma tradução do painel de ilhas).
+    -- As mensagens de status usam esses nomes em vez do nome cru em inglês.
+    local LOCAIS_PT = {
+        ["Tiki Outpost"] = "Posto Avançado Tiki",
+        ["Sea of Treats"] = "Mar dos Doces",
+    }
+    local function nomeLocal(nome)
+        return LOCAIS_PT[nome] or nome
+    end
+
     -- Casa nome de chefe/NPC de forma tolerante: case-insensitive e parcial nos 2 sentidos
     local function casaNomeChefe(nomeObj, nomes)
         local n = normChefe(nomeObj)
@@ -14388,20 +14399,68 @@ do
         return nil
     end
 
-    -- Posição de uma ilha do mapa (filhos do workspace) pelo nome — mesma ideia do ESP de ilhas
+    -- Posição de uma ilha/local do mapa pelo nome. O King Legacy guarda os locais em
+    -- workspace._WorldOrigin.Locations (NÃO são filhos diretos do workspace), então a
+    -- busca tem 3 camadas: filhos diretos → Locations → varredura profunda com limite
+    -- (throttle de 10s). Acertos ficam em cache por 60s (o local não se move) para o
+    -- loop de 0.1s não rescanner toda hora. Correção do usuário: os Auto Chefes
+    -- davam "Ilha ... não encontrada no mapa" porque só olhavam os filhos diretos.
+    local cachePosIlha = {}
+    local ultimaBuscaFundaIlha = 0
     local function posicaoIlha(nomeIlha)
+        local cached = cachePosIlha[nomeIlha]
+        if cached and (tick() - cached.t) < 60 then
+            return cached.pos
+        end
         local alvo = normChefe(nomeIlha)
+        if alvo == "" then return nil end
         local parcial = nil
-        for _, child in pairs(workspace:GetChildren()) do
-            if child:IsA("BasePart") or child:IsA("Model") then
-                local n = normChefe(child.Name)
-                if n == alvo then
-                    return posDeObjeto(child)
-                elseif not parcial and n ~= "" and (string.find(n, alvo, 1, true) or string.find(alvo, n, 1, true)) then
-                    parcial = child
+        -- Confere UM filho: "exato" (nome igual — guarda em cache), "parcial" ou nil
+        local function confere(child)
+            if not (child:IsA("BasePart") or child:IsA("Model")) then return nil end
+            local n = normChefe(child.Name)
+            if n == alvo then
+                local pos = posDeObjeto(child)
+                if pos then
+                    cachePosIlha[nomeIlha] = { pos = pos, t = tick() }
+                    return "exato"
+                end
+                return nil
+            elseif n ~= "" and (string.find(n, alvo, 1, true) or string.find(alvo, n, 1, true)) then
+                if not parcial then parcial = child end
+                return "parcial"
+            end
+            return nil
+        end
+        local function varrer(lista)
+            if not lista then return false end
+            for _, child in pairs(lista) do
+                if confere(child) == "exato" then return true end
+            end
+            return false
+        end
+        -- (1) filhos diretos do workspace (passa barata)
+        if varrer(workspace:GetChildren()) then return cachePosIlha[nomeIlha].pos end
+        -- (2) locais do jogo: workspace._WorldOrigin.Locations (mesma origem do painel de ilhas)
+        local origem = workspace:FindFirstChild("_WorldOrigin")
+        local pasta = origem and origem:FindFirstChild("Locations")
+        if pasta and varrer(pasta:GetChildren()) then return cachePosIlha[nomeIlha].pos end
+        -- (3) varredura profunda limitada (o local pode estar aninhado mais abaixo)
+        if tick() - ultimaBuscaFundaIlha >= 10 then
+            ultimaBuscaFundaIlha = tick()
+            local ok, filhos = pcall(function()
+                return workspace:GetDescendants()
+            end)
+            if ok and filhos then
+                local cont = 0
+                for _, child in pairs(filhos) do
+                    cont = cont + 1
+                    if cont > 12000 then break end
+                    if confere(child) == "exato" then return cachePosIlha[nomeIlha].pos end
                 end
             end
         end
+        -- Sem exato: usa a parcial achada nas passadas baratas (não guarda em cache)
         if parcial then
             return posDeObjeto(parcial)
         end
@@ -14671,12 +14730,12 @@ do
                     -- (2) Sem chefe: vai até a ilha e farmeia os inimigos da área
                     local posIlha = posicaoIlha(cfg.ilha)
                     if not posIlha then
-                        setStatus("Ilha '" .. cfg.ilha .. "' não encontrada no mapa", COR_ALERTA)
+                        setStatus("Local '" .. nomeLocal(cfg.ilha) .. "' não encontrado no mapa", COR_ALERTA)
                         return
                     end
                     local r0 = raizChefe()
                     if r0 and (posIlha - r0.Position).Magnitude > 300 then
-                        setStatus("Indo até " .. cfg.ilha .. "...", COR_TEXTO_SUB)
+                        setStatus("Indo até o " .. nomeLocal(cfg.ilha) .. "...", COR_TEXTO_SUB)
                         moverPara(CFrame.new(posIlha + Vector3.new(0, 30, 0)), meuId, 250)
                     end
                     local inimigos = acharInimigosPerto(posIlha, 450)
@@ -14698,7 +14757,7 @@ do
                             end
                         end
                     else
-                        setStatus("Em " .. cfg.ilha .. " — aguardando chefe/inimigos...", COR_TEXTO_SUB)
+                        setStatus("Em " .. nomeLocal(cfg.ilha) .. " — aguardando chefe/inimigos...", COR_TEXTO_SUB)
                     end
                     -- (3) Tentativa de invocação best-effort (NPC + intervalo de 25s)
                     if cfg.npc and tick() - ultimaInvocacao >= 25 then
@@ -14769,7 +14828,7 @@ do
                 ativo = true
                 idChefe = idChefe + 1
                 local meuId = idChefe
-                setStatus("Indo até " .. cfg.ilha .. "...", COR_TEXTO_SUB)
+                setStatus("Indo até o " .. nomeLocal(cfg.ilha) .. "...", COR_TEXTO_SUB)
                 logChefe(cfg.tag, "LIGADO — " .. cfg.titulo)
                 task.spawn(loopChefe, meuId)
             else
