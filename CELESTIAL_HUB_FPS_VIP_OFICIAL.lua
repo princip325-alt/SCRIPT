@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.446
+-- VERSÃO: 1.448
 -- DATA: 22/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -9963,7 +9963,11 @@ do
             local vidaDireto = vidaModeloAtk(alvoDireto)
             local rDireto = raizModeloAtk(alvoDireto)
             local cDireto = Character:FindFirstChild("HumanoidRootPart")
-            if vidaDireto and rDireto and cDireto and vidaDireto > 0 then
+            -- [v1.447] Alvo direto SEM valor de vida (objetos de ritual: vasos/estátuas/olhos
+            -- das águias) também vira alvo: quando vidaModeloAtk devolve nil não dá para
+            -- conferir vida, o ataque sai e o servidor decide se quebra/acende. Alvos vivos
+            -- com vida (vidaDireto > 0) e mortos (<= 0) mantêm o comportamento antigo.
+            if rDireto and cDireto and (vidaDireto == nil or vidaDireto > 0) then
                 local dDireto = (rDireto.Position - cDireto.Position).Magnitude
                 if dDireto > ALCANCE_DIRETO then
                     -- Barcos e bichos grandes: a raiz pode ficar longe do corpo. Mede pela parte mais perto.
@@ -14706,8 +14710,12 @@ end
 -- Três farms de chefe no mesmo padrão do Auto Farm Osso: descobrem a ilha pelo nome
 -- (sem coord fixa), farmam os inimigos da área, detectam o chefe quando ele aparece
 -- no mundo e atacam sem cooldown (alvo direto, alcance 250 do AttackNoCoolDown).
--- Invocação é best-effort: o hub fala com o NPC (ClickDetector/ProximityPrompt) quando
--- a função pede (Dough V1/V2 com drip_mama). Tyrant: vasos/estátuas NÃO automatizados.
+-- Mecânica de invocação (confirmada pelo usuário em 22/12/2026):
+--   Tyrant:   matar os bichos acende os olhos das águias → quebrar os vasos → o chefe surge.
+--   Dough V1: só invoca após matar 500 bichos (NPC drip_mama).
+--   Dough V2: precisa da Sweet Chalice (cálice doce) + 500 bichos (NPC drip_mama).
+-- [v1.448] O contador de abates (X/500 no status) é best-effort, local do cliente: o jogo
+-- é a autoridade final; a tentativa de invocação nunca é bloqueada pelo contador local.
 do
     local farmsChefe = {}
 
@@ -15124,16 +15132,19 @@ do
 
         -- [v1.446] Tyrant best-effort: o ritual da ilha (acender os olhos das águias e
         -- quebrar os vasos) tem nomes de objetos que NÃO dá para confirmar sem executar o
-        -- jogo. Quando o farm está na ilha e sem inimigos, tenta interagir com objetos
-        -- interativos por perto cujos nomes casem com palavras-chave do ritual.
-        -- Throttle: varre no máximo a cada 5s; cada objeto no máx. 1x a cada 30s.
+        -- jogo. [v1.447] A pedido do usuário, o ritual agora ATACA os objetos com a arma/
+        -- estilo de luta equipado (atacar → shared.CelestialAtacarAlvo com alvoDireto) e
+        -- mantém ClickDetector/ProximityPrompt como fallback. Best-effort: nomes
+        -- especulativos; se nada casar, nada acontece (sem efeito colateral).
+        -- Throttle: varre no máximo a cada 5s; cada objeto no máx. 1x a cada 30s; máx. 2 por varredura.
         local PALAVRAS_RITUAL = {"vaso", "vase", "aguia", "eagle", "olho", "eye", "estatua", "statue"}
         local ultimoScanRitual = 0
         local ultimoToqueRitual = {}
-        local function tentarRitualTiki(playerPos)
+        local function tentarRitualTiki(playerPos, meuId)
             if tick() - ultimoScanRitual < 5 then return end
             ultimoScanRitual = tick()
             local encontrados = {}
+            local totalAlvos = 0 -- [v1.448] todos os alvos no raio (mesmo em cooldown)
             local ok = pcall(function()
                 local contados = 0
                 for _, d in ipairs(workspace:GetDescendants()) do
@@ -15143,7 +15154,8 @@ do
                     for _, p in ipairs(PALAVRAS_RITUAL) do
                         if string.find(nL, p, 1, true) then
                             local parte = (d:IsA("BasePart") and d) or d:FindFirstChildWhichIsA("BasePart", true)
-                            if parte and (parte.Position - playerPos).Magnitude <= 250 then
+                            if parte and (parte.Position - playerPos).Magnitude <= 400 then
+                                totalAlvos = totalAlvos + 1
                                 local ultimo = ultimoToqueRitual[d.Name] or 0
                                 if tick() - ultimo >= 30 then
                                     ultimoToqueRitual[d.Name] = tick()
@@ -15156,17 +15168,54 @@ do
                 end
             end)
             if not ok then return end
+            local processados = 0
             for _, obj in ipairs(encontrados) do
+                if processados >= 2 then break end
+                processados = processados + 1
+                -- Aproxima se o objeto estiver fora do alcance de ataque (ALCANCE_DIRETO ~250)
+                local pp = posDeObjeto(obj)
+                local rA = raizChefe()
+                if pp and rA and (pp - rA.Position).Magnitude > 45 then
+                    moverPara(CFrame.new(pp + Vector3.new(0, 10, 0)), meuId, 40)
+                end
+                -- 1) Ataque com a arma/estilo equipado (pedido do usuário); 2) interação fallback
+                pcall(atacar, nil, obj)
                 pcall(interagirNPC, obj)
             end
             if #encontrados > 0 then
-                logChefe(cfg.tag, "Ritual best-effort: " .. #encontrados .. " objeto(s) do ritual tocado(s)")
+                logChefe(cfg.tag, "Ritual best-effort: " .. #encontrados .. " objeto(s) do ritual atacado(s)/interagido(s)")
             end
+            -- [v1.448] Retorna (processados, total de alvos no raio) para o status do ritual
+            return #encontrados, totalAlvos
         end
 
         local function loopChefe(meuId)
             ligarNoclip()
             local ultimaInvocacao = 0
+            -- [v1.448] Contador best-effort de abates (Dough V1/V2 só invocam após 500
+            -- bichos — mecânica confirmada pelo usuário). Conta localmente quem morre ou
+            -- some da lista de vivos; alimenta o STATUS (X/500). A tentativa de invocação
+            -- NÃO é bloqueada pelo contador: o jogo é a autoridade final e o local pode
+            -- subestimar (ex.: abates feitos por outros players).
+            local mobsVistos = {}
+            local abates = 0
+            local ultimoAbatesStatus = -1
+            local ultimaVarreduraAbates = 0
+            local function varrerAbates()
+                if tick() - ultimaVarreduraAbates < 1 then return end
+                ultimaVarreduraAbates = tick()
+                for m in pairs(mobsVistos) do
+                    local vivo = false
+                    if m.Parent ~= nil then
+                        local h = m:FindFirstChildOfClass("Humanoid")
+                        vivo = (h ~= nil and h.Health > 0)
+                    end
+                    if not vivo then
+                        mobsVistos[m] = nil
+                        abates = abates + 1
+                    end
+                end
+            end
             while ativo and idChefe == meuId and Hub.vivo do
                 pcall(function()
                     local r, hum = raizChefe()
@@ -15203,7 +15252,10 @@ do
                         end
                         return
                     end
-                    -- (2) Sem chefe: vai até a ilha e farmeia os inimigos da área
+                    -- (2) Sem chefe: PRIORIDADE = farmear os inimigos da ilha (pedido do usuário).
+                    -- [v1.447] A viagem até o centro da ilha só acontece quando NÃO há inimigos:
+                    -- antes o loop puxava o player de volta ao centro a cada iteração mesmo
+                    -- durante o farm (oscilação "desce perto dos bichos → volta pro meio da ilha").
                     local posIlha = posicaoIlha(cfg.ilha)
                     if not posIlha then
                         setStatus("Local '" .. nomeLocal(cfg.ilha) .. "' não encontrado no mapa", COR_ALERTA)
@@ -15211,17 +15263,30 @@ do
                     end
                     local r0 = raizChefe()
                     local distIlha = (r0 and (posIlha - r0.Position).Magnitude) or math.huge
-                    if distIlha > 300 then
-                        setStatus("Indo até o " .. nomeLocal(cfg.ilha) .. "...", COR_TEXTO_SUB)
-                        moverPara(CFrame.new(posIlha + Vector3.new(0, 30, 0)), meuId, 250)
-                        r0 = raizChefe() -- relê após a viagem: a busca abaixo usa a posição atual
-                    end
-                    -- [v1.446] A busca de inimigos sai da posição do JOGADOR (não do centro da
-                    -- ilha) e o raio sobe de 450 para 800: o Tyrant chegava na ilha e ficava
-                    -- "parado no ar" porque os bichos ficavam fora do raio centrado na posicaoIlha.
+                    -- [v1.447] A busca sai da posição do JOGADOR com raio 2000, mas só valem
+                    -- inimigos que estejam DENTRO da ilha (até 900 do pivot do local) — evita
+                    -- cruzar o mar atrás de bicho de outra ilha; com o filtro de 900, o raio
+                    -- 2000 garante achar TODOS os bichos da ilha quando o player está nela.
                     local origemBusca = (r0 and r0.Position) or posIlha
-                    local inimigos = acharInimigosPerto(origemBusca, 800)
+                    local todosPerto = acharInimigosPerto(origemBusca, 2000)
+                    local inimigos = {}
+                    for _, m in ipairs(todosPerto) do
+                        local rm = rootDeAlvo(m)
+                        if rm and (rm.Position - posIlha).Magnitude <= 900 then
+                            inimigos[#inimigos + 1] = m
+                        end
+                    end
+                    -- [v1.448] Contador best-effort de abates (throttle de 1s interno)
+                    varrerAbates()
                     if #inimigos > 0 then
+                        for _, m in ipairs(inimigos) do
+                            mobsVistos[m] = true
+                        end
+                        if cfg.metaAbates and abates ~= ultimoAbatesStatus then
+                            ultimoAbatesStatus = abates
+                            setStatus("Farm dos bichos: " .. abates .. "/" .. cfg.metaAbates .. " abates — " .. nomeLocal(cfg.ilha), COR_TEXTO_SUB)
+                        end
+                        -- Com inimigo por perto: LUTA (nenhuma viagem para o centro nesta iteração)
                         local r1 = raizChefe()
                         local alvo = maisPerto(inimigos, r1 and r1.Position or posIlha)
                         local ar = alvo and rootDeAlvo(alvo)
@@ -15238,13 +15303,33 @@ do
                                 atacar(function(m) return m == alvoMob end)
                             end
                         end
+                    elseif distIlha > 900 then
+                        -- Longe da ilha e sem inimigos: viaja até o centro do local
+                        setStatus("Indo até o " .. nomeLocal(cfg.ilha) .. "...", COR_TEXTO_SUB)
+                        moverPara(CFrame.new(posIlha + Vector3.new(0, 30, 0)), meuId, 250)
                     else
-                        setStatus("Em " .. nomeLocal(cfg.ilha) .. " — aguardando chefe/inimigos...", COR_TEXTO_SUB)
-                        -- [v1.446] Tyrant best-effort: sem inimigos por perto, tenta o ritual
-                        -- da ilha (olhos das águias / vasos). Nomes especulativos: se nada casar,
-                        -- nada acontece (sem efeito colateral).
-                        if cfg.ritual and r0 and distIlha <= 300 then
-                            pcall(tentarRitualTiki, r0.Position)
+                        if cfg.metaAbates then
+                            setStatus("Em " .. nomeLocal(cfg.ilha) .. " — " .. abates .. "/" .. cfg.metaAbates .. " abates; aguardando os bichos...", COR_TEXTO_SUB)
+                        else
+                            setStatus("Em " .. nomeLocal(cfg.ilha) .. " — aguardando chefe/inimigos...", COR_TEXTO_SUB)
+                        end
+                        -- [v1.447] Tyrant best-effort: sem inimigos por perto, tenta o ritual da
+                        -- ilha (olhos das águias / vasos) ATACANDO os objetos com a arma/estilo
+                        -- equipado. Nomes especulativos: se nada casar, nada acontece.
+                        if cfg.ritual and r0 then
+                            -- [v1.448] Feedback do ritual no status: a invocação só acontece
+                            -- com os vasos quebrados (confirmado pelo usuário) — assim dá para
+                            -- acompanhar: atacando / cooldown / sem alvos = aguardar o chefe.
+                            local okR, achados, totalR = pcall(tentarRitualTiki, r0.Position, meuId)
+                            if okR and achados ~= nil then
+                                if totalR == 0 then
+                                    setStatus("Em " .. nomeLocal(cfg.ilha) .. " — vasos/olhos não encontrados; aguarde o chefe (ritual pode estar completo)", COR_TEXTO_SUB)
+                                elseif achados == 0 then
+                                    setStatus("Ritual em andamento — alvos em cooldown (30s)...", COR_TEXTO_SUB)
+                                else
+                                    setStatus("Ritual: atacando olhos/vasos (" .. achados .. " objeto(s))...", COR_TEXTO_SUB)
+                                end
+                            end
                         end
                     end
                     -- (3) Tentativa de invocação best-effort (NPC + intervalo de 25s).
@@ -15252,7 +15337,8 @@ do
                     -- na ilha: antes o farm abandonava a luta/viagem para correr até o NPC e
                     -- ficava "indo e voltando" na ilha (oscilação reportada pelo usuário).
                     -- NPC longe (>120 studs) não puxa viagem — apenas avisa no status.
-                    if cfg.npc and #inimigos == 0 and distIlha <= 300 and tick() - ultimaInvocacao >= 25 then
+                    -- [v1.447] Gate na zona da ilha (até 900 do pivot), igual à fase (2).
+                    if cfg.npc and #inimigos == 0 and distIlha <= 900 and tick() - ultimaInvocacao >= 25 then
                         ultimaInvocacao = tick()
                         if cfg.chalice and not temSweetChalice() then
                             setStatus("V2: precisa da Sweet Chalice no inventário!", COR_ALERTA)
@@ -15268,7 +15354,11 @@ do
                                         d = (nr.Position - r3.Position).Magnitude
                                     end
                                     if d > 120 then
-                                        setStatus("Em " .. nomeLocal(cfg.ilha) .. " — sem inimigos; aguarde os bichos respawnarem...", COR_TEXTO_SUB)
+                                        if cfg.metaAbates then
+                                            setStatus("Em " .. nomeLocal(cfg.ilha) .. " — " .. abates .. "/" .. cfg.metaAbates .. " abates; aguarde os bichos respawnarem...", COR_TEXTO_SUB)
+                                        else
+                                            setStatus("Em " .. nomeLocal(cfg.ilha) .. " — sem inimigos; aguarde os bichos respawnarem...", COR_TEXTO_SUB)
+                                        end
                                     else
                                         if d > 40 then
                                             moverPara(CFrame.new(nr.Position + Vector3.new(0, 10, 0)), meuId, 30)
@@ -15368,6 +15458,7 @@ do
         chefes = { "Cake Prince" },
         npc = "drip_mama",
         chalice = false,
+        metaAbates = 500, -- [v1.448] só invoca após 500 bichos (contador best-effort no status)
     })
     criarAutoChefe({
         tag = "AutoDoughV2",
@@ -15376,6 +15467,7 @@ do
         chefes = { "Dough King" },
         npc = "drip_mama",
         chalice = true,
+        metaAbates = 500, -- [v1.448] Sweet Chalice + 500 bichos para invocar
     })
 end
 
