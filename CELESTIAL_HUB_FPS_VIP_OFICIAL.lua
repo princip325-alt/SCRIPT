@@ -1,7 +1,7 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.453
--- DATA: 28/12/2026
+-- VERSÃO: 1.454
+-- DATA: 29/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
 
@@ -5116,21 +5116,113 @@ do
     end
 
     -- [v1.451] O update pode ter trocado a classe do assento do barco.
-    -- Tenta VehicleSeat e depois Seat; se o barco existir mas não tiver nenhum,
-    -- imprime a estrutura real (1x a cada 30s) para descobrir o nome/classe certa.
+    -- [v1.454] Update 31: o assento virou Part comum e o barco tem VARIOS assentos
+    -- (ancora, arpao, canhoes, piloto). Coleta todos os candidatos e escolhe o do
+    -- piloto: nome de piloto soma, prompt/clique soma, colado em ancora/arma penaliza.
     function BarcosEv.assento(barco, silencioso)
         if not barco then return nil end
+        -- Sistema antigo: VehicleSeat/Seat como classe sempre tem prioridade.
         local seat = barco:FindFirstChildWhichIsA("VehicleSeat", true)
         if seat then return seat end
         seat = barco:FindFirstChildWhichIsA("Seat", true)
         if seat then return seat end
-        -- [v1.453] Update 31: o assento virou um Part comum chamado "Seat"
-        -- (dump no jogo mostrou 'Seat Part', sem classe Seat/VehicleSeat).
-        seat = barco:FindFirstChild("Seat")
-        if seat and seat:IsA("BasePart") then return seat end
+        -- Sistema novo: pecas com "seat" no nome + pecas com prompt de piloto/montar.
+        local candidatos = {}
         for _, d in barco:GetDescendants() do
             if d:IsA("BasePart") and string.find(string.lower(d.Name), "seat", 1, true) then
-                return d
+                table.insert(candidatos, d)
+            end
+        end
+        local palavrasMontar = { "pilot", "piloto", "drive", "dirigir", "conduzir", "ride", "montar", "board", "subir", "entrar", "ship", "boat", "barco" }
+        for _, d in barco:GetDescendants() do
+            if d:IsA("BasePart") then
+                local pp = d:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if pp then
+                    local texto = string.lower(tostring(pp.ObjectText) .. " " .. tostring(pp.ActionText))
+                    local ja = false
+                    for _, w in ipairs(palavrasMontar) do
+                        if string.find(texto, w, 1, true) then
+                            for _, c in ipairs(candidatos) do
+                                if c == d then ja = true break end
+                            end
+                            if not ja then table.insert(candidatos, d) end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        if #candidatos == 0 then
+            if not silencioso then
+                local cache = BarcosEv.cache
+                local agora = os.clock()
+                local ultimo = cache.dumpAssento or 0
+                if (agora - ultimo) > 30 then
+                    cache.dumpAssento = agora
+                    print("[Celestial] Barco sem assento conhecido. Diagnosticando '" .. tostring(barco.Name) .. "':")
+                    local total = 0
+                    for _, d in barco:GetDescendants() do
+                        total += 1
+                        if d:IsA("ProximityPrompt") or d:IsA("ClickDetector") or d:IsA("Constraint") then
+                            print("  *", d.Name, d.ClassName, "pai:", tostring(d.Parent and d.Parent.Name))
+                        elseif total <= 120 then
+                            print("  ", d.Name, d.ClassName)
+                        end
+                    end
+                    local okA, atrib = pcall(function() return barco:GetAttributes() end)
+                    if okA and atrib and next(atrib) ~= nil then
+                        for k, v in atrib do print("   attr:", k, tostring(v)) end
+                    end
+                    -- Remotes com palavras de barco: o sistema novo pode controlar por remote.
+                    local rs = ReplicatedStorage:FindFirstChild("Remotes")
+                    if rs then
+                        for _, r in ipairs(rs:GetChildren()) do
+                            local rl = string.lower(r.Name)
+                            if string.find(rl, "boat", 1, true) or string.find(rl, "ship", 1, true) or string.find(rl, "sail", 1, true) or string.find(rl, "speed", 1, true) or string.find(rl, "steer", 1, true) or string.find(rl, "drive", 1, true) or string.find(rl, "pilot", 1, true) or string.find(rl, "anchor", 1, true) or string.find(rl, "wheel", 1, true) then
+                                print("   remote:", r.Name, r.ClassName)
+                            end
+                        end
+                    end
+                end
+            end
+            return nil
+        end
+        -- Pecas de uso (ancora/arpao/canhao): assento colado nelas NAO e do piloto.
+        local usos = {}
+        for _, d in barco:GetDescendants() do
+            if d:IsA("BasePart") then
+                local dl = string.lower(d.Name)
+                if string.find(dl, "anchor", 1, true) or string.find(dl, "ancora", 1, true) or string.find(dl, "harpoon", 1, true) or string.find(dl, "cannon", 1, true) or string.find(dl, "canhao", 1, true) then
+                    table.insert(usos, d)
+                end
+            end
+        end
+        local palavrasPiloto = { "pilot", "piloto", "driver", "drive", "motor", "engine", "steer", "wheel", "helm", "captain", "capitao", "ship", "barco", "boat", "main", "control", "controle" }
+        local melhor, melhorScore = nil, -999999
+        local nomesCand = {}
+        for _, p in ipairs(candidatos) do
+            local score = 0
+            local pl = string.lower(p.Name)
+            for _, w in ipairs(palavrasPiloto) do
+                if string.find(pl, w, 1, true) then
+                    score += 100
+                    break
+                end
+            end
+            if p:FindFirstChildWhichIsA("ProximityPrompt", true) then score += 50 end
+            if p:FindFirstChildWhichIsA("ClickDetector", true) then score += 30 end
+            for _, u in ipairs(usos) do
+                if (p.Position - u.Position).Magnitude < 20 then
+                    score -= 500
+                    break
+                end
+            end
+            local info = p.Name .. "(" .. p.ClassName .. ")"
+            local ppCand = p:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if ppCand then info ..= " prompt:" .. tostring(ppCand.ObjectText) .. "/" .. tostring(ppCand.ActionText) end
+            table.insert(nomesCand, info)
+            if score > melhorScore then
+                melhor, melhorScore = p, score
             end
         end
         if not silencioso then
@@ -5139,23 +5231,11 @@ do
             local ultimo = cache.dumpAssento or 0
             if (agora - ultimo) > 30 then
                 cache.dumpAssento = agora
-                print("[Celestial] Barco sem assento conhecido. Diagnosticando '" .. tostring(barco.Name) .. "':")
-                local total = 0
-                for _, d in barco:GetDescendants() do
-                    total += 1
-                    if d:IsA("ProximityPrompt") or d:IsA("ClickDetector") or d:IsA("Constraint") then
-                        print("  *", d.Name, d.ClassName, "pai:", tostring(d.Parent and d.Parent.Name))
-                    elseif total <= 50 then
-                        print("  ", d.Name, d.ClassName)
-                    end
-                end
-                local okA, atrib = pcall(function() return barco:GetAttributes() end)
-                if okA and atrib and next(atrib) ~= nil then
-                    for k, v in atrib do print("   attr:", k, tostring(v)) end
-                end
+                print("[Celestial] Barco '" .. tostring(barco.Name) .. "' - candidatos a assento: " .. table.concat(nomesCand, ", "))
+                print("[Celestial] Escolhido: " .. tostring(melhor and melhor.Name or "nenhum") .. " (score " .. tostring(melhorScore) .. ")")
             end
         end
-        return nil
+        return melhor
     end
 
     function BarcosEv.commF()
