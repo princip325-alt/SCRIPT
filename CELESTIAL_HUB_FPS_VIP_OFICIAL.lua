@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.457
+-- VERSÃO: 1.458
 -- DATA: 29/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -5247,6 +5247,58 @@ do
         return commF
     end
 
+    -- [v1.458] Diagnostico unico no console: mostra o estado real do barco (atributos, ancorado,
+    -- dono da fisica e remotes disponiveis). So no console - sem mensagem na UI.
+    -- Estes dados revelam como o sistema novo move o barco (para a proxima versao cravar o mecanismo real).
+    function BarcosEv.diagBarco(barco)
+        if not barco then return end
+        local cache = BarcosEv.cache
+        local agora = os.clock()
+        if cache.diagBarco == barco and (agora - (cache.diagBusca or 0)) < 60 then return end
+        cache.diagBarco = barco
+        cache.diagBusca = agora
+        print("[Celestial] DIAG BARCO '" .. tostring(barco.Name) .. "':")
+        pcall(function()
+            local seat = BarcosEv.assento(barco, true)
+            print("  seat: " .. (seat and (seat.Name .. " (" .. seat.ClassName .. ")") or "nao encontrado"))
+            if seat then
+                local okA, attrs = pcall(function() return seat:GetAttributes() end)
+                if okA then
+                    for nome, val in attrs do print("  seat @" .. tostring(nome) .. " = " .. tostring(val)) end
+                end
+            end
+            local okA2, attrs2 = pcall(function() return barco:GetAttributes() end)
+            if okA2 then
+                for nome, val in attrs2 do print("  barco @" .. tostring(nome) .. " = " .. tostring(val)) end
+            end
+            local ancorados, totalPartes = 0, 0
+            for _, d in barco:GetDescendants() do
+                if d:IsA("BasePart") then
+                    totalPartes += 1
+                    if d.Anchored then ancorados += 1 end
+                end
+            end
+            print("  partes: " .. totalPartes .. " | ancoradas: " .. ancorados)
+            local okO, dono = pcall(function() return barco.PrimaryPart and barco.PrimaryPart.NetworkOwner end)
+            print("  network owner (root): " .. (okO and tostring(dono) or "n/a"))
+        end)
+        pcall(function()
+            local rem = ReplicatedStorage:FindFirstChild("Remotes")
+            if rem then
+                local nomes = {}
+                for _, f in rem:GetChildren() do table.insert(nomes, f.Name) end
+                print("  Remotes: " .. table.concat(nomes, ", "))
+            end
+            local mods = ReplicatedStorage:FindFirstChild("Modules")
+            local net = mods and mods:FindFirstChild("Net")
+            if net then
+                local nomes2 = {}
+                for _, f in net:GetChildren() do table.insert(nomes2, f.Name) end
+                print("  Modules.Net: " .. table.concat(nomes2, ", "))
+            end
+        end)
+    end
+
     -- [v1.456] No celular a rede do jogo controla a física do barco e teclas simuladas não pilotam.
     -- Solução: assumir a posse da física (SetNetworkOwner) para que a velocidade escrita seja aceita.
     -- Cache de 8s (não spammar por frame) e resultado impresso 1x no console.
@@ -6340,6 +6392,7 @@ do
   task.spawn(function()
       local boatVel = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
       pcall(BarcosEv.donoFisica, boatVel)
+      pcall(BarcosEv.diagBarco, boatVel)
       local nvVel = tonumber(barcoInput.Text)
       if nvVel and nvVel > 0 then
          pcall(function() seatVel:SetAttribute("MaxSpeed", nvVel) end)
@@ -6554,7 +6607,12 @@ do
                 return
             end
             -- [v1.456] Assume a posse da física do barco (SetNetworkOwner) p/ o levantamento funcionar no celular também.
-            task.spawn(function() pcall(BarcosEv.donoFisica, shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()) end)
+            -- [v1.458] Diagnostico unico no console (atributos/ancorado/dono/remotes) - revela como o sistema novo move o barco.
+            task.spawn(function()
+                local boatDiag = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                pcall(BarcosEv.donoFisica, boatDiag)
+                pcall(BarcosEv.diagBarco, boatDiag)
+            end)
             alturaValue = v
             alturaNivel = 1
             alturaAcum = 0
@@ -6691,6 +6749,11 @@ do
         local gfAtivo = false
         local gfId = 0
         local gfConn = nil
+        -- [v1.458] Modo avião: se o barco nao anda (fisica controlada pelo servidor), o personagem
+        -- voa pelo mar procurando o portão do Leviatã (mecanismo provado: escrita de CFrame do personagem).
+        local gfVoo = false
+        local alturaVooBase = 0
+        local VOO_VEL = 120
 
         local gfMsg = Instance.new("TextLabel", molduraGateFind)
         gfMsg.Size = UDim2.new(1, -20, 0, 30)
@@ -6910,6 +6973,7 @@ do
                 local modelo = modeloDoBarco(seat)
                 local buscaDir, buscaLen, buscaAndado, buscaPerna = nil, 200, 0, 1
                 local buscaUltima, buscaPosAnt, buscaTravaInicio, buscaTravadas = 0, nil, nil, 0 -- [v1.455] varredura; [v1.457] contador de travadas
+                gfVoo = false -- [v1.458] reseta o modo avião a cada nova ativação.
                 local headingAtual = nil
                 local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
@@ -6961,6 +7025,47 @@ do
                         seat.AssemblyLinearVelocity = Vector3.zero
                         seat.AssemblyAngularVelocity = Vector3.zero
                         setGfMsg("Matando evento marítimo...", Color3.fromRGB(255, 205, 90))
+                        return
+                    end
+                    if gfVoo then
+                        -- [v1.458] Modo avião: voa o personagem procurando o portão (mecanismo provado: escrita de CFrame).
+                        local charVoo = player.Character
+                        local rootVoo = charVoo and charVoo:FindFirstChild("HumanoidRootPart")
+                        if not rootVoo then return end
+                        local alvoVoo = acharPortaoLeviata()
+                        if alvoVoo then portaoCache = alvoVoo end
+                        local alvoUsar = alvoVoo or portaoCache
+                        if alvoUsar then
+                            local dxVoo = alvoUsar.X - rootVoo.Position.X
+                            local dzVoo = alvoUsar.Z - rootVoo.Position.Z
+                            local distVoo = Vector3.new(dxVoo, 0, dzVoo).Magnitude
+                            if distVoo > 60 then
+                                local dirVoo = Vector3.new(dxVoo, 0, dzVoo).Unit
+                                local nvPos = rootVoo.Position + dirVoo * (VOO_VEL * (dtS or 1/60))
+                                rootVoo.CFrame = CFrame.new(nvPos.X, alturaVooBase, nvPos.Z) * (rootVoo.CFrame - rootVoo.CFrame.Position)
+                            else
+                                pararGateFind("Portão do Leviatã encontrado!", false, nil)
+                                return
+                            end
+                        else
+                            local agoraVoo = os.clock()
+                            if not buscaDir then
+                                local olharVoo = rootVoo.CFrame.LookVector
+                                local frenteVoo = Vector3.new(olharVoo.X, 0, olharVoo.Z)
+                                if frenteVoo.Magnitude < 0.01 then frenteVoo = Vector3.new(0, 0, -1) end
+                                buscaDir = frenteVoo.Unit
+                                buscaUltima = agoraVoo
+                            elseif (agoraVoo - buscaUltima) >= PROCU_VIRADA then
+                                buscaUltima = agoraVoo
+                                buscaPerna = (buscaPerna or 1) + 1
+                                local angVoo = math.rad(45)
+                                local xoV, zoV = buscaDir.X, buscaDir.Z
+                                buscaDir = Vector3.new(xoV * math.cos(angVoo) + zoV * math.sin(angVoo), 0, -xoV * math.sin(angVoo) + zoV * math.cos(angVoo)).Unit
+                            end
+                            local nvPosVoo = rootVoo.Position + buscaDir * (VOO_VEL * (dtS or 1/60))
+                            rootVoo.CFrame = CFrame.new(nvPosVoo.X, alturaVooBase, nvPosVoo.Z) * (rootVoo.CFrame - rootVoo.CFrame.Position)
+                        end
+                        setGfMsg("Procurando o portão do Leviatã... (voando pelo mar)", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     if not BarcosEv.estaNoBarco(h, seat) then
@@ -7015,15 +7120,21 @@ do
                                 buscaTravaInicio = nil
                                 buscaTravadas += 1
                                 if buscaTravadas >= 2 then
-                                    -- [v1.457] Ultimo recurso: travou 2x seguidas -> teleporta o barco 40 studs na direcao da busca.
+                                    -- [v1.458] Barco nao anda (fisica do servidor): em vez de desistir, o personagem voa pelo mar.
+                                    gfVoo = true
                                     buscaTravadas = 0
-                                    local pvTrava = modelo:GetPivot()
-                                    pcall(function()
-                                        modelo:PivotTo(CFrame.new(pvTrava.Position + buscaDir * 40) * (pvTrava - pvTrava.Position))
-                                    end)
-                                    buscaUltima = agoraBusca
+                                    gfSoltarTudo()
                                     esperado = nil
-                                    setGfMsg("Barco travado - teleporte de emergencia (40 studs)...", Color3.fromRGB(255, 205, 90))
+                                    buscaUltima = agoraBusca
+                                    local charVoo2 = player.Character
+                                    local humVoo2 = charVoo2 and charVoo2:FindFirstChildOfClass("Humanoid")
+                                    if humVoo2 then
+                                        pcall(function() humVoo2.Sit = false end)
+                                        pcall(function() humVoo2:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+                                    end
+                                    local rootVoo2 = charVoo2 and charVoo2:FindFirstChild("HumanoidRootPart")
+                                    if rootVoo2 then alturaVooBase = rootVoo2.Position.Y + 60 end
+                                    setGfMsg("Barco nao anda - voando pelo mar para procurar o portao...", Color3.fromRGB(255, 205, 90))
                                 else
                                     local ang2 = math.rad(90)
                                     local x2, z2 = buscaDir.X, buscaDir.Z
@@ -7042,7 +7153,7 @@ do
                         else
                             gfPiloto(buscaDir)
                         end
-                        setGfMsg("Procurando o portão no mar... (giro " .. tostring(buscaPerna or 1) .. ")", Color3.fromRGB(255, 205, 90))
+                        setGfMsg("Procurando o portão do Leviatã... (barco procurando no mar)", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local pos = modelo:GetPivot().Position
