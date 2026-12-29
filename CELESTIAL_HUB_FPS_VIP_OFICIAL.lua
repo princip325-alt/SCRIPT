@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.460
+-- VERSÃO: 1.461
 -- DATA: 29/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -9787,6 +9787,241 @@ do
     rochaLoop = task.spawn(function() while rochaAtivo do removerPastaRocks(); task.wait(0.5) end end)
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+
+    do -- [v1.461] Observar: coleta os nomes REAIS dos elementos do mar novo (pedras/paredões/ondas) para diagnostico
+        local molduraObs = criarMoldura(containerMar, 485, 190, "Observar (nomes do mar)")
+        local obsBtnIniciar = Instance.new("TextButton", molduraObs)
+        obsBtnIniciar.Size = UDim2.new(0.30, -6, 0, 26)
+        obsBtnIniciar.Position = UDim2.new(0, 10, 0, 30)
+        obsBtnIniciar.BackgroundColor3 = COR_BOTAO_ATIVO
+        obsBtnIniciar.TextColor3 = COR_TEXTO
+        obsBtnIniciar.Text = "Iniciar"
+        obsBtnIniciar.Font = FONTE_TEXTO
+        obsBtnIniciar.TextSize = 14
+        obsBtnIniciar.ZIndex = 3
+        Instance.new("UICorner", obsBtnIniciar).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(obsBtnIniciar)
+        local obsBtnParar = Instance.new("TextButton", molduraObs)
+        obsBtnParar.Size = UDim2.new(0.30, -6, 0, 26)
+        obsBtnParar.Position = UDim2.new(0.35, 0, 0, 30)
+        obsBtnParar.BackgroundColor3 = COR_CARD
+        obsBtnParar.TextColor3 = COR_TEXTO
+        obsBtnParar.Text = "Parar"
+        obsBtnParar.Font = FONTE_TEXTO
+        obsBtnParar.TextSize = 14
+        obsBtnParar.ZIndex = 3
+        Instance.new("UICorner", obsBtnParar).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(obsBtnParar)
+        local obsBtnCopiar = Instance.new("TextButton", molduraObs)
+        obsBtnCopiar.Size = UDim2.new(0.30, -6, 0, 26)
+        obsBtnCopiar.Position = UDim2.new(0.70, -6, 0, 30)
+        obsBtnCopiar.BackgroundColor3 = COR_CARD
+        obsBtnCopiar.TextColor3 = COR_TEXTO
+        obsBtnCopiar.Text = "Copiar"
+        obsBtnCopiar.Font = FONTE_TEXTO
+        obsBtnCopiar.TextSize = 14
+        obsBtnCopiar.ZIndex = 3
+        Instance.new("UICorner", obsBtnCopiar).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(obsBtnCopiar)
+        local obsBox = Instance.new("TextBox", molduraObs)
+        obsBox.Size = UDim2.new(1, -20, 0, 104)
+        obsBox.Position = UDim2.new(0, 10, 0, 60)
+        obsBox.BackgroundColor3 = COR_CARD
+        obsBox.BackgroundTransparency = 0.35
+        obsBox.TextColor3 = COR_TEXTO
+        obsBox.Font = FONTE_TEXTO
+        obsBox.TextSize = 11
+        obsBox.TextWrapped = true
+        obsBox.TextXAlignment = Enum.TextXAlignment.Left
+        obsBox.TextYAlignment = Enum.TextYAlignment.Top
+        obsBox.ClearTextOnFocus = false
+        obsBox.Text = ""
+        obsBox.ZIndex = 3
+        local obsStatus = Instance.new("TextLabel", molduraObs)
+        obsStatus.Size = UDim2.new(1, -20, 0, 16)
+        obsStatus.Position = UDim2.new(0, 10, 0, 168)
+        obsStatus.BackgroundTransparency = 1
+        obsStatus.Text = "Aperte Iniciar e olhe as pedras/ondas em volta."
+        obsStatus.TextColor3 = COR_TEXTO_SUB
+        obsStatus.Font = FONTE_TEXTO
+        obsStatus.TextSize = 10
+        obsStatus.ZIndex = 3
+
+        local obsAtivo = false
+        local obsWS = {}
+        local obsAlvo = {}
+        local obsUnicos = {}
+        local obsOrdem = {}
+        local obsVistos = {}
+
+        local function obsRender()
+            local partes = {}
+            if #obsWS > 0 then
+                table.insert(partes, "[WORKSPACE - filhos diretos]")
+                for _, l in obsWS do
+                    table.insert(partes, l)
+                end
+            end
+            if #obsAlvo > 0 then
+                table.insert(partes, "[MIRANDO NA CAMERA]")
+                for _, l in obsAlvo do
+                    table.insert(partes, l)
+                end
+            end
+            if #obsOrdem > 0 then
+                table.insert(partes, "[ELEMENTOS DO MAR - nome | classe | pai | pos | ancorado | colide | attrs | xquantidade]")
+                for _, chave in obsOrdem do
+                    local reg = obsUnicos[chave]
+                    table.insert(partes, reg.linha .. " [x" .. reg.n .. "]")
+                end
+            end
+            obsBox.Text = table.concat(partes, "\n")
+        end
+
+        local function obsRegistro(d)
+            local chave = d.ClassName .. "|" .. d.Name
+            local reg = obsUnicos[chave]
+            if not reg then
+                reg = { n = 0 }
+                obsUnicos[chave] = reg
+                table.insert(obsOrdem, chave)
+            end
+            reg.n += 1
+            if reg.linha == nil then
+                local posS = "?"
+                local okP, pos = pcall(function() return d.Position end)
+                if okP and pos then
+                    posS = string.format("(%.0f, %.0f, %.0f)", pos.X, pos.Y, pos.Z)
+                end
+                local attrsS = ""
+                pcall(function()
+                    local partesAttr = {}
+                    for k, v in d:GetAttributes() do
+                        table.insert(partesAttr, tostring(k) .. "=" .. tostring(v))
+                    end
+                    attrsS = table.concat(partesAttr, ",")
+                end)
+                local ancS, colS = "?", "?"
+                local okC, anc, col = pcall(function() return d.Anchored, d.CanCollide end)
+                if okC then ancS, colS = tostring(anc), tostring(col) end
+                reg.linha = ("- " .. d.Name .. " | " .. d.ClassName .. " | pai:" .. (d.Parent and d.Parent.Name or "?") .. " | " .. posS .. " | Anc:" .. ancS .. " Col:" .. colS .. (attrsS ~= "" and (" | attrs:" .. attrsS) or ""))
+            end
+        end
+
+        local function obsVarredura()
+            local char = player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local cam = workspace.CurrentCamera
+            local pos = Vector3.zero
+            if root then
+                pos = root.Position
+            elseif cam then
+                pos = cam.CFrame.Position
+            end
+            -- (1) Filhos diretos do workspace (revela pastas renomeadas)
+            for _, f in workspace:GetChildren() do
+                local chave = "WS|" .. f.ClassName .. "|" .. f.Name
+                if not obsVistos[chave] then
+                    obsVistos[chave] = true
+                    table.insert(obsWS, "- " .. f.Name .. " (" .. f.ClassName .. ")")
+                end
+            end
+            local params = OverlapParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            if char then params.FilterDescendantsInstances = { char } end
+            -- (2) Elementos num raio de 900 studs do personagem
+            local partesRaio = workspace:GetPartBoundsInRadius(pos, 900, params)
+            for _, d in partesRaio do
+                obsRegistro(d)
+                local paiModelo = d:FindFirstAncestorOfClass("Model")
+                if paiModelo and paiModelo ~= char then
+                    local chaveM = "MD|" .. paiModelo.ClassName .. "|" .. paiModelo.Name
+                    if not obsVistos[chaveM] then
+                        obsVistos[chaveM] = true
+                        table.insert(obsWS, "- MODELO perto: " .. paiModelo.Name .. " (" .. #paiModelo:GetChildren() .. " filhos) em " .. paiModelo:GetFullName())
+                    end
+                end
+            end
+            -- (3) O que a camera esta mirando (mira no centro)
+            if cam then
+                local ray = cam.CFrame
+                local alvo = workspace:Raycast(ray.Position, ray.Direction * 2500, params)
+                if alvo and alvo.Instance then
+                    local d = alvo.Instance
+                    local chaveA = "AL|" .. d.ClassName .. "|" .. d.Name
+                    if not obsVistos[chaveA] then
+                        obsVistos[chaveA] = true
+                        table.insert(obsAlvo, "- MIRANDO: " .. d.Name .. " (" .. d.ClassName .. ") em " .. d:GetFullName())
+                    end
+                end
+            end
+            -- (4) Terrain (as ondas/agua do mar novo podem ser Terrain)
+            if workspace:FindFirstChildOfClass("Terrain") and not obsVistos["TER"] then
+                obsVistos["TER"] = true
+                table.insert(obsWS, "- Terrain PRESENTE (ondas/agua do mar novo podem ser Terrain)")
+            end
+        end
+
+        obsBtnIniciar.MouseButton1Click:Connect(function()
+            vibrar()
+            if obsAtivo then return end
+            obsAtivo = true
+            if #obsWS == 0 and #obsOrdem == 0 then
+                table.insert(obsWS, "== Observar " .. os.date("%d/%m/%Y %H:%M") .. " ==")
+            end
+            obsBtnIniciar.BackgroundColor3 = COR_BOTAO_ATIVO
+            obsBtnParar.BackgroundColor3 = COR_CARD
+            obsStatus.TextColor3 = COR_TEXTO
+            obsStatus.Text = "Coletando... olhe as pedras/paredoes/ondas. Aperte Parar quando ver tudo."
+            task.spawn(function()
+                while obsAtivo do
+                    local ok, err = pcall(obsVarredura)
+                    if not ok then
+                        obsStatus.TextColor3 = COR_ALERTA
+                        obsStatus.Text = "Erro na coleta: " .. tostring(err)
+                        print("[Celestial] Observar erro:", err)
+                    end
+                    obsRender()
+                    task.wait(1.5)
+                end
+            end)
+        end)
+
+        obsBtnParar.MouseButton1Click:Connect(function()
+            vibrar()
+            obsAtivo = false
+            obsRender()
+            obsBtnParar.BackgroundColor3 = COR_BOTAO_ATIVO
+            obsBtnIniciar.BackgroundColor3 = COR_CARD
+            obsStatus.TextColor3 = COR_TEXTO
+            obsStatus.Text = "Parado: " .. #obsOrdem .. " elementos unicos + " .. #obsWS .. " linhas de workspace. Aperte Copiar."
+        end)
+
+        obsBtnCopiar.MouseButton1Click:Connect(function()
+            vibrar()
+            obsRender()
+            local texto = obsBox.Text
+            if not texto or texto == "" then
+                obsStatus.TextColor3 = COR_ALERTA
+                obsStatus.Text = "Nada coletado. Aperte Iniciar primeiro."
+                return
+            end
+            local ok = false
+            if typeof(setclipboard) == "function" then
+                ok = pcall(setclipboard, texto)
+            elseif typeof(toclipboard) == "function" then
+                ok = pcall(toclipboard, texto)
+            end
+            if ok then
+                obsStatus.TextColor3 = COR_BOLINHA_VERDE
+                obsStatus.Text = "COPIADO! Cola aqui no chat e me manda inteiro."
+            else
+                obsStatus.TextColor3 = COR_ALERTA
+                obsStatus.Text = "Executor sem copiador: selecione o texto da caixinha e copie na mao."
+            end
+        end)
+    end
+
     do -- [NOCLIP BARCO] botão separado na aba Sea Event
  local molduraNoclipBarco = criarMoldura(containerMar, 0, 60, "Noclip do Barco")
     local ncBox, ncBtn = criarToggleDireita(molduraNoclipBarco, 22)
@@ -9965,7 +10200,7 @@ do
 
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 2500) -- [v1.460] canvas maior: Walker do Barco + molduras de baixo (Noclip/Sempre Dia/Remove Fog) alcançáveis
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 2700) -- [v1.461] canvas maior: moldura Observar (+200) alcançável junto com Noclip/Sempre Dia/Remove Fog
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
