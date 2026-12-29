@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.452
+-- VERSÃO: 1.453
 -- DATA: 28/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -5124,17 +5124,34 @@ do
         if seat then return seat end
         seat = barco:FindFirstChildWhichIsA("Seat", true)
         if seat then return seat end
+        -- [v1.453] Update 31: o assento virou um Part comum chamado "Seat"
+        -- (dump no jogo mostrou 'Seat Part', sem classe Seat/VehicleSeat).
+        seat = barco:FindFirstChild("Seat")
+        if seat and seat:IsA("BasePart") then return seat end
+        for _, d in barco:GetDescendants() do
+            if d:IsA("BasePart") and string.find(string.lower(d.Name), "seat", 1, true) then
+                return d
+            end
+        end
         if not silencioso then
             local cache = BarcosEv.cache
             local agora = os.clock()
             local ultimo = cache.dumpAssento or 0
             if (agora - ultimo) > 30 then
                 cache.dumpAssento = agora
-                print("[Celestial] Barco sem assento conhecido. Estrutura de '" .. tostring(barco.Name) .. "':")
+                print("[Celestial] Barco sem assento conhecido. Diagnosticando '" .. tostring(barco.Name) .. "':")
                 local total = 0
                 for _, d in barco:GetDescendants() do
                     total += 1
-                    if total <= 40 then print("  ", d.Name, d.ClassName) end
+                    if d:IsA("ProximityPrompt") or d:IsA("ClickDetector") or d:IsA("Constraint") then
+                        print("  *", d.Name, d.ClassName, "pai:", tostring(d.Parent and d.Parent.Name))
+                    elseif total <= 50 then
+                        print("  ", d.Name, d.ClassName)
+                    end
+                end
+                local okA, atrib = pcall(function() return barco:GetAttributes() end)
+                if okA and atrib and next(atrib) ~= nil then
+                    for k, v in atrib do print("   attr:", k, tostring(v)) end
                 end
             end
         end
@@ -5156,6 +5173,94 @@ do
         local atual = part
         while atual.Parent and atual.Parent ~= boats do atual = atual.Parent end
         return atual
+    end
+
+    -- [v1.453] Esta no barco? Sistema novo (Update 31): o assento e um Part comum,
+    -- entao montar pode virar weld/constraint em vez de SeatPart. Cobre os dois casos.
+    function BarcosEv.estaNoBarco(hum, alvo)
+        if not hum or not alvo then return false end
+        local char = hum.Parent
+        -- Resolve o modelo do barco a partir do assento (ou do proprio barco).
+        local boat = alvo
+        local boats = BarcosEv.pastaBoats()
+        if boats and boat.Parent ~= boats then
+            local atual = boat
+            while atual and atual.Parent and atual.Parent ~= boats do atual = atual.Parent end
+            if atual and atual.Parent == boats then boat = atual end
+        end
+        if not boat or not boat.Parent then return false end
+        -- Sistema antigo: SeatPart dentro do barco.
+        if hum.SeatPart and (hum.SeatPart == boat or hum.SeatPart:IsDescendantOf(boat)) then return true end
+        -- Sistema novo: constraint com UMA ponta no barco e OUTRA no personagem.
+        if char then
+            for _, lista in ipairs({ char:GetDescendants(), boat:GetDescendants() }) do
+                for _, c in lista do
+                    if c:IsA("WeldConstraint") or c:IsA("JointInstance") or c:IsA("Motor6D") or c:IsA("ManualWeld") then
+                        local p0, p1 = c.Part0, c.Part1
+                        if p0 and p1 then
+                            local p0Boat = p0 == boat or p0:IsDescendantOf(boat)
+                            local p1Boat = p1 == boat or p1:IsDescendantOf(boat)
+                            if (p0Boat and p1:IsDescendantOf(char)) or (p1Boat and p0:IsDescendantOf(char)) then
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    -- [v1.453] Senta/embarca no barco mesmo com assento Part (Update 31):
+    -- 1) :Sit se a classe permitir; 2) prompts/cliques de embarque; 3) ficar em cima do assento (Touched).
+    function BarcosEv.montar(hum, seat)
+        if not hum or not seat or not seat.Parent then return false end
+        local char = hum.Parent
+        if seat:IsA("Seat") or seat:IsA("VehicleSeat") then
+            pcall(function() seat:Sit(hum) end)
+            task.wait(0.2)
+            if BarcosEv.estaNoBarco(hum, seat) then return true end
+        end
+        -- Localiza o modelo do barco (sobe ate a pasta Boats).
+        local boat = nil
+        local boats = BarcosEv.pastaBoats()
+        if boats then
+            local atual = seat
+            while atual and atual.Parent and atual.Parent ~= boats do atual = atual.Parent end
+            if atual and atual.Parent == boats then boat = atual end
+        end
+        -- Prompts/cliques de embarque (filtra por nome, sem disparar canhao/reparo).
+        if boat then
+            for _, d in boat:GetDescendants() do
+                if d:IsA("ProximityPrompt") then
+                    local t = string.lower((d.ObjectText or "") .. " " .. d.Name)
+                    if t:find("board", 1, true) or t:find("subir", 1, true) or t:find("entrar", 1, true)
+                        or t:find("montar", 1, true) or t:find("ride", 1, true) or t:find("embark", 1, true)
+                        or t:find("pilot", 1, true) or t:find("drive", 1, true) or t:find("conduzir", 1, true)
+                        or t:find("dirigir", 1, true) then
+                        pcall(function() fireproximityprompt(d) end)
+                    end
+                elseif d:IsA("ClickDetector") then
+                    local n = string.lower(d.Name)
+                    if n:find("seat", 1, true) or n:find("board", 1, true) or n:find("click", 1, true) then
+                        pcall(function() fireclickdetector(d) end)
+                    end
+                end
+            end
+        end
+        task.wait(0.25)
+        if BarcosEv.estaNoBarco(hum, seat) then return true end
+        -- Ultima tentativa: fica em cima do assento (dispara Touched, se for o caso).
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if root and seat:IsA("BasePart") then
+            pcall(function()
+                local off = seat.Size.Y / 2 + 3
+                root.CFrame = seat.CFrame * CFrame.new(0, off, 0)
+            end)
+            task.wait(0.3)
+            if BarcosEv.estaNoBarco(hum, seat) then return true end
+        end
+        return false
     end
 
     -- Compartilha a velocidade do barco com o bloco da Altura (escopos separados).
@@ -6117,7 +6222,7 @@ do
  local seatVel = acharBarcoSeat()
         if seatVel and not seatVel:IsA("VehicleSeat") then
   barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
-  barcoMsgLabel.Text = "Achei o assento, mas a classe mudou (" .. seatVel.ClassName .. "). Velocidade nao se aplica. Me avisa!"
+  barcoMsgLabel.Text = "Assento novo (" .. seatVel.Name .. " " .. seatVel.ClassName .. "): MaxSpeed nao existe mais. Como voce pilota agora? Me diz!"
             return
         end
  local v = tonumber(barcoInput.Text)
@@ -6179,6 +6284,8 @@ do
     local alturaAcum = 0
     local alturaSubiu = false
     local alturaAlvoY = 0
+    -- [v1.453] Fallback sistema novo (assento virou Part, sem SeatPart): re-detecta a bordo a cada 1,5s.
+    local alturaFB = { seat = nil, busca = 0 }
 
     -- Altura: sobe o barco SO no eixo Y (como na versao que funcionava) e, se a Velocidade do Barco estiver ligada,
     -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
@@ -6189,6 +6296,23 @@ do
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local seat = hum and hum.SeatPart
         local modelo = seat and (seat:IsA("VehicleSeat") or seat:IsA("Seat")) and modeloDoBarco(seat)
+        if not modelo then
+            -- [v1.453] Sistema novo: assento virou Part comum (sem SeatPart). Reconhece a bordo do barco do jogador.
+            local agora = os.clock()
+            if (agora - alturaFB.busca) > 1.5 then
+                alturaFB.busca = agora
+                local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                if hum and boat and BarcosEv.estaNoBarco(hum, boat) then
+                    alturaFB.seat = BarcosEv.assento(boat, true)
+                else
+                    alturaFB.seat = nil
+                end
+            end
+            if alturaFB.seat and alturaFB.seat.Parent then
+                seat = alturaFB.seat
+                modelo = modeloDoBarco(seat)
+            end
+        end
         if not modelo then
             alturaModelo = nil
             return
@@ -6247,6 +6371,23 @@ do
  alturaMsg.TextColor3 = COR_ERRO_AZUL
  alturaMsg.Text = "Valor máximo é 175!"
  task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Valor máximo é 175!" then alturaMsg.Text = "" end end)
+                return
+            end
+            -- [v1.453] Exige estar a bordo do barco (sistema novo: assento virou Part, sem SeatPart).
+            local charA = player.Character
+            local humA = charA and charA:FindFirstChildOfClass("Humanoid")
+            local seatA = humA and humA.SeatPart
+            local aBordo = false
+            if seatA and (seatA:IsA("VehicleSeat") or seatA:IsA("Seat")) and modeloDoBarco(seatA) then
+                aBordo = true
+            else
+                local boatA = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                aBordo = humA ~= nil and boatA ~= nil and BarcosEv.estaNoBarco(humA, boatA)
+            end
+            if not aBordo then
+  alturaMsg.TextColor3 = COR_ERRO_AZUL
+  alturaMsg.Text = "Entre no seu barco primeiro (sentar/pilotar)!"
+  task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Entre no seu barco primeiro (sentar/pilotar)!" then alturaMsg.Text = "" end end)
                 return
             end
             alturaValue = v
@@ -6309,7 +6450,7 @@ do
         bringTentando = true
         setBringButton(true)
  bringMsg.TextColor3 = Color3.fromRGB(255, 200, 80)
- bringMsg.Text = "Procurando " .. alvoSel.Name .. "..."
+ bringMsg.Text = alvoSel == player and "Procurando o seu barco..." or ("Procurando o barco de " .. alvoSel.Name .. "...")
         task.spawn(function()
             local inicio = tick()
             local sentou, achou = false, false
@@ -6317,15 +6458,19 @@ do
                 local char = player.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local root = char and char:FindFirstChild("HumanoidRootPart")
-                if hum and hum.SeatPart and (hum.SeatPart:IsA("VehicleSeat") or hum.SeatPart:IsA("Seat")) then
+                local seat = Dono.acharSeat(alvoSel)
+                if seat and hum and BarcosEv.estaNoBarco(hum, seat) then
                     sentou = true
                     break
                 end
-                local seat = Dono.acharSeat(alvoSel)
                 if seat and root and hum then
                     achou = true
-                    root.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
-                    pcall(function() seat:Sit(hum) end)
+                    local off = 2.5
+                    if seat:IsA("BasePart") then
+                        off = seat.Size.Y / 2 + 3
+                    end
+                    root.CFrame = seat.CFrame * CFrame.new(0, off, 0)
+                    BarcosEv.montar(hum, seat)
                 end
                 task.wait(0.25)
             end
@@ -6450,6 +6595,9 @@ do
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             local seat = hum and hum.SeatPart
             if seat and (seat:IsA("VehicleSeat") or seat:IsA("Seat")) and modeloDoBarco(seat) then return seat end
+            -- [v1.453] Sistema novo: sem SeatPart; reconhece a bordo do barco do jogador.
+            local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+            if hum and boat and BarcosEv.estaNoBarco(hum, boat) then return BarcosEv.assento(boat, true) end
             return nil
         end
 
@@ -6465,8 +6613,12 @@ do
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local root = char and char:FindFirstChild("HumanoidRootPart")
                 if seatB and root and hum then
-                    root.CFrame = seatB.CFrame * CFrame.new(0, 2.5, 0)
-                    pcall(function() seatB:Sit(hum) end)
+                    local offB = 2.5
+                    if seatB:IsA("BasePart") then
+                        offB = seatB.Size.Y / 2 + 3
+                    end
+                    root.CFrame = seatB.CFrame * CFrame.new(0, offB, 0)
+                    BarcosEv.montar(hum, seatB)
                 end
                 task.wait(0.25)
             end
@@ -6571,13 +6723,13 @@ do
                         setGfMsg("Matando evento marítimo...", Color3.fromRGB(255, 205, 90))
                         return
                     end
-                    if h.SeatPart ~= seat then
+                    if not BarcosEv.estaNoBarco(h, seat) then
                         -- Saiu do piloto: volta o personagem pro assento e continua procurando.
                         local rootVolta = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
                         if rootVolta and seat.Parent and os.clock() >= sentarProximoTry then
                             sentarProximoTry = os.clock() + 0.25
                             rootVolta.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
-                            pcall(function() seat:Sit(h) end)
+                            BarcosEv.montar(h, seat)
                         end
                         setGfMsg("Voltando para o piloto do barco...", Color3.fromRGB(255, 205, 90))
                         return
@@ -7283,7 +7435,7 @@ do
                         setEvMsg("Procurando eventos marítimos...", COR_AMARELO)
                         return
                     end
-                    if hum.SeatPart ~= seatBarco then
+                    if not BarcosEv.estaNoBarco(hum, seatBarco) then
                         -- Sem bicho por perto: volta para o piloto do barco.
                         esperado = nil
                         estacionarBarco()
@@ -7303,7 +7455,7 @@ do
                         if os.clock() >= proxSentar then
                             proxSentar = os.clock() + 0.25
                             root.CFrame = seatBarco.CFrame * CFrame.new(0, 2.5, 0)
-                            pcall(function() seatBarco:Sit(hum) end)
+                            BarcosEv.montar(hum, seatBarco)
                         end
                         setEvMsg("Pulando no barco...", COR_AMARELO)
                         return
@@ -7748,9 +7900,9 @@ do
                     -- 1) Pula direto para o piloto do barco
                     setCorMsg("Indo para o piloto do barco...", COR_AMARELO)
                     for _ = 1, 20 do
-                        if hum.SeatPart == seatPiloto then break end
+                        if BarcosEv.estaNoBarco(hum, seatPiloto) then break end
                         root.CFrame = seatPiloto.CFrame * CFrame.new(0, 2.5, 0)
-                        pcall(function() seatPiloto:Sit(hum) end)
+                        BarcosEv.montar(hum, seatPiloto)
                         task.wait(0.15)
                     end
                     if not vivo() then return end
@@ -7780,9 +7932,9 @@ do
                         setCorMsg("Indo para o assento do arpão...", COR_AMARELO)
                         print("[Celestial] Coração: assento do arpão = '" .. seatArpao.Name .. "' em " .. seatArpao:GetFullName())
                         for _ = 1, 15 do
-                            if hum.SeatPart == seatArpao then break end
+                            if BarcosEv.estaNoBarco(hum, seatArpao) then break end
                             root.CFrame = seatArpao.CFrame * CFrame.new(0, 2.5, 0)
-                            pcall(function() seatArpao:Sit(hum) end)
+                            BarcosEv.montar(hum, seatArpao)
                             task.wait(0.15)
                         end
                     else
