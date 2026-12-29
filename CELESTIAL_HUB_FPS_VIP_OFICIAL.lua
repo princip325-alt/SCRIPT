@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.454
+-- VERSÃO: 1.456
 -- DATA: 29/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -5247,6 +5247,39 @@ do
         return commF
     end
 
+    -- [v1.456] No celular a rede do jogo controla a física do barco e teclas simuladas não pilotam.
+    -- Solução: assumir a posse da física (SetNetworkOwner) para que a velocidade escrita seja aceita.
+    -- Cache de 8s (não spammar por frame) e resultado impresso 1x no console.
+    function BarcosEv.donoFisica(barco)
+        if not barco then return false end
+        local cache = BarcosEv.cache
+        local agora = os.clock()
+        if cache.donoFisico == barco and (agora - (cache.donoBusca or 0)) < 8 then
+            return cache.donoOk == true
+        end
+        cache.donoFisico = barco
+        cache.donoBusca = agora
+        local okPl, pl = pcall(function() return game:GetService("Players").LocalPlayer end)
+        local alvo = okPl and pl or nil
+        if not alvo then return false end
+        local ok = false
+        pcall(function()
+            for _, d in barco:GetDescendants() do
+                if d:IsA("BasePart") then
+                    d:SetNetworkOwner(alvo)
+                    local donoOk, dono = pcall(function() return d.NetworkOwner end)
+                    if donoOk and dono == alvo then ok = true end
+                end
+            end
+        end)
+        if cache.donoPrintado ~= true then
+            cache.donoPrintado = true
+            print("[Celestial] Dono fisico do barco (SetNetworkOwner): " .. (ok and "OK" or "FALHOU (a rede do jogo mantem o controle)"))
+        end
+        cache.donoOk = ok
+        return ok
+    end
+
     local function modeloDoBarco(part)
         local boats = BarcosEv.pastaBoats()
         if not boats or not part:IsDescendantOf(boats) then return nil end
@@ -6301,8 +6334,17 @@ do
         end
  local seatVel = acharBarcoSeat()
         if seatVel and not seatVel:IsA("VehicleSeat") then
+  -- [v1.455] Sistema novo: assento virou Part (sem MaxSpeed). Melhor esforco: atributo de velocidade no barco.
+  local boatVel = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+  if boatVel then
+     local nvVel = tonumber(barcoInput.Text)
+     if nvVel and nvVel > 0 then
+        pcall(function() boatVel:SetAttribute("MaxSpeed", nvVel) end)
+        pcall(function() boatVel:SetAttribute("Speed", nvVel) end)
+     end
+  end
   barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
-  barcoMsgLabel.Text = "Assento novo (" .. seatVel.Name .. " " .. seatVel.ClassName .. "): MaxSpeed nao existe mais. Como voce pilota agora? Me diz!"
+  barcoMsgLabel.Text = "Assento novo (" .. seatVel.Name .. " " .. seatVel.ClassName .. "): sem MaxSpeed. Tentei atributo Speed no barco - sentiu diferenca? Me diz!"
             return
         end
  local v = tonumber(barcoInput.Text)
@@ -6382,8 +6424,17 @@ do
             if (agora - alturaFB.busca) > 1.5 then
                 alturaFB.busca = agora
                 local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                local seatFB = boat and BarcosEv.assento(boat, true)
+                local aBordoFB = false
                 if hum and boat and BarcosEv.estaNoBarco(hum, boat) then
-                    alturaFB.seat = BarcosEv.assento(boat, true)
+                    aBordoFB = true
+                elseif seatFB then
+                    -- [v1.455] Fallback por distancia: perto do assento do piloto do proprio barco = a bordo.
+                    local rootFB = char and char:FindFirstChild("HumanoidRootPart")
+                    aBordoFB = rootFB ~= nil and (rootFB.Position - seatFB.Position).Magnitude <= 35
+                end
+                if aBordoFB then
+                    alturaFB.seat = seatFB
                 else
                     alturaFB.seat = nil
                 end
@@ -6463,6 +6514,12 @@ do
             else
                 local boatA = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
                 aBordo = humA ~= nil and boatA ~= nil and BarcosEv.estaNoBarco(humA, boatA)
+                if not aBordo and humA and boatA then
+                    -- [v1.455] Fallback por distancia: perto do assento do piloto do proprio barco = a bordo.
+                    local seatDist = BarcosEv.assento(boatA, true)
+                    local rootA = charA and charA:FindFirstChild("HumanoidRootPart")
+                    aBordo = seatDist ~= nil and rootA ~= nil and (rootA.Position - seatDist.Position).Magnitude <= 35
+                end
             end
             if not aBordo then
   alturaMsg.TextColor3 = COR_ERRO_AZUL
@@ -6470,6 +6527,8 @@ do
   task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Entre no seu barco primeiro (sentar/pilotar)!" then alturaMsg.Text = "" end end)
                 return
             end
+            -- [v1.456] Assume a posse da física do barco (SetNetworkOwner) p/ o levantamento funcionar no celular também.
+            task.spawn(function() pcall(BarcosEv.donoFisica, shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()) end)
             alturaValue = v
             alturaNivel = 1
             alturaAcum = 0
@@ -6642,11 +6701,82 @@ do
 
         -- Distância (em studs) em que o barco para antes do portão.
         local DIST_PARADA = 250
+        -- [v1.455] Varredura de procura: o barco gira 45 graus a cada PROCU_VIRADA segundos (8 pernas = volta completa).
+        local PROCU_VIRADA = 15
         -- Última posição conhecida do portão (guarda mesmo se o NPC sair do streaming).
         local portaoCache = nil
         local freioConn = nil
 
+        -- [v1.455] Piloto por teclado real (VirtualInputManager): o sistema novo de barcos
+        -- ignora escrita de velocidade/teleporte do cliente; o hub agora pilota como um
+        -- jogador (W frente, A/D para virar). Teclas SEMPRE soltas ao parar/desligar.
+        local VIMGate = nil
+        local gfTeclas = { W = false, A = false, D = false }
+        local function gfTecla(nome, down)
+            if gfTeclas[nome] == down then return end
+            gfTeclas[nome] = down
+            if not VIMGate then
+                local okV, v = pcall(function() return game:GetService("VirtualInputManager") end)
+                if okV then VIMGate = v end
+            end
+            if not VIMGate then return end
+            local cod = Enum.KeyCode.W
+            if nome == "A" then cod = Enum.KeyCode.A elseif nome == "D" then cod = Enum.KeyCode.D end
+            pcall(function() VIMGate:SendKeyEvent(down, cod, false, game) end)
+        end
+        local function gfSoltarTudo()
+            gfTecla("W", false)
+            gfTecla("A", false)
+            gfTecla("D", false)
+        end
+        -- [v1.456] Celular vs PC: no celular (touch sem teclado) teclas simuladas não pilotam o barco;
+        -- celular controla por física (SetNetworkOwner + moverBarco), PC por teclas (gfPiloto).
+        local gfMobile = false
+        do
+            local okDet, det = pcall(function()
+                return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+            end)
+            gfMobile = okDet and det == true
+        end
+        -- Segura W e vira o barco em direção ao heading (vetor XZ qualquer).
+        local function gfPiloto(heading)
+            if not heading then
+                gfSoltarTudo()
+                return
+            end
+            gfTecla("W", true)
+            local frente = nil
+            local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+            local seatB = boat and BarcosEv.assento(boat, true)
+            if seatB and seatB.CFrame then
+                frente = seatB.CFrame.LookVector
+                frente = Vector3.new(frente.X, 0, frente.Z)
+            end
+            if not frente or frente.Magnitude < 0.01 then
+                frente = Vector3.new(0, 0, -1)
+            end
+            frente = frente.Unit
+            local h = Vector3.new(heading.X, 0, heading.Z)
+            if h.Magnitude < 0.01 then return end
+            h = h.Unit
+            local dot = frente.X * h.X + frente.Z * h.Z
+            if dot > 0.985 then
+                gfTecla("A", false)
+                gfTecla("D", false)
+                return
+            end
+            local crossY = frente.Z * h.X - frente.X * h.Z
+            if crossY > 0 then
+                gfTecla("A", true)
+                gfTecla("D", false)
+            else
+                gfTecla("A", false)
+                gfTecla("D", true)
+            end
+        end
+
         local function pararGateFind(msg, zerarVel, seatParada)
+            gfSoltarTudo()
             gfAtivo = false
             shared.CelestialGateFindAtivo = false
             gfId = gfId + 1
@@ -6753,6 +6883,7 @@ do
                 -- 3) Procura o portão no mar (ele só aparece quando chega perto) e navega até ele.
                 local modelo = modeloDoBarco(seat)
                 local buscaDir, buscaLen, buscaAndado, buscaPerna = nil, 200, 0, 1
+                local buscaUltima, buscaPosAnt, buscaTravaInicio = 0, nil, nil -- [v1.455] varredura de procura
                 local headingAtual = nil
                 local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
@@ -6760,6 +6891,8 @@ do
                 local sentarProximoTry = 0
                 local esperado = nil
                 local function moverBarco(dirV, dt)
+                    -- [v1.456] Assume posse da física do barco (cache de 8s torna barato).
+                    BarcosEv.donoFisica(modelo)
                     -- Suaviza o passo de tempo para o movimento não ficar irregular.
                     dt = math.min(dt, 0.05)
                     dtSuave = dtSuave and (dtSuave * 0.85 + dt * 0.15) or dt
@@ -6797,6 +6930,7 @@ do
                     if not h then return end
                     if shared.CelestialEventoAlvo then
                         -- Auto Fazer Eventos do Mar está matando um bicho: pausa a navegação e ressincroniza ao voltar.
+                        gfSoltarTudo()
                         esperado = nil
                         seat.AssemblyLinearVelocity = Vector3.zero
                         seat.AssemblyAngularVelocity = Vector3.zero
@@ -6805,6 +6939,7 @@ do
                     end
                     if not BarcosEv.estaNoBarco(h, seat) then
                         -- Saiu do piloto: volta o personagem pro assento e continua procurando.
+                        gfSoltarTudo()
                         local rootVolta = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
                         if rootVolta and seat.Parent and os.clock() >= sentarProximoTry then
                             sentarProximoTry = os.clock() + 0.25
@@ -6824,17 +6959,50 @@ do
                         alvo = portaoCache
                     end
                     if not alvo then
-                        -- Vai em linha reta para onde o barco está virado, até o portão aparecer.
+                        -- [v1.455] Procura ativa: varre o mar em pernas que giram 45 graus a cada PROCU_VIRADA
+                        -- segundos (volta completa em 8 pernas) e vira o rumo na hora se o barco travar/encalhar.
+                        local agoraBusca = os.clock()
                         if not buscaDir then
                             local olhar = modelo:GetPivot().LookVector
                             local frente = Vector3.new(olhar.X, 0, olhar.Z)
                             if frente.Magnitude < 0.01 then frente = Vector3.new(0, 0, -1) end
-                            frente = frente.Unit
-                            buscaDir = frente
-                            headingAtual = frente
+                            buscaDir = frente.Unit
+                            headingAtual = buscaDir
+                            buscaPerna = 1
+                            buscaUltima = agoraBusca
+                            buscaPosAnt = posAgora
                         end
-                        moverBarco(buscaDir, dtS or 1 / 60)
-                        setGfMsg("Procurando o portão no mar...", Color3.fromRGB(255, 205, 90))
+                        if (agoraBusca - buscaUltima) >= PROCU_VIRADA then
+                            buscaUltima = agoraBusca
+                            buscaPerna = (buscaPerna or 1) + 1
+                            local ang = math.rad(45)
+                            local xo, zo = buscaDir.X, buscaDir.Z
+                            buscaDir = Vector3.new(xo * math.cos(ang) + zo * math.sin(ang), 0, -xo * math.sin(ang) + zo * math.cos(ang)).Unit
+                        end
+                        local delta = posAgora - buscaPosAnt
+                        local paso = Vector3.new(delta.X, 0, delta.Z).Magnitude
+                        buscaPosAnt = posAgora
+                        if paso < 1 then
+                            if not buscaTravaInicio then
+                                buscaTravaInicio = agoraBusca
+                            elseif (agoraBusca - buscaTravaInicio) > 3 then
+                                buscaTravaInicio = nil
+                                local ang2 = math.rad(90)
+                                local x2, z2 = buscaDir.X, buscaDir.Z
+                                buscaDir = Vector3.new(x2 * math.cos(ang2) + z2 * math.sin(ang2), 0, -x2 * math.sin(ang2) + z2 * math.cos(ang2)).Unit
+                                buscaUltima = agoraBusca
+                                esperado = nil
+                                setGfMsg("Barco travado ou encalhou - virando o rumo...", Color3.fromRGB(255, 205, 90))
+                            end
+                        else
+                            buscaTravaInicio = nil
+                        end
+                        if gfMobile then
+                            moverBarco(buscaDir, dtS or 1/60)
+                        else
+                            gfPiloto(buscaDir)
+                        end
+                        setGfMsg("Procurando o portão no mar... (giro " .. tostring(buscaPerna or 1) .. ")", Color3.fromRGB(255, 205, 90))
                         return
                     end
                     local pos = modelo:GetPivot().Position
@@ -6844,7 +7012,11 @@ do
                         return
                     end
                     local dir = plano.Unit
-                    moverBarco(dir, dtS or 1 / 60)
+                    if gfMobile then
+                        moverBarco(dir, dtS or 1/60)
+                    else
+                        gfPiloto(dir)
+                    end
                     setGfMsg("Indo para o portão... (" .. math.floor(plano.Magnitude) .. " studs)", Color3.fromRGB(0, 220, 0))
                 end)
             end)
@@ -7833,6 +8005,252 @@ do
                                 atacar(nil, alvo)
                             end)
                             task.wait(0.1)
+                        end
+                    end)
+                end)
+            end
+
+            -- ===== Auto Kill Leviatã [v1.455]: 100% automático — finaliza o Leviatã com o estilo equipado;
+            -- se ele sobreviver 20 segundos, troca sozinho para a Dragon Storm. =====
+            do
+                local molduraKillLev = criarMoldura(containerMar, 0, 126, "Auto Kill Leviatã")
+
+                local killDesc = Instance.new("TextLabel", molduraKillLev)
+                killDesc.Size = UDim2.new(1, -80, 0, 40)
+                killDesc.Position = UDim2.new(0, 10, 0, 28)
+                killDesc.BackgroundTransparency = 1
+                killDesc.Text = "Finaliza o Leviatã sozinho: usa o estilo equipado e, se sobreviver 20s, troca pra Dragon Storm"
+                killDesc.TextColor3 = COR_TEXTO_SUB
+                killDesc.Font = FONTE_TEXTO
+                killDesc.TextSize = 11
+                killDesc.TextWrapped = true
+                killDesc.TextXAlignment = Enum.TextXAlignment.Left
+                killDesc.TextYAlignment = Enum.TextYAlignment.Top
+
+                local killBox, killBtn = criarToggle(molduraKillLev)
+                local killCircle = killBox:FindFirstChild("Circle")
+                killBox.Position = UDim2.new(1, -15, 0, 42)
+                killBtn.Position = UDim2.new(1, -15, 0, 42)
+
+                local killMsg = Instance.new("TextLabel", molduraKillLev)
+                killMsg.Size = UDim2.new(1, -20, 0, 34)
+                killMsg.Position = UDim2.new(0, 10, 0, 84)
+                killMsg.BackgroundTransparency = 1
+                killMsg.Text = "Ative para finalizar um Leviatã"
+                killMsg.TextColor3 = COR_TEXTO_SUB
+                killMsg.Font = FONTE_TEXTO
+                killMsg.TextSize = 11
+                killMsg.TextXAlignment = Enum.TextXAlignment.Center
+                killMsg.TextYAlignment = Enum.TextYAlignment.Top
+                killMsg.TextWrapped = true
+
+                local function setKillMsg(txt, cor)
+                    killMsg.Text = txt
+                    killMsg.TextColor3 = cor or COR_TEXTO_SUB
+                end
+
+                local function setKillVisual(ativo)
+                    TweenService:Create(killBox, TweenInfo.new(0.15), {BackgroundColor3 = ativo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+                    if killCircle then TweenService:Create(killCircle, TweenInfo.new(0.15), {Position = ativo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+                end
+
+                local ALTURA_KILL = 50
+                local VEL_KILL = 300
+                local ativoKill, idKill, connKill, connDescKill = false, 0, nil, nil
+                local candKill = {}
+                local avisadosKill = {}
+
+                local function ehLeviataKill(m)
+                    local n = nomeNormEv(m.Name)
+                    if not (string.find(n, "leviathan", 1, true) or string.find(n, "leviata", 1, true)) then return false end
+                    if string.find(n, "heart", 1, true) or string.find(n, "gate", 1, true) or string.find(n, "shield", 1, true) then return false end
+                    return true
+                end
+
+                local function registrarKill(m)
+                    if not m or not m:IsA("Model") or JogadoresEv:GetPlayerFromCharacter(m) then return end
+                    if ehLeviataKill(m) then
+                        candKill[m] = true
+                        if not avisadosKill[m.Name] then
+                            avisadosKill[m.Name] = true
+                            print("[Celestial] Auto Kill Leviatã: detectado '" .. m.Name .. "' em " .. m:GetFullName())
+                        end
+                    end
+                end
+
+                local function acharLeviataKill(posRef)
+                    local melhor, melhorDist = nil, math.huge
+                    local visto = {}
+                    local function avaliar(m)
+                        if visto[m] then return end
+                        visto[m] = true
+                        if not m:IsA("Model") or not ehLeviataKill(m) or JogadoresEv:GetPlayerFromCharacter(m) then return end
+                        local h = m:FindFirstChildOfClass("Humanoid")
+                        local r = m:FindFirstChild("HumanoidRootPart")
+                        if h and r and h.Health > 0 then
+                            local d = (r.Position - posRef).Magnitude
+                            if d < melhorDist then melhor = m; melhorDist = d end
+                        end
+                    end
+                    local pastas = {}
+                    local pEnemies = workspace:FindFirstChild("Enemies")
+                    local pSeaBeasts = workspace:FindFirstChild("SeaBeasts")
+                    if pEnemies then table.insert(pastas, pEnemies) end
+                    if pSeaBeasts then table.insert(pastas, pSeaBeasts) end
+                    table.insert(pastas, workspace)
+                    for _, pasta in ipairs(pastas) do
+                        for _, m in ipairs(pasta:GetChildren()) do avaliar(m) end
+                    end
+                    for m in pairs(candKill) do
+                        if m.Parent then avaliar(m) else candKill[m] = nil end
+                    end
+                    return melhor
+                end
+
+                local function pararKillLev(msg)
+                    ativoKill = false
+                    idKill = idKill + 1
+                    if connKill then connKill:Disconnect(); connKill = nil end
+                    if connDescKill then connDescKill:Disconnect(); connDescKill = nil end
+                    candKill = {}
+                    shared.CelestialEventoAlvo = nil
+                    local c = player.Character
+                    local ferr = c and c:FindFirstChildOfClass("Tool")
+                    if ferr then ferr.Enabled = true end
+                    setKillVisual(false)
+                    setKillMsg(msg or "Auto Kill Leviatã desligado")
+                end
+
+                killBtn.MouseButton1Click:Connect(function()
+                    vibrar()
+                    if ativoKill then
+                        pararKillLev()
+                        return
+                    end
+                    if ativoEv then pararEv("Desligado (Auto Kill Leviatã ligou)") end
+                    if shared.CelestialLeviataParar then shared.CelestialLeviataParar("Desligado (Auto Kill Leviatã ligou)") end
+                    ativoKill = true
+                    idKill = idKill + 1
+                    local meuId = idKill
+                    setKillVisual(true)
+                    setKillMsg("Procurando o Leviatã...", COR_AMARELO)
+                    local alvoK, proxBuscaK, jaAtacou, inicioAlvo = nil, 0, false, 0
+                    local dsAtiva, dsAvisado = false, false
+
+                    candKill = {}
+                    if connDescKill then connDescKill:Disconnect(); connDescKill = nil end
+                    connDescKill = Cx(workspace.DescendantAdded, function(d)
+                        if d:IsA("Humanoid") then task.defer(registrarKill, d.Parent) end
+                    end)
+                    task.spawn(function()
+                        local okD, todos = pcall(function() return workspace:GetDescendants() end)
+                        if not okD then return end
+                        for i, d in ipairs(todos) do
+                            if not ativoKill or idKill ~= meuId then return end
+                            if d:IsA("Humanoid") then registrarKill(d.Parent) end
+                            if i % 3000 == 0 then task.wait() end
+                        end
+                    end)
+
+                    connKill = RunService.Heartbeat:Connect(function(dt)
+                        if not ativoKill or idKill ~= meuId then return end
+                        local char = player.Character
+                        local hum = char and char:FindFirstChildOfClass("Humanoid")
+                        local root = char and char:FindFirstChild("HumanoidRootPart")
+                        if not hum or not root then
+                            shared.CelestialEventoAlvo = nil
+                            return
+                        end
+                        local vivoK = false
+                        if alvoK and alvoK.Parent then
+                            local hA = alvoK:FindFirstChildOfClass("Humanoid")
+                            vivoK = hA ~= nil and hA.Health > 0
+                        end
+                        if not vivoK or os.clock() >= proxBuscaK then
+                            proxBuscaK = os.clock() + 0.3
+                            local novoAlvo = acharLeviataKill(root.Position)
+                            if novoAlvo ~= alvoK then
+                                alvoK = novoAlvo
+                                if alvoK then inicioAlvo = os.clock(); dsAtiva = false; dsAvisado = false end
+                            end
+                        end
+                        local raiz = alvoK and alvoK:FindFirstChild("HumanoidRootPart")
+                        if not raiz then
+                            shared.CelestialEventoAlvo = nil
+                            if jaAtacou then
+                                pararKillLev("Leviatã derrotado! GG")
+                                return
+                            end
+                            setKillMsg("Procurando o Leviatã...", COR_AMARELO)
+                            return
+                        end
+                        shared.CelestialEventoAlvo = true -- pausa o Auto Find Leviathan Gate enquanto finaliza
+                        jaAtacou = true
+                        if hum.SeatPart then
+                            -- Ainda sentado no barco: solta do assento antes de voar
+                            local solda = hum.SeatPart:FindFirstChild("SeatWeld")
+                            if solda then pcall(function() solda:Destroy() end) end
+                            hum.Sit = false
+                            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                            setKillMsg("Saindo do barco...", COR_AMARELO)
+                            return
+                        end
+                        -- [v1.455] Fallback Dragon Storm: alvo vivo ha mais de 20s com o estilo atual = troca.
+                        if not dsAtiva and not dsAvisado and (os.clock() - inicioAlvo) > 20 then
+                            local ferrDS = char:FindFirstChild("Dragonstorm")
+                            if not ferrDS then ferrDS = player.Backpack:FindFirstChild("Dragonstorm") end
+                            if ferrDS and ferrDS:IsA("Tool") and shared.CelestialDragonstorm then
+                                if ferrDS.Parent == player.Backpack then hum:EquipTool(ferrDS) end
+                                dsAtiva = true
+                                setKillMsg("Estilo não está funcionando - Dragon Storm ativada!", COR_AMARELO)
+                            else
+                                dsAvisado = true
+                                setKillMsg("Sobreviveu 20s, mas não tem a arma Dragonstorm - seguindo com o estilo", COR_AMARELO)
+                            end
+                        end
+                        local destino = raiz.Position + Vector3.new(0, ALTURA_KILL, 0)
+                        local falta = destino - root.Position
+                        local distFalta = falta.Magnitude
+                        local novaPos = root.Position
+                        if distFalta > 0.01 then
+                            novaPos = root.Position + falta.Unit * math.min(distFalta, VEL_KILL * math.min(dt, 0.1))
+                        end
+                        local cfR = root.CFrame
+                        root.CFrame = CFrame.new(novaPos) * (cfR - cfR.Position)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        setKillMsg("Finalizando: " .. alvoK.Name .. " (" .. math.floor(distFalta) .. ")", COR_VERDE)
+                    end)
+
+                    -- Ataque: estilo equipado (Kill Aura) ou Dragon Storm quando o fallback ligar
+                    task.spawn(function()
+                        while ativoKill and idKill == meuId do
+                            pcall(function()
+                                local alvo = alvoK
+                                if not alvo or not alvo.Parent then return end
+                                local char = player.Character
+                                if not char then return end
+                                if dsAtiva then
+                                    local ferrDS = char:FindFirstChild("Dragonstorm")
+                                    if not ferrDS then ferrDS = player.Backpack:FindFirstChild("Dragonstorm") end
+                                    if ferrDS and ferrDS:IsA("Tool") and shared.CelestialDragonstorm then
+                                        pcall(shared.CelestialDragonstorm, char, ferrDS, nil, alvo)
+                                    end
+                                    return
+                                end
+                                local atacar = shared.CelestialAtacarAlvo
+                                if not atacar then
+                                    setKillMsg("Ataque indisponível (aba MULTI FARM não carregou)", Color3.fromRGB(255, 120, 120))
+                                    return
+                                end
+                                local ferr = char:FindFirstChildOfClass("Tool")
+                                if not ferr and not (shared.CelestialArmaEspecialDisponivel and shared.CelestialArmaEspecialDisponivel()) then
+                                    setKillMsg("Equipe uma arma (Auto Equipar Arma na aba MULTI FARM)", Color3.fromRGB(255, 120, 120))
+                                    return
+                                end
+                                if ferr then ferr.Enabled = (shared.CelestialDragonStormClick == true) end
+                                atacar(nil, alvo)
+                            end)
+                            task.wait(dsAtiva and 0.5 or 0.1)
                         end
                     end)
                 end)
