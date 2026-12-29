@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.458
+-- VERSÃO: 1.460
 -- DATA: 29/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -6357,6 +6357,18 @@ do
         if seat and seat:IsA("VehicleSeat") then
             if origBarcoSpeed[seat] == nil then origBarcoSpeed[seat] = seat.MaxSpeed end
             if seat.MaxSpeed ~= barcoValue then seat.MaxSpeed = barcoValue end
+        elseif seat and barcoValue and barcoValue > 0 then
+            -- [v1.459] Sistema novo (assento é Part): AMPLIA a velocidade real do barco.
+            -- Quando o jogador pilota (assento com velocidade horizontal), mantem a direcao
+            -- do jogo e reescreve o numero para o valor escolhido.
+            local vel = seat.AssemblyLinearVelocity
+            local plano = Vector3.new(vel.X, 0, vel.Z)
+            if plano.Magnitude > 1 then
+                local dir = plano.Unit
+                pcall(function()
+                    seat.AssemblyLinearVelocity = Vector3.new(dir.X * barcoValue, vel.Y, dir.Z * barcoValue)
+                end)
+            end
         end
     end
     local function desativarBarco()
@@ -6465,6 +6477,8 @@ do
     local alturaAlvoY = 0
     -- [v1.453] Fallback sistema novo (assento virou Part, sem SeatPart): re-detecta a bordo a cada 1,5s.
     local alturaFB = { seat = nil, busca = 0 }
+    -- [v1.459] Base Y do personagem para o levantamento (mecanismo provado: voo de CFrame).
+    local alturaCharBase = 0
 
     -- Altura: sobe o barco SO no eixo Y (como na versao que funcionava) e, se a Velocidade do Barco estiver ligada,
     -- mantem a velocidade horizontal pela FISICA (velocidade, sem teleportar pra frente = sem lag/sem voltar pra tras).
@@ -6473,6 +6487,28 @@ do
     local function atualizarAltura(dt)
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
+        -- [v1.459] Lift PRINCIPAL: voo de CFrame do personagem (mecanismo provado no Bring/Kill Aura).
+        -- Sobe devagar a 30 studs/s ate alturaCharBase + alturaValue; se o barco seguir o
+        -- motorista (wiki), o barco sobe junto. Nao depende da deteccao do barco.
+        if alturaSubiu then
+            local rootC0 = char and char:FindFirstChild("HumanoidRootPart")
+            if rootC0 and alturaValue and alturaValue > 0 then
+                local alvoY = alturaCharBase + alturaValue
+                local posC0 = rootC0.Position
+                local novoY0 = posC0.Y
+                local passoY = 30 * (dt or 1 / 60)
+                if novoY0 < alvoY then
+                    novoY0 = math.min(alvoY, novoY0 + passoY)
+                elseif novoY0 > alvoY + 2 then
+                    novoY0 = math.max(alvoY, novoY0 - passoY)
+                end
+                if math.abs(novoY0 - posC0.Y) > 0.01 then
+                    pcall(function()
+                        rootC0.CFrame = CFrame.new(posC0.X, novoY0, posC0.Z) * (rootC0.CFrame - rootC0.CFrame.Position)
+                    end)
+                end
+            end
+        end
         local seat = hum and hum.SeatPart
         local modelo = seat and (seat:IsA("VehicleSeat") or seat:IsA("Seat")) and modeloDoBarco(seat)
         if not modelo then
@@ -6520,9 +6556,11 @@ do
             alturaModelo = modelo
             alturaBaseY = modelo:GetPivot().Position.Y
         end
-        -- Ao ativar, sobe o barco direto a altura da caixinha (uma vez só).
+        -- Ao ativar, registra a base Y do personagem (o lift parte dela) e tenta o PivotTo do barco (secundario).
         if not alturaSubiu then
             alturaSubiu = true
+            local rootC1 = char and char:FindFirstChild("HumanoidRootPart")
+            if rootC1 then alturaCharBase = rootC1.Position.Y end
             modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, alturaValue, 0))
             alturaAlvoY = modelo:GetPivot().Position.Y
         end
@@ -6606,6 +6644,15 @@ do
   task.spawn(function() task.wait(2.5); if alturaMsg.Text == "Entre no seu barco primeiro (sentar/pilotar)!" then alturaMsg.Text = "" end end)
                 return
             end
+            -- [v1.460] Senta no piloto ANTES de subir (mecanismo provado do Bring): se o barco seguir o motorista, ele sobe junto.
+            local jaSentouAlt = seatA ~= nil and (seatA:IsA("VehicleSeat") or seatA:IsA("Seat"))
+            if not jaSentouAlt and humA then
+                local boatA2 = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+                local seatMontarAlt = boatA2 and BarcosEv.assento(boatA2, true)
+                if seatMontarAlt then
+                    task.spawn(function() pcall(BarcosEv.montar, humA, seatMontarAlt) end)
+                end
+            end
             -- [v1.456] Assume a posse da física do barco (SetNetworkOwner) p/ o levantamento funcionar no celular também.
             -- [v1.458] Diagnostico unico no console (atributos/ancorado/dono/remotes) - revela como o sistema novo move o barco.
             task.spawn(function()
@@ -6632,6 +6679,76 @@ do
 
     -- Contador de pessoas no barco (aba SEA/CIA Event)
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
+
+    do -- [v1.460] Walker do Barco: réplica do WALK ON WATER embaixo do barco (plataforma invisível grande + immunity + resgate). O mar novo (ondas/rochas) para de travar/afundar o barco.
+        local molduraWalkerB = criarMoldura(containerMar, 870, 85, "Walker do Barco")
+        local walkerBBox, walkerBBtn = criarToggle(molduraWalkerB)
+        local walkerBCircle = walkerBBox:FindFirstChild("Circle")
+        local walkerBAtivo = false
+        local walkerBConn = nil
+        local walkerBPlataforma = nil
+        local walkerBForce = nil
+
+        local function walkerBTirar()
+            if walkerBConn then walkerBConn:Disconnect(); walkerBConn = nil end
+            if walkerBPlataforma then pcall(function() walkerBPlataforma:Destroy() end); walkerBPlataforma = nil end
+            if walkerBForce then pcall(function() walkerBForce:Destroy() end); walkerBForce = nil end
+        end
+
+        walkerBBtn.MouseButton1Click:Connect(function()
+            vibrar()
+            walkerBAtivo = not walkerBAtivo
+            TweenService:Create(walkerBBox, TweenInfo.new(0.15), {BackgroundColor3 = walkerBAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
+            if walkerBCircle then TweenService:Create(walkerBCircle, TweenInfo.new(0.15), {Position = walkerBAtivo and UDim2.new(0, 25, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)}):Play() end
+            walkerBTirar()
+            if not walkerBAtivo then return end
+            walkerBPlataforma = Instance.new("Part")
+            walkerBPlataforma.Name = "CelestialBoatWalk"
+            walkerBPlataforma.Size = Vector3.new(90, 1, 90)
+            walkerBPlataforma.Transparency = 1
+            walkerBPlataforma.Anchored = true
+            walkerBPlataforma.CanCollide = true
+            walkerBPlataforma.Parent = workspace
+            walkerBConn = RunService.Heartbeat:Connect(function()
+                local charW = player.Character
+                local rootW = charW and charW:FindFirstChild("HumanoidRootPart")
+                local humW = charW and charW:FindFirstChildOfClass("Humanoid")
+                local seatW = Dono.acharSeat(player)
+                local modeloW = seatW and modeloDoBarco(seatW)
+                if not modeloW and shared.CelestialBarcoDoJogador then
+                    modeloW = shared.CelestialBarcoDoJogador()
+                end
+                if not modeloW then return end
+                local pivotW = modeloW:GetPivot()
+                -- A plataforma segue o barco por baixo (cobre frente/trás/lados/embaixo = "quadrado grande", igual ao personagem no WALK ON WATER).
+                if walkerBPlataforma and walkerBPlataforma.Parent then
+                    walkerBPlataforma.CFrame = CFrame.new(pivotW.Position.X, math.max(0.5, pivotW.Position.Y - 10), pivotW.Position.Z)
+                end
+                -- Immunity no casco (igual ForceField do WALK ON WATER; recria se o jogo remover).
+                if not walkerBForce or not walkerBForce.Parent then
+                    local ff = Instance.new("ForceField")
+                    ff.Name = "WaterImmunityBarco"
+                    ff.Visible = false
+                    ff.Parent = modeloW
+                    walkerBForce = ff
+                end
+                -- Resgate do personagem (mecanismo PROVADO do WALK ON WATER): caiu na agua, levanta na hora.
+                if rootW and rootW.Position.Y < 2 then
+                    pcall(function()
+                        rootW.CFrame = CFrame.new(rootW.Position.X, 6, rootW.Position.Z)
+                        if humW then humW:ChangeState(Enum.HumanoidStateType.GettingUp) end
+                    end)
+                end
+                -- Resgate do barco (best-effort): se afundou abaixo de 1.5, levanta o modelo.
+                if pivotW.Position.Y < 1.5 then
+                    pcall(function()
+                        modeloW:PivotTo(CFrame.new(pivotW.Position.X, 2, pivotW.Position.Z) * (pivotW - pivotW.Position))
+                    end)
+                end
+            end)
+        end)
+    end
+
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
  local molduraBring = criarMoldura(containerMar, 585, 80, "Bring Barco")
     local bringBox, bringBtn = criarToggle(molduraBring)
@@ -6962,6 +7079,20 @@ do
                     end
                 end
 
+                -- [v1.459] Vai DIRETO ao modo aviao: a fisica do barco e controlada pelo servidor
+                -- do jogo, entao o personagem voa pelo mar procurando o portao do Leviata (mecanismo provado).
+                gfVoo = true
+                gfSoltarTudo()
+                local charGf = player.Character
+                local humGf = charGf and charGf:FindFirstChildOfClass("Humanoid")
+                if humGf then
+                    pcall(function() humGf.Sit = false end)
+                    pcall(function() humGf:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+                end
+                local rootGf = charGf and charGf:FindFirstChild("HumanoidRootPart")
+                if rootGf then alturaVooBase = rootGf.Position.Y + 60 end
+                setGfMsg("Procurando o portao do Leviata... (voando pelo mar)", Color3.fromRGB(255, 205, 90))
+
                 -- 2) Velocidade do barco em 400 (ligada automaticamente).
                 local BS = shared.CelestialBarcoShared
                 if BS then
@@ -6973,7 +7104,8 @@ do
                 local modelo = modeloDoBarco(seat)
                 local buscaDir, buscaLen, buscaAndado, buscaPerna = nil, 200, 0, 1
                 local buscaUltima, buscaPosAnt, buscaTravaInicio, buscaTravadas = 0, nil, nil, 0 -- [v1.455] varredura; [v1.457] contador de travadas
-                gfVoo = false -- [v1.458] reseta o modo avião a cada nova ativação.
+                buscaDir = Vector3.new(0, 0, -1) -- [v1.459] direcao inicial da varredura de voo (gira na varredura)
+                -- [v1.459] Modo aviao ja esta ligado (definido logo apos sentar, acima).
                 local headingAtual = nil
                 local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
@@ -7044,6 +7176,10 @@ do
                                 local nvPos = rootVoo.Position + dirVoo * (VOO_VEL * (dtS or 1/60))
                                 rootVoo.CFrame = CFrame.new(nvPos.X, alturaVooBase, nvPos.Z) * (rootVoo.CFrame - rootVoo.CFrame.Position)
                             else
+                                -- [v1.459] Teleporta o personagem para junto do portão antes de parar (teleport de character = mecanismo provado).
+                                pcall(function()
+                                    rootVoo.CFrame = CFrame.new(alvoUsar.X + 6, alvoUsar.Y + 3, alvoUsar.Z + 6)
+                                end)
                                 pararGateFind("Portão do Leviatã encontrado!", false, nil)
                                 return
                             end
@@ -9616,7 +9752,9 @@ do
     local rochaPastasRemovidas = {}
     local function removerPastaRocks()
         for _, obj in ipairs(workspace:GetChildren()) do
-            if obj.Name == "Rocks" then
+            -- [v1.460] Mar novo: o nome das rochas pode ter mudado (antes era "Rocks"). Aceita rock/pedra/rocha.
+            local nomeRocha = string.lower(obj.Name)
+            if obj.Name == "Rocks" or string.find(nomeRocha, "rock", 1, true) or string.find(nomeRocha, "pedra", 1, true) or string.find(nomeRocha, "rocha", 1, true) then
                 if not rochaPastasRemovidas[obj] then rochaPastasRemovidas[obj] = obj.Parent end
                 obj.Parent = nil
             end
@@ -9827,7 +9965,7 @@ do
 
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 1874)
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 2500) -- [v1.460] canvas maior: Walker do Barco + molduras de baixo (Noclip/Sempre Dia/Remove Fog) alcançáveis
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
