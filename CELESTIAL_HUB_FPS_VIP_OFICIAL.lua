@@ -1,7 +1,7 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.449
--- DATA: 23/12/2026
+-- VERSÃO: 1.450
+-- DATA: 28/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
 
@@ -5072,8 +5072,60 @@ do
     if not containerSeaEvent then return end
     local containerMar = containerSeaEvent
 
+    -- [UPDATE 31/2026] Helpers de tolerância: a atualização pode ter movido/renomeado
+    -- a estrutura do jogo (pasta de barcos, dono do barco, remote CommF_).
+    -- Fallbacks + diagnóstico no console para não perder função que já funciona.
+    local BarcosEv = { cache = { pasta = nil, busca = 0, hit = false, dump = 0 } }
+
+    function BarcosEv.pastaBoats()
+        local cache = BarcosEv.cache
+        local agora = os.clock()
+        local espera = cache.hit and 2 or 10
+        if cache.pasta and cache.pasta.Parent ~= nil and (agora - cache.busca) < espera then
+            return cache.pasta
+        end
+        local pasta = workspace:FindFirstChild("Boats")
+        if not pasta then
+            pasta = workspace:FindFirstChild("Boats", true)
+        end
+        if not pasta and (agora - cache.dump) > 120 then
+            cache.dump = agora
+            print("[Celestial] Pasta 'Boats' NÃO encontrada. Estrutura do workspace (diagnóstico do update):")
+            local total = 0
+            for _, filho in workspace:GetChildren() do
+                total += 1
+                if total <= 60 then print("  [workspace]", filho.Name, filho.ClassName) end
+            end
+        end
+        cache.pasta = pasta
+        cache.busca = agora
+        cache.hit = pasta ~= nil
+        return pasta
+    end
+
+    function BarcosEv.dono(boat)
+        if not boat then return nil end
+        local owner = boat:FindFirstChild("Owner")
+        if owner then
+            local ok, valor = pcall(function() return owner.Value end)
+            if ok and valor ~= nil then return valor end
+        end
+        local okAttr, attr = pcall(function() return boat:GetAttribute("Owner") end)
+        if okAttr and attr ~= nil then return attr end
+        return nil
+    end
+
+    function BarcosEv.commF()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = remotes and remotes:FindFirstChild("CommF_")
+        if not commF then
+            commF = ReplicatedStorage:FindFirstChild("CommF_", true)
+        end
+        return commF
+    end
+
     local function modeloDoBarco(part)
-        local boats = workspace:FindFirstChild("Boats")
+        local boats = BarcosEv.pastaBoats()
         if not boats or not part:IsDescendantOf(boats) then return nil end
         local atual = part
         while atual.Parent and atual.Parent ~= boats do atual = atual.Parent end
@@ -5106,9 +5158,8 @@ do
     local donoBtn
     do
         local function ehDonoDoBarco(boat, p)
-            local owner = boat:FindFirstChild("Owner")
-            if not owner then return false end
-            local v = owner.Value
+            local v = BarcosEv.dono(boat)
+            if v == nil then return false end
             return v == p or v == p.Name or v == p.UserId
         end
         function Dono.acharSeat(p)
@@ -5117,7 +5168,7 @@ do
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             if p == player then
                 if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then return hum.SeatPart end
-                local boats = workspace:FindFirstChild("Boats")
+                local boats = BarcosEv.pastaBoats()
                 if boats then
                     for _, boat in ipairs(boats:GetChildren()) do
                         if ehDonoDoBarco(boat, player) then
@@ -5128,7 +5179,7 @@ do
                 end
                 return nil
             end
-            local boats = workspace:FindFirstChild("Boats")
+            local boats = BarcosEv.pastaBoats()
             if not boats then return nil end
             for _, boat in ipairs(boats:GetChildren()) do
                 if ehDonoDoBarco(boat, p) then
@@ -5530,14 +5581,11 @@ do
         end)
 
         local function barcoDoJogador()
-            local boats = workspace:FindFirstChild("Boats")
+            local boats = BarcosEv.pastaBoats()
             if not boats then return nil end
             for _, boat in ipairs(boats:GetChildren()) do
-                local owner = boat:FindFirstChild("Owner")
-                if owner then
-                    local v = owner.Value
-                    if v == player or v == player.Name or v == player.UserId then return boat end
-                end
+                local v = BarcosEv.dono(boat)
+                if v ~= nil and (v == player or v == player.Name or v == player.UserId) then return boat end
             end
             return nil
         end
@@ -5564,8 +5612,7 @@ do
                 comprarStatus.Text = "Selecione um barco primeiro."
                 return
             end
-            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-            local commF = remotes and remotes:FindFirstChild("CommF_")
+            local commF = BarcosEv.commF()
             if not commF then
                 comprarStatus.TextColor3 = COR_ALERTA
                 comprarStatus.Text = "Remote de compra não encontrado."
@@ -5583,9 +5630,11 @@ do
                 local nomes = escolhido.r or (marinha and escolhido.rm or escolhido.rp) or {}
                 local antes = barcoDoJogador()
                 local comprou = false
+                local ultimoErro = nil
                 for _, id in ipairs(nomes) do
                     if not comprou then
-                        pcall(function() commF:InvokeServer("BuyBoat", id) end)
+                        local okBuy, errBuy = pcall(function() commF:InvokeServer("BuyBoat", id) end)
+                        if not okBuy then ultimoErro = errBuy end
                         local limite = os.clock() + 2.5
                         while not comprou and os.clock() < limite do
                             local atual = barcoDoJogador()
@@ -5600,6 +5649,10 @@ do
                 else
                     comprarStatus.TextColor3 = COR_ALERTA
                     comprarStatus.Text = "Não comprou " .. escolhido.nome .. ". Falta Game Pass, requisito ou dinheiro, ou fique perto do Boat Dealer."
+                    if ultimoErro ~= nil then
+                        print("[Celestial] Erro no BuyBoat:", ultimoErro)
+                        comprarStatus.Text = comprarStatus.Text .. " Erro: " .. tostring(ultimoErro)
+                    end
                 end
                 comprarBarcoBtn.Text = "Comprar"
                 comprando = false
@@ -5609,8 +5662,7 @@ do
         -- Compra o barco selecionado (usado pelo AutoFind Leviathan Gate). Precisa estar perto do Boat Dealer.
         shared.CelestialComprarBarco = function()
             if comprando or not barcoSel then return false end
-            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-            local commF = remotes and remotes:FindFirstChild("CommF_")
+            local commF = BarcosEv.commF()
             if not commF then return false end
             comprando = true
             local marinha = player.Team ~= nil and player.Team.Name == "Marines"
@@ -5619,7 +5671,8 @@ do
             local comprou = false
             for _, id in ipairs(nomes) do
                 if not comprou then
-                    pcall(function() commF:InvokeServer("BuyBoat", id) end)
+                    local okBuy, errBuy = pcall(function() commF:InvokeServer("BuyBoat", id) end)
+                    if not okBuy then print("[Celestial] Erro no BuyBoat:", errBuy) end
                     local limite = os.clock() + 2.5
                     while not comprou and os.clock() < limite do
                         local atual = barcoDoJogador()
@@ -5649,8 +5702,7 @@ do
             pagarLeviataMsg.Text = "Verificando com o Spy..."
             pagarLeviataMsg.TextColor3 = Color3.fromRGB(255, 210, 90)
             task.spawn(function()
-                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-                local commF = remotes and remotes:FindFirstChild("CommF_")
+                local commF = BarcosEv.commF()
                 local ok, res = false, nil
                 if commF then
                     ok, res = pcall(function() return commF:InvokeServer("InfoLeviathan", "1") end)
@@ -5736,8 +5788,7 @@ do
                             pagarLeviata.parar()
                             break
                         end
-                        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-                        local commF = remotes and remotes:FindFirstChild("CommF_")
+                        local commF = BarcosEv.commF()
                         if commF then
                             local okPag, resPag = pcall(function() return commF:InvokeServer("InfoLeviathan", "2") end)
                             -- Spy respondendo "não sei de nada" = não foi pago (cooldown).
@@ -5982,16 +6033,13 @@ do
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then return hum.SeatPart end
-        local boats = workspace:FindFirstChild("Boats")
+        local boats = BarcosEv.pastaBoats()
         if boats then
             for _, boat in ipairs(boats:GetChildren()) do
-                local owner = boat:FindFirstChild("Owner")
-                if owner then
-                    local v = owner.Value
-                    if v == player or v == player.Name or v == player.UserId then
-                        local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
-                        if seat then return seat end
-                    end
+                local v = BarcosEv.dono(boat)
+                if v ~= nil and (v == player or v == player.Name or v == player.UserId) then
+                    local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                    if seat then return seat end
                 end
             end
         end
@@ -6024,7 +6072,11 @@ do
         end
         if not acharBarcoSeat() then
  barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
- barcoMsgLabel.Text = "Compre/chame seu barco primeiro!"
+ if BarcosEv.pastaBoats() == nil then
+  barcoMsgLabel.Text = "Pasta de barcos não encontrada! O update pode ter mudado o jogo. Me avisa!"
+ else
+  barcoMsgLabel.Text = "Compre/chame seu barco primeiro!"
+ end
             return
         end
  local v = tonumber(barcoInput.Text)
@@ -6255,7 +6307,11 @@ do
                 elseif achou then
  bringMsg.Text = "Cheguei, mas nao sentou"
                 else
- bringMsg.Text = "Barco nao encontrado!"
+ if BarcosEv.pastaBoats() == nil then
+  bringMsg.Text = "Pasta de barcos não encontrada! O update pode ter mudado o jogo. Me avisa!"
+ else
+  bringMsg.Text = "Barco nao encontrado!"
+ end
                 end
             end
         end)
@@ -7844,7 +7900,7 @@ do
 
     -- Identifica o barco do jogador mesmo quando ele está em pé.
     local function obterBarcoParaContagem()
-        local boats = workspace:FindFirstChild("Boats")
+        local boats = BarcosEv.pastaBoats()
         if not boats then return nil end
 
         local char = player.Character
@@ -7858,12 +7914,9 @@ do
 
         -- Primeiro tenta reconhecer o barco pelo valor Owner.
         for _, boat in ipairs(boats:GetChildren()) do
-            local owner = boat:FindFirstChild("Owner")
-            if owner then
-                local value = owner.Value
-                if value == player or value == player.Name or value == player.UserId then
-                    return boat
-                end
+            local value = BarcosEv.dono(boat)
+            if value ~= nil and (value == player or value == player.Name or value == player.UserId) then
+                return boat
             end
         end
 
@@ -8149,8 +8202,7 @@ do
         cooldownSpy.label.Text = "Verificando com o Spy..."
         cooldownSpy.label.TextColor3 = Color3.fromRGB(255, 210, 90)
         task.spawn(function()
-            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-            local commF = remotes and remotes:FindFirstChild("CommF_")
+            local commF = BarcosEv.commF()
             if commF then
                 task.spawn(function()
                     local ok, res = pcall(function() return commF:InvokeServer("InfoLeviathan", "1") end)
@@ -8209,6 +8261,8 @@ do
             or n:find("pirateship", 1, true) ~= nil
             or n:find("fishboat", 1, true) ~= nil
             or n:find("enemyship", 1, true) ~= nil
+            or n:find("boar", 1, true) ~= nil -- [Update 31] Boar Island: porcos do mar, dropam Mini Tusk
+            or n:find("crab", 1, true) ~= nil -- [Update 31] Small Crab Island / Boar and Crab Island
     end
 
     local function grupoEstaDerrotado(grupo)
