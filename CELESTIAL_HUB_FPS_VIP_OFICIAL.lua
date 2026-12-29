@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.456
+-- VERSÃO: 1.457
 -- DATA: 29/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -6334,18 +6334,22 @@ do
         end
  local seatVel = acharBarcoSeat()
         if seatVel and not seatVel:IsA("VehicleSeat") then
-  -- [v1.455] Sistema novo: assento virou Part (sem MaxSpeed). Melhor esforco: atributo de velocidade no barco.
-  local boatVel = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
-  if boatVel then
-     local nvVel = tonumber(barcoInput.Text)
-     if nvVel and nvVel > 0 then
-        pcall(function() boatVel:SetAttribute("MaxSpeed", nvVel) end)
-        pcall(function() boatVel:SetAttribute("Speed", nvVel) end)
-     end
-  end
-  barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
-  barcoMsgLabel.Text = "Assento novo (" .. seatVel.Name .. " " .. seatVel.ClassName .. "): sem MaxSpeed. Tentei atributo Speed no barco - sentiu diferenca? Me diz!"
-            return
+  -- [v1.457] Sistema novo (assento virou Part): SEM mensagem gigante, SEM pergunta.
+  -- Silencioso: assume a fisica do barco + tenta atributo de velocidade no assento/barco,
+  -- e segue para ativar normalmente la embaixo (BarcoShared).
+  task.spawn(function()
+      local boatVel = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
+      pcall(BarcosEv.donoFisica, boatVel)
+      local nvVel = tonumber(barcoInput.Text)
+      if nvVel and nvVel > 0 then
+         pcall(function() seatVel:SetAttribute("MaxSpeed", nvVel) end)
+         pcall(function() seatVel:SetAttribute("Speed", nvVel) end)
+         if boatVel then
+            pcall(function() boatVel:SetAttribute("MaxSpeed", nvVel) end)
+            pcall(function() boatVel:SetAttribute("Speed", nvVel) end)
+         end
+      end
+   end)
         end
  local v = tonumber(barcoInput.Text)
         if v and v > 0 then
@@ -6428,10 +6432,21 @@ do
                 local aBordoFB = false
                 if hum and boat and BarcosEv.estaNoBarco(hum, boat) then
                     aBordoFB = true
-                elseif seatFB then
-                    -- [v1.455] Fallback por distancia: perto do assento do piloto do proprio barco = a bordo.
+                elseif boat then
+                    -- [v1.457] Ampliado: 45 studs do assento do piloto OU qualquer peca do barco a 10 studs do root.
                     local rootFB = char and char:FindFirstChild("HumanoidRootPart")
-                    aBordoFB = rootFB ~= nil and (rootFB.Position - seatFB.Position).Magnitude <= 35
+                    if rootFB ~= nil then
+                        if seatFB and (rootFB.Position - seatFB.Position).Magnitude <= 45 then
+                            aBordoFB = true
+                        else
+                            for _, d in boat:GetDescendants() do
+                                if d:IsA("BasePart") and (d.Position - rootFB.Position).Magnitude <= 10 then
+                                    aBordoFB = true
+                                    break
+                                end
+                            end
+                        end
+                    end
                 end
                 if aBordoFB then
                     alturaFB.seat = seatFB
@@ -6515,10 +6530,21 @@ do
                 local boatA = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
                 aBordo = humA ~= nil and boatA ~= nil and BarcosEv.estaNoBarco(humA, boatA)
                 if not aBordo and humA and boatA then
-                    -- [v1.455] Fallback por distancia: perto do assento do piloto do proprio barco = a bordo.
+                    -- [v1.457] Ampliado: 45 studs do assento do piloto OU qualquer peca do barco a 10 studs do root (em pe no conves).
                     local seatDist = BarcosEv.assento(boatA, true)
                     local rootA = charA and charA:FindFirstChild("HumanoidRootPart")
-                    aBordo = seatDist ~= nil and rootA ~= nil and (rootA.Position - seatDist.Position).Magnitude <= 35
+                    if rootA ~= nil then
+                        if seatDist ~= nil and (rootA.Position - seatDist.Position).Magnitude <= 45 then
+                            aBordo = true
+                        else
+                            for _, d in boatA:GetDescendants() do
+                                if d:IsA("BasePart") and (d.Position - rootA.Position).Magnitude <= 10 then
+                                    aBordo = true
+                                    break
+                                end
+                            end
+                        end
+                    end
                 end
             end
             if not aBordo then
@@ -6883,7 +6909,7 @@ do
                 -- 3) Procura o portão no mar (ele só aparece quando chega perto) e navega até ele.
                 local modelo = modeloDoBarco(seat)
                 local buscaDir, buscaLen, buscaAndado, buscaPerna = nil, 200, 0, 1
-                local buscaUltima, buscaPosAnt, buscaTravaInicio = 0, nil, nil -- [v1.455] varredura de procura
+                local buscaUltima, buscaPosAnt, buscaTravaInicio, buscaTravadas = 0, nil, nil, 0 -- [v1.455] varredura; [v1.457] contador de travadas
                 local headingAtual = nil
                 local dtSuave = nil
                 -- Move o barco pela posição (a física do motor do jogo zera a velocidade), na velocidade do barco.
@@ -6987,15 +7013,29 @@ do
                                 buscaTravaInicio = agoraBusca
                             elseif (agoraBusca - buscaTravaInicio) > 3 then
                                 buscaTravaInicio = nil
-                                local ang2 = math.rad(90)
-                                local x2, z2 = buscaDir.X, buscaDir.Z
-                                buscaDir = Vector3.new(x2 * math.cos(ang2) + z2 * math.sin(ang2), 0, -x2 * math.sin(ang2) + z2 * math.cos(ang2)).Unit
-                                buscaUltima = agoraBusca
-                                esperado = nil
-                                setGfMsg("Barco travado ou encalhou - virando o rumo...", Color3.fromRGB(255, 205, 90))
+                                buscaTravadas += 1
+                                if buscaTravadas >= 2 then
+                                    -- [v1.457] Ultimo recurso: travou 2x seguidas -> teleporta o barco 40 studs na direcao da busca.
+                                    buscaTravadas = 0
+                                    local pvTrava = modelo:GetPivot()
+                                    pcall(function()
+                                        modelo:PivotTo(CFrame.new(pvTrava.Position + buscaDir * 40) * (pvTrava - pvTrava.Position))
+                                    end)
+                                    buscaUltima = agoraBusca
+                                    esperado = nil
+                                    setGfMsg("Barco travado - teleporte de emergencia (40 studs)...", Color3.fromRGB(255, 205, 90))
+                                else
+                                    local ang2 = math.rad(90)
+                                    local x2, z2 = buscaDir.X, buscaDir.Z
+                                    buscaDir = Vector3.new(x2 * math.cos(ang2) + z2 * math.sin(ang2), 0, -x2 * math.sin(ang2) + z2 * math.cos(ang2)).Unit
+                                    buscaUltima = agoraBusca
+                                    esperado = nil
+                                    setGfMsg("Barco travado ou encalhou - virando o rumo...", Color3.fromRGB(255, 205, 90))
+                                end
                             end
                         else
                             buscaTravaInicio = nil
+                            buscaTravadas = 0
                         end
                         if gfMobile then
                             moverBarco(buscaDir, dtS or 1/60)
