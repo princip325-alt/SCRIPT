@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.451
+-- VERSÃO: 1.452
 -- DATA: 28/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -5392,6 +5392,8 @@ do
             { nome = "Lantern", preco = "$5,000 + 1,500 Fragmentos", req = "Precisa ter liberado com o Cyborg", r = {"Lantern"} },
             { nome = "Sleigh", preco = "$5,000", req = "Precisa estar liberado no jogo", r = {"Sleigh"} },
             { nome = "Beast Hunter", preco = "$5,000 + materiais", req = "Precisa dos materiais de craft", r = {"Beast Hunter", "BeastHunter"} },
+            -- [Update 31] Galleon: vendido só pelo Crew Dealer (moeda Valor), não passa pelo remote BuyBoat.
+            { nome = "Galleon", preco = "300 Valor + 15 Wood Planks", req = "Compra manual no Crew Dealer (Tiki Outpost / Kingdom of Rose)", crew = true },
         }
 
         local barcoSel = nil
@@ -5636,6 +5638,11 @@ do
             if not barcoSel then
                 comprarStatus.TextColor3 = COR_ALERTA
                 comprarStatus.Text = "Selecione um barco primeiro."
+                return
+            end
+            if barcoSel.crew then
+                comprarStatus.TextColor3 = COR_ALERTA
+                comprarStatus.Text = barcoSel.nome .. ": compra manual - " .. barcoSel.preco .. ". Fale com o Crew Dealer (Tiki Outpost / Kingdom of Rose)."
                 return
             end
             local commF = BarcosEv.commF()
