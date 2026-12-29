@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.450
+-- VERSÃO: 1.451
 -- DATA: 28/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -5115,6 +5115,32 @@ do
         return nil
     end
 
+    -- [v1.451] O update pode ter trocado a classe do assento do barco.
+    -- Tenta VehicleSeat e depois Seat; se o barco existir mas não tiver nenhum,
+    -- imprime a estrutura real (1x a cada 30s) para descobrir o nome/classe certa.
+    function BarcosEv.assento(barco, silencioso)
+        if not barco then return nil end
+        local seat = barco:FindFirstChildWhichIsA("VehicleSeat", true)
+        if seat then return seat end
+        seat = barco:FindFirstChildWhichIsA("Seat", true)
+        if seat then return seat end
+        if not silencioso then
+            local cache = BarcosEv.cache
+            local agora = os.clock()
+            local ultimo = cache.dumpAssento or 0
+            if (agora - ultimo) > 30 then
+                cache.dumpAssento = agora
+                print("[Celestial] Barco sem assento conhecido. Estrutura de '" .. tostring(barco.Name) .. "':")
+                local total = 0
+                for _, d in barco:GetDescendants() do
+                    total += 1
+                    if total <= 40 then print("  ", d.Name, d.ClassName) end
+                end
+            end
+        end
+        return nil
+    end
+
     function BarcosEv.commF()
         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
         local commF = remotes and remotes:FindFirstChild("CommF_")
@@ -5167,12 +5193,12 @@ do
             local char = player.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             if p == player then
-                if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then return hum.SeatPart end
+                if hum and hum.SeatPart and (hum.SeatPart:IsA("VehicleSeat") or hum.SeatPart:IsA("Seat")) then return hum.SeatPart end
                 local boats = BarcosEv.pastaBoats()
                 if boats then
                     for _, boat in ipairs(boats:GetChildren()) do
                         if ehDonoDoBarco(boat, player) then
-                            local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                            local seat = BarcosEv.assento(boat)
                             if seat then return seat end
                         end
                     end
@@ -5183,7 +5209,7 @@ do
             if not boats then return nil end
             for _, boat in ipairs(boats:GetChildren()) do
                 if ehDonoDoBarco(boat, p) then
-                    local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                    local seat = BarcosEv.assento(boat)
                     if seat then return seat end
                 end
             end
@@ -6032,13 +6058,13 @@ do
     local function acharBarcoSeat()
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then return hum.SeatPart end
+        if hum and hum.SeatPart and (hum.SeatPart:IsA("VehicleSeat") or hum.SeatPart:IsA("Seat")) then return hum.SeatPart end
         local boats = BarcosEv.pastaBoats()
         if boats then
             for _, boat in ipairs(boats:GetChildren()) do
                 local v = BarcosEv.dono(boat)
                 if v ~= nil and (v == player or v == player.Name or v == player.UserId) then
-                    local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                    local seat = BarcosEv.assento(boat)
                     if seat then return seat end
                 end
             end
@@ -6051,7 +6077,7 @@ do
     end
     local function aplicarBarco()
         local seat = acharBarcoSeat()
-        if seat then
+        if seat and seat:IsA("VehicleSeat") then
             if origBarcoSpeed[seat] == nil then origBarcoSpeed[seat] = seat.MaxSpeed end
             if seat.MaxSpeed ~= barcoValue then seat.MaxSpeed = barcoValue end
         end
@@ -6074,9 +6100,17 @@ do
  barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
  if BarcosEv.pastaBoats() == nil then
   barcoMsgLabel.Text = "Pasta de barcos não encontrada! O update pode ter mudado o jogo. Me avisa!"
+ elseif shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador() then
+  barcoMsgLabel.Text = "Achei seu barco, mas nao achei o assento! Olhe o console."
  else
   barcoMsgLabel.Text = "Compre/chame seu barco primeiro!"
  end
+            return
+        end
+ local seatVel = acharBarcoSeat()
+        if seatVel and not seatVel:IsA("VehicleSeat") then
+  barcoMsgLabel.TextColor3 = COR_ERRO_AZUL
+  barcoMsgLabel.Text = "Achei o assento, mas a classe mudou (" .. seatVel.ClassName .. "). Velocidade nao se aplica. Me avisa!"
             return
         end
  local v = tonumber(barcoInput.Text)
@@ -6147,7 +6181,7 @@ do
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local seat = hum and hum.SeatPart
-        local modelo = seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat)
+        local modelo = seat and (seat:IsA("VehicleSeat") or seat:IsA("Seat")) and modeloDoBarco(seat)
         if not modelo then
             alturaModelo = nil
             return
@@ -6171,7 +6205,7 @@ do
         seat.AssemblyLinearVelocity = Vector3.new(velAlt.X, workspace.Gravity * (dt or 1 / 60), velAlt.Z)
 
         if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
-            local throttle = seat.Throttle
+            local throttle = seat:IsA("VehicleSeat") and seat.Throttle or 0
             if throttle ~= 0 then
                 local look = seat.CFrame.LookVector
                 local flat = Vector3.new(look.X, 0, look.Z)
@@ -6258,19 +6292,17 @@ do
     end
 
     local function trazerBarco()
-        if not Dono.sel or not Dono.sel.Parent then
-            Dono.sel = nil
-            donoBtn.Text = "Selecionar jogador ▼"
-            bringMsg.TextColor3 = COR_ALERTA
-            bringMsg.Text = "Selecione um jogador."
-            return
+        -- [v1.451] Sem jogador selecionado: usa o SEU PRÓPRIO barco (pediu o usuário).
+        local alvoSel = Dono.sel
+        if not alvoSel or not alvoSel.Parent then
+            alvoSel = player
         end
         bringToken = bringToken + 1
         local myToken = bringToken
         bringTentando = true
         setBringButton(true)
  bringMsg.TextColor3 = Color3.fromRGB(255, 200, 80)
- bringMsg.Text = "Procurando " .. Dono.sel.Name .. "..."
+ bringMsg.Text = "Procurando " .. alvoSel.Name .. "..."
         task.spawn(function()
             local inicio = tick()
             local sentou, achou = false, false
@@ -6278,11 +6310,11 @@ do
                 local char = player.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local root = char and char:FindFirstChild("HumanoidRootPart")
-                if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
+                if hum and hum.SeatPart and (hum.SeatPart:IsA("VehicleSeat") or hum.SeatPart:IsA("Seat")) then
                     sentou = true
                     break
                 end
-                local seat = Dono.acharSeat(Dono.sel)
+                local seat = Dono.acharSeat(alvoSel)
                 if seat and root and hum then
                     achou = true
                     root.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
@@ -6410,7 +6442,7 @@ do
             local char = player.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             local seat = hum and hum.SeatPart
-            if seat and seat:IsA("VehicleSeat") and modeloDoBarco(seat) then return seat end
+            if seat and (seat:IsA("VehicleSeat") or seat:IsA("Seat")) and modeloDoBarco(seat) then return seat end
             return nil
         end
 
@@ -6421,7 +6453,7 @@ do
                 local seat = assentoAtual()
                 if seat then return seat end
                 local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
-                local seatB = boat and boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                local seatB = boat and BarcosEv.assento(boat)
                 local char = player.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -6815,7 +6847,7 @@ do
                 if m:FindFirstChild("Owner") or m:GetAttribute("Owner") ~= nil then return true end
                 local meu = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
                 if meu and (m == meu or m:IsDescendantOf(meu) or meu:IsDescendantOf(m)) then return true end
-                if m:FindFirstChildWhichIsA("VehicleSeat", true) then return true end
+                if BarcosEv.assento(m, true) then return true end
                 return false
             end
 
@@ -6948,7 +6980,7 @@ do
                     local c = player.Character
                     local h = c and c:FindFirstChildOfClass("Humanoid")
                     local s = h and h.SeatPart
-                    if s and s:IsA("VehicleSeat") and modeloDoBarco(s) then return s end
+                    if s and (s:IsA("VehicleSeat") or s:IsA("Seat")) and modeloDoBarco(s) then return s end
                     return nil
                 end
                 local seat = assentoDoBarco()
@@ -6966,7 +6998,7 @@ do
                     seat = assentoDoBarco()
                     if seat then return seat end
                     local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
-                    local seatB = boat and boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                    local seatB = boat and BarcosEv.assento(boat)
                     local c = player.Character
                     local h = c and c:FindFirstChildOfClass("Humanoid")
                     local r = c and c:FindFirstChild("HumanoidRootPart")
@@ -7700,7 +7732,7 @@ do
                     shared.CelestialEventoAlvo = nil
 
                     local boat = shared.CelestialBarcoDoJogador and shared.CelestialBarcoDoJogador()
-                    local seatPiloto = boat and boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                    local seatPiloto = boat and BarcosEv.assento(boat)
                     if not boat or not seatPiloto then
                         setCorMsg("Você não tem barco: não dá para pegar o coração", Color3.fromRGB(255, 120, 120))
                         return
