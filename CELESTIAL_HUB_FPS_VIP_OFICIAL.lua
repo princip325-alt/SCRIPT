@@ -1,6 +1,6 @@
 -- =====================================================
 -- SCRIPT: AC HUB
--- VERSÃO: 1.461
+-- VERSÃO: 1.463
 -- DATA: 29/12/2026
 -- =====================================================
 --// CELESTIAL HUB X FPS BOOSTER (VIP) - COM ANT BAN
@@ -6564,13 +6564,24 @@ do
             modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, alturaValue, 0))
             alturaAlvoY = modelo:GetPivot().Position.Y
         end
-        -- Segura a altura: compensa a gravidade e só corrige se o barco afundar mais de 0,5 stud.
+        -- [v1.462] SEGURAR a altura em alturaCharBase + alturaValue (o barco FICA TRAVADO na altura escolhida):
+        -- velocidade proporcional no Y (mecanismo do Noclip do Barco) + assistencia por PivotTo. A velocidade XZ
+        -- NAO e tocada: o jogador continua pilotando/direcionando o barco normalmente, mesmo na altura.
+        local alvoAltura = alturaCharBase + alturaValue
         local posY = modelo:GetPivot().Position.Y
-        if posY < alturaAlvoY - 0.5 then
-            modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, alturaAlvoY - posY, 0))
+        local diffAlt = alvoAltura - posY
+        if math.abs(diffAlt) > 0.5 then
+            pcall(function()
+                modelo:PivotTo(modelo:GetPivot() + Vector3.new(0, math.clamp(diffAlt, -6, 6), 0))
+            end)
         end
-        local velAlt = seat.AssemblyLinearVelocity
-        seat.AssemblyLinearVelocity = Vector3.new(velAlt.X, workspace.Gravity * (dt or 1 / 60), velAlt.Z)
+        if seat.Parent then
+            local velAlt = seat.AssemblyLinearVelocity
+            local vyAlt = math.clamp(diffAlt * 8, -40, 40) + workspace.Gravity * (dt or 1 / 60)
+            pcall(function()
+                seat.AssemblyLinearVelocity = Vector3.new(velAlt.X, vyAlt, velAlt.Z)
+            end)
+        end
 
         if BarcoShared.ativo and BarcoShared.valor > 0 and seat.Parent then
             local throttle = seat:IsA("VehicleSeat") and seat.Throttle or 0
@@ -6688,8 +6699,10 @@ do
         local walkerBConn = nil
         local walkerBPlataforma = nil
         local walkerBForce = nil
+        local walkerBYBase = nil -- [v1.462] Y alvo (base+8) capturado no primeiro tick do barco.
 
         local function walkerBTirar()
+            walkerBYBase = nil -- [v1.462] Recaptura o alvo na próxima ativação.
             if walkerBConn then walkerBConn:Disconnect(); walkerBConn = nil end
             if walkerBPlataforma then pcall(function() walkerBPlataforma:Destroy() end); walkerBPlataforma = nil end
             if walkerBForce then pcall(function() walkerBForce:Destroy() end); walkerBForce = nil end
@@ -6709,7 +6722,7 @@ do
             walkerBPlataforma.Anchored = true
             walkerBPlataforma.CanCollide = true
             walkerBPlataforma.Parent = workspace
-            walkerBConn = RunService.Heartbeat:Connect(function()
+            walkerBConn = RunService.Heartbeat:Connect(function(dt)
                 local charW = player.Character
                 local rootW = charW and charW:FindFirstChild("HumanoidRootPart")
                 local humW = charW and charW:FindFirstChildOfClass("Humanoid")
@@ -6720,6 +6733,23 @@ do
                 end
                 if not modeloW then return end
                 local pivotW = modeloW:GetPivot()
+                -- [v1.462] HOLD ATIVO: o barco sobe um pouquinho e NAO encosta na agua (base + 8 studs), como no personagem.
+                -- Mecanismo do Noclip do Barco: velocidade proporcional no Y + assistencia por PivotTo; preserva XZ (voce continua pilotando).
+                if not walkerBYBase then walkerBYBase = pivotW.Position.Y end
+                local alvoW = math.max(walkerBYBase + 8, 8)
+                local diffW = alvoW - pivotW.Position.Y
+                if math.abs(diffW) > 0.3 then
+                    pcall(function()
+                        modeloW:PivotTo(modeloW:GetPivot() + Vector3.new(0, math.clamp(diffW, -6, 6), 0))
+                    end)
+                end
+                if seatW and seatW.Parent then
+                    local vW = seatW.AssemblyLinearVelocity
+                    local vyW = math.clamp(diffW * 8, -40, 40) + workspace.Gravity * (dt or 1 / 60)
+                    pcall(function()
+                        seatW.AssemblyLinearVelocity = Vector3.new(vW.X, vyW, vW.Z)
+                    end)
+                end
                 -- A plataforma segue o barco por baixo (cobre frente/trás/lados/embaixo = "quadrado grande", igual ao personagem no WALK ON WATER).
                 if walkerBPlataforma and walkerBPlataforma.Parent then
                     walkerBPlataforma.CFrame = CFrame.new(pivotW.Position.X, math.max(0.5, pivotW.Position.Y - 10), pivotW.Position.Z)
@@ -9766,6 +9796,25 @@ do
         end
         rochaPastasRemovidas = {}
     end
+
+    -- [v1.463] Mar novo (nomes reais via Observar): as rochas ficam EMBUTIDAS dentro do Map
+    -- (Map.SeaScenery.Rocks e rock1/rock2 nas ilhas). Varredura profunda por ativacao
+    -- e a cada 30s (nunca no loop de 0,5s, para nao lagar).
+    local function removerRochasProfundas()
+        pcall(function()
+            local mapa = workspace:FindFirstChild("Map")
+            if not mapa then return end
+            for _, obj in mapa:GetDescendants() do
+                local nomeRocha = string.lower(obj.Name)
+                if string.find(nomeRocha, "rock", 1, true) or string.find(nomeRocha, "pedra", 1, true) or string.find(nomeRocha, "rocha", 1, true) then
+                    if obj.Parent and not rochaPastasRemovidas[obj] then
+                        rochaPastasRemovidas[obj] = obj.Parent
+                        obj.Parent = nil
+                    end
+                end
+            end
+        end)
+    end
     rochaBtn.MouseButton1Click:Connect(function()
         rochaAtivo = not rochaAtivo
         TweenService:Create(rochaBox, TweenInfo.new(0.15), {BackgroundColor3 = rochaAtivo and Color3.fromRGB(0, 120, 220) or Color3.fromRGB(60, 60, 70)}):Play()
@@ -9773,7 +9822,18 @@ do
         vibrar()
         if rochaAtivo then
             removerPastaRocks()
-            rochaLoop = task.spawn(function() while rochaAtivo do removerPastaRocks(); task.wait(0.5) end end)
+            removerRochasProfundas()
+            rochaLoop = task.spawn(function()
+                local ultimaProf = os.clock()
+                while rochaAtivo do
+                    removerPastaRocks()
+                    if (os.clock() - ultimaProf) > 30 then
+                        ultimaProf = os.clock()
+                        removerRochasProfundas()
+                    end
+                    task.wait(0.5)
+                end
+            end)
         else
             if rochaLoop then task.cancel(rochaLoop); rochaLoop = nil end
             restaurarPastaRocks()
@@ -9784,12 +9844,23 @@ do
     rochaBox.BackgroundColor3 = Color3.fromRGB(0, 120, 220)
     if rochaCircle then rochaCircle.Position = UDim2.new(0, 25, 0.5, -10) end
     removerPastaRocks()
-    rochaLoop = task.spawn(function() while rochaAtivo do removerPastaRocks(); task.wait(0.5) end end)
+    removerRochasProfundas()
+    rochaLoop = task.spawn(function()
+        local ultimaProf = os.clock()
+        while rochaAtivo do
+            removerPastaRocks()
+            if (os.clock() - ultimaProf) > 30 then
+                ultimaProf = os.clock()
+                removerRochasProfundas()
+            end
+            task.wait(0.5)
+        end
+    end)
 
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 
     do -- [v1.461] Observar: coleta os nomes REAIS dos elementos do mar novo (pedras/paredões/ondas) para diagnostico
-        local molduraObs = criarMoldura(containerMar, 485, 190, "Observar (nomes do mar)")
+        local molduraObs = criarMoldura(containerMar, 485, 220, "Observar (nomes do mar)")
         local obsBtnIniciar = Instance.new("TextButton", molduraObs)
         obsBtnIniciar.Size = UDim2.new(0.30, -6, 0, 26)
         obsBtnIniciar.Position = UDim2.new(0, 10, 0, 30)
@@ -9812,9 +9883,21 @@ do
         obsBtnParar.ZIndex = 3
         Instance.new("UICorner", obsBtnParar).CornerRadius = UDim.new(0, 6)
         addWhiteStroke(obsBtnParar)
+        -- [v1.463] 4 botoes: LINHA 1 Iniciar/Parar; LINHA 2 Limpar/Copiar.
+        local obsBtnLimpar = Instance.new("TextButton", molduraObs)
+        obsBtnLimpar.Size = UDim2.new(0.30, -6, 0, 26)
+        obsBtnLimpar.Position = UDim2.new(0, 10, 0, 60)
+        obsBtnLimpar.BackgroundColor3 = COR_CARD
+        obsBtnLimpar.TextColor3 = COR_TEXTO
+        obsBtnLimpar.Text = "Limpar"
+        obsBtnLimpar.Font = FONTE_TEXTO
+        obsBtnLimpar.TextSize = 14
+        obsBtnLimpar.ZIndex = 3
+        Instance.new("UICorner", obsBtnLimpar).CornerRadius = UDim.new(0, 6)
+        addWhiteStroke(obsBtnLimpar)
         local obsBtnCopiar = Instance.new("TextButton", molduraObs)
         obsBtnCopiar.Size = UDim2.new(0.30, -6, 0, 26)
-        obsBtnCopiar.Position = UDim2.new(0.70, -6, 0, 30)
+        obsBtnCopiar.Position = UDim2.new(0.35, 0, 0, 60)
         obsBtnCopiar.BackgroundColor3 = COR_CARD
         obsBtnCopiar.TextColor3 = COR_TEXTO
         obsBtnCopiar.Text = "Copiar"
@@ -9825,7 +9908,7 @@ do
         addWhiteStroke(obsBtnCopiar)
         local obsBox = Instance.new("TextBox", molduraObs)
         obsBox.Size = UDim2.new(1, -20, 0, 104)
-        obsBox.Position = UDim2.new(0, 10, 0, 60)
+        obsBox.Position = UDim2.new(0, 10, 0, 90)
         obsBox.BackgroundColor3 = COR_CARD
         obsBox.BackgroundTransparency = 0.35
         obsBox.TextColor3 = COR_TEXTO
@@ -9839,7 +9922,7 @@ do
         obsBox.ZIndex = 3
         local obsStatus = Instance.new("TextLabel", molduraObs)
         obsStatus.Size = UDim2.new(1, -20, 0, 16)
-        obsStatus.Position = UDim2.new(0, 10, 0, 168)
+        obsStatus.Position = UDim2.new(0, 10, 0, 198)
         obsStatus.BackgroundTransparency = 1
         obsStatus.Text = "Aperte Iniciar e olhe as pedras/ondas em volta."
         obsStatus.TextColor3 = COR_TEXTO_SUB
@@ -9995,6 +10078,22 @@ do
             obsBtnIniciar.BackgroundColor3 = COR_CARD
             obsStatus.TextColor3 = COR_TEXTO
             obsStatus.Text = "Parado: " .. #obsOrdem .. " elementos unicos + " .. #obsWS .. " linhas de workspace. Aperte Copiar."
+        end)
+
+        -- [v1.463] Limpar: para a coleta e apaga a caixinha para comecar de novo.
+        obsBtnLimpar.MouseButton1Click:Connect(function()
+            vibrar()
+            obsAtivo = false
+            obsBox.Text = ""
+            obsWS = {}
+            obsAlvo = {}
+            obsUnicos = {}
+            obsOrdem = {}
+            obsVistos = {}
+            obsBtnParar.BackgroundColor3 = COR_BOTAO_ATIVO
+            obsBtnIniciar.BackgroundColor3 = COR_CARD
+            obsStatus.TextColor3 = COR_TEXTO_SUB
+            obsStatus.Text = "Limpo. Aperte Iniciar para comecar de novo."
         end)
 
         obsBtnCopiar.MouseButton1Click:Connect(function()
@@ -10200,7 +10299,7 @@ do
 
     do -- [CORRECAO] escopo limitado: evita estourar o limite de 200 variaveis locais
 
-    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 2700) -- [v1.461] canvas maior: moldura Observar (+200) alcançável junto com Noclip/Sempre Dia/Remove Fog
+    containerSeaEvent.CanvasSize = UDim2.new(0, 0, 0, 2730) -- [v1.461] canvas maior: moldura Observar (+200) alcançável junto com Noclip/Sempre Dia/Remove Fog
     end -- [CORRECAO] fim do escopo limitado (libera variaveis locais)
 end
 -- ===================== MULTIFARM =====================
